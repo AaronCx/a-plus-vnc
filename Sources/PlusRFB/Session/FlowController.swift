@@ -117,6 +117,12 @@ struct FlowController {
     private var continuousAnnounced = false
     /// The server ran ahead once: requests for the rest of the connection.
     private var continuousAbandoned = false
+    /// The host sends updates by itself and nothing stops it
+    /// (`hostDrivesUpdates(canStop: false)`).
+    private(set) var hostCannotStop = false
+    /// The host sends updates by itself (`hostDrivesUpdates`): a change of
+    /// size asks for nothing here.
+    private(set) var hostDriven = false
 
     private let maxOutstanding: Int
     private let maxInPipeline: Int
@@ -153,7 +159,7 @@ struct FlowController {
         // An update answers at least one request.
         outstanding = max(0, outstanding - 1)
         inPipeline += 1
-        if mode == .continuous, inPipeline >= maxInPipelineContinuous { return abandonContinuous(now) }
+        if mode == .continuous, !hostCannotStop, inPipeline >= maxInPipelineContinuous { return abandonContinuous(now) }
         // Unless a request for everything still waits to leave, the latest
         // one has left before this update was seen to begin.
         if !fullRequestOwed { picture?.answerBegan = true }
@@ -279,6 +285,10 @@ struct FlowController {
     /// (rfb.md 13.3).
     mutating func resized(extended: Bool, area: Int, now: UInt64) -> [Action] {
         switch mode {
+        case .continuous where hostDriven:
+            // Whoever told the controller that the host drives the updates
+            // answers a change of size itself.
+            return []
         case .continuous:
             // The area of continuous updates is the new size. Unreachable
             // until the client lists ContinuousUpdates (see above); the
@@ -320,7 +330,26 @@ struct FlowController {
     /// 19, rows 24 and 25). By itself that is ordinary backpressure, and one
     /// large update can cause it.
     mutating func readerPaused(now: UInt64) -> [Action] {
-        mode == .continuous && inPipeline >= maxInPipelineWhenPaused ? abandonContinuous(now) : []
+        mode == .continuous && !hostCannotStop && inPipeline >= maxInPipelineWhenPaused ? abandonContinuous(now) : []
+    }
+
+    /// The host sends updates by itself from here on, without a fence and
+    /// without being asked (docs/protocol/ard.md 11.2, 11.4): continuous
+    /// mode, entered without an action. Nothing is counted, so the picture
+    /// a request for everything awaited is forgotten (the rule of rfb.md
+    /// 13.3 is a rule of request mode), and with `canStop` false the mode
+    /// is never left, since no message stops such a host: the reading
+    /// limits of rfb.md 19, rows 24 and 25, hold it back. A change of size
+    /// then asks for nothing here.
+    mutating func hostDrivesUpdates(canStop: Bool) {
+        mode = .continuous
+        hostDriven = true
+        hostCannotStop = !canStop
+        owed = false
+        picture = nil
+        heldForPicture = false
+        sizeChangedInUpdate = false
+        fullRequestOwed = false
     }
 
     private mutating func enableIfConfirmed() -> [Action] {

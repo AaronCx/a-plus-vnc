@@ -23,8 +23,13 @@ actor RFBLink {
     /// Makes the connection's opening.
     typealias OpeningFactory = @Sendable (RFBOptions) -> any ConnectionOpening
 
+    /// Makes the connection's session driver.
+    typealias SessionFactory = @Sendable () -> any SessionDriver
+
     /// The RFB handshake.
     static let plainOpening: OpeningFactory = { PlainOpening(options: $0) }
+    /// RFB's session.
+    static let plainSession: SessionFactory = { PlainSession() }
 
     private enum Phase {
         /// Not started.
@@ -96,6 +101,18 @@ actor RFBLink {
     /// The opening's record layer, if it brought one: from ServerInit on,
     /// every byte both ways is in its records.
     private var records: (any RecordLayer)?
+    private let dialect: FramerDialect
+    private let session: any SessionDriver
+    /// The ServerInit the session began with.
+    private var serverInit: ServerInit?
+    /// The pixel format and the list of encodings the session uses.
+    private var format = RFBPixelFormat.bits32
+    private var encodings: [Int32] = []
+    /// The open update has had a pixel rectangle.
+    private var pictureInUpdate = false
+    /// The number each of the session driver's timers is armed with now.
+    private var sessionTimers: [Int: Int] = [:]
+    private var lastSessionTimer = 0
     private var framer: ServerMessageFramer?
     private var flow: FlowController
     private(set) var decoder: RFBDecoder?
@@ -128,13 +145,16 @@ actor RFBLink {
     private var lastMask: UInt8 = 0
 
     init(configuration: PlusRFBConfiguration, options: RFBOptions, delivery: Delivery,
-         makeStream: @escaping StreamFactory, makeOpening: OpeningFactory = RFBLink.plainOpening) {
+         makeStream: @escaping StreamFactory, makeOpening: OpeningFactory = RFBLink.plainOpening,
+         dialect: FramerDialect = .plain, makeSession: SessionFactory = RFBLink.plainSession) {
         self.configuration = configuration
         self.options = options
         self.delivery = delivery
         self.makeStream = makeStream
         limits = options.limits
         opening = makeOpening(options)
+        self.dialect = dialect
+        session = makeSession()
         flow = FlowController(limits: options.limits)
         handshakeTimeLeft = UInt64(max(0, options.limits.handshakeSeconds)) * 1_000_000_000
     }
@@ -185,6 +205,7 @@ actor RFBLink {
         phase = .closing
         handshakeTimer += 1
         stepTimer += 1
+        sessionTimers = [:]
         openTicket = nil
         unread = []
         waiting = []
@@ -514,34 +535,79 @@ actor RFBLink {
     /// in the same piece: with records, the first bytes of the first record.
     private func begin(_ result: OpeningResult, rest: ChunkSlice) throws(RFBFailure) {
         let serverInit = result.serverInit
+        self.serverInit = serverInit
         // From here every message the client appends is sealed.
         records = result.records
         stopHandshakeTimer()
         let preset = configuration.quality.preset
-        let format = RFBPixelFormat(options.pixelFormat ?? preset.pixelFormat)
-        let encodings = options.encodings ?? preset.encodings
-        guard let encodingList = ClientMessage.setEncodings(encodings) else { throw .internalError }
+        format = RFBPixelFormat(options.pixelFormat ?? preset.pixelFormat)
+        encodings = result.listedEncodings ?? options.encodings ?? preset.encodings
         size = RemotePixelSize(width: serverInit.width, height: serverInit.height)
         framer = ServerMessageFramer(format: format, size: size, listed: ListedExtensions(encodings: encodings),
-                                     limits: limits, ledger: ledger)
+                                     limits: limits, ledger: ledger, dialect: dialect)
         decoder = RFBDecoder(format: format, limits: limits, clock: options.clock, inbox: inbox, ledger: ledger,
                              delivery: delivery, link: self)
         phase = .running
 
-        // One write with nothing between: the format is set before the first
-        // request, so no update ever comes in the host's own.
-        append(ClientMessage.setPixelFormat(format))
-        append(encodingList)
-        perform(flow.started(area: requestedArea, now: options.clock()))
-        // The decoder makes the first surface and tells the frame sink; the
-        // owner hears of the size here, and can accept input from the moment
-        // it hears that the connection is up.
-        push(.resize(size, .initial))
-        delivery.post(.framebufferSize(size))
-        delivery.post(.established([.clipboardSend, .clipboardReceive, .updateStatistics],
-                                   isAppleHost: serverInit.isAppleHost))
-        delivery.post(.state(.connected))
+        // The decoder makes the first surface and tells the frame sink,
+        // unless the framer announces the size itself (ard.md 17.1).
+        if !dialect.defersInitialSize { push(.resize(size, .initial)) }
+        // The session's start: for RFB the format, the list and the first
+        // request in one write; then the owner hears of the size, and can
+        // accept input from the moment it hears that the connection is up.
+        carryOut(session.begin(context))
+        guard phase == .running else { return }
         try frame(rest)
+    }
+
+    /// What the session driver may know now.
+    private var context: SessionContext {
+        // Set in `begin`, before the driver is first asked.
+        let serverInit = self.serverInit ?? ServerInit(width: 0, height: 0, pixelFormat: format, name: "",
+                                                       announcedMajor: 0, announcedMinor: 0, agreedMinor: 0)
+        return SessionContext(serverInit: serverInit, framebufferSize: size, format: format, encodings: encodings,
+                              now: options.clock())
+    }
+
+    /// Does what the session driver asked for, in order.
+    private func carryOut(_ effects: [SessionEffect]) {
+        for effect in effects {
+            guard phase == .running else { return }
+            switch effect {
+            case .send(let message):
+                append(message)
+            case .timer(let timer, let nanoseconds):
+                lastSessionTimer += 1
+                let armed = lastSessionTimer
+                sessionTimers[timer] = armed
+                queue.asyncAfter(deadline: .now() + .nanoseconds(Int(clamping: nanoseconds))) { [weak self] in
+                    self?.assumeIsolated { $0.sessionTimerFired(timer, armed: armed) }
+                }
+            case .cancelTimer(let timer):
+                sessionTimers[timer] = nil
+            case .flow(.started):
+                perform(flow.started(area: requestedArea, now: options.clock()))
+            case .flow(.hostDrivesUpdates(let canStop)):
+                flow.hostDrivesUpdates(canStop: canStop)
+            case .flow(.fullRequestNext):
+                perform(flow.resized(extended: false, area: requestedArea, now: options.clock()))
+            case .post(let event):
+                delivery.post(event)
+            case .note(let diagnostic):
+                delivery.statsSink?.backendDidNote(diagnostic)
+            case .fail(let failure):
+                fail(failure)
+            case .connected:
+                delivery.post(.state(.connected))
+            }
+        }
+    }
+
+    private func sessionTimerFired(_ timer: Int, armed: Int) {
+        guard phase == .running, sessionTimers[timer] == armed else { return }
+        sessionTimers[timer] = nil
+        carryOut(session.timerFired(timer, context))
+        write()
     }
 
     // MARK: The host's messages
@@ -549,10 +615,25 @@ actor RFBLink {
     private func frame(_ bytes: ChunkSlice) throws(RFBFailure) {
         guard let records else { return try frameBytes(bytes) }
         records.append(bytes)
-        // One record at a time, each framed before the next is opened.
+        // One record at a time, each framed before the next is opened, so
+        // that what the session driver does about record k is done before
+        // record k + 1 is read (ard.md 9.5).
         while phase == .running, let body = try records.nextRecord(ledger: ledger).get() {
-            try frameBytes(body.whole)
+            if dialect.recordBoundaries {
+                try frameRecord(body.whole)
+            } else {
+                try frameBytes(body.whole)
+            }
         }
+    }
+
+    private func frameRecord(_ body: ChunkSlice) throws(RFBFailure) {
+        // Taken out of its property while it works, as in `frameBytes`.
+        guard var working = framer else { return }
+        framer = nil
+        defer { framer = working }
+        try working.consumeRecord(body, emit: { (item: FramedItem) throws(RFBFailure) in route(item) },
+                                  extra: { (item: DialectItem) throws(RFBFailure) in routeDialect(item) })
     }
 
     private func frameBytes(_ bytes: ChunkSlice) throws(RFBFailure) {
@@ -570,24 +651,41 @@ actor RFBLink {
     /// Hands an item to the decoder and asks for what the moment asks for.
     /// Called while the framer works, when `framer` is nil.
     private func route(_ item: FramedItem) {
+        switch item {
+        case .resize(let new, _):
+            // Requests name the framebuffer as it is from here on.
+            size = new
+            carryOut(session.framed(.framed(item), context))
+        case .cutText:
+            carryOut(session.framed(.framed(item), context))
+        default:
+            break
+        }
         push(item)
         switch item {
         case .updateBegin:
+            pictureInUpdate = false
             // The next request goes out at the header, before a rectangle
             // has been read (rfb.md 13.3).
             perform(flow.updateHeaderArrived(now: options.clock()))
         case .rectBegin(let header, _):
+            if !pictureInUpdate {
+                pictureInUpdate = true
+                carryOut(session.pictureBegan(context))
+            }
             // While the picture a request for everything asked for has not
             // come, every pixel rectangle counts towards it (rfb.md 13.3).
             perform(flow.rectangleArrived(area: header.width * header.height, now: options.clock()))
         case .updateEnd:
             perform(flow.updateEnded(now: options.clock()))
-        case .resize(let new, .desktopSize):
-            size = new
-            perform(flow.resized(extended: false, area: requestedArea, now: options.clock()))
         default:
             break
         }
+    }
+
+    /// A dialect's item: the session driver's alone, for now.
+    private func routeDialect(_ item: DialectItem) {
+        carryOut(session.framed(.dialect(item), context))
     }
 
     /// The pixels a request names: the framebuffer as it is now, or the part

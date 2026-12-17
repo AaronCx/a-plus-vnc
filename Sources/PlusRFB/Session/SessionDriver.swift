@@ -1,0 +1,105 @@
+import Foundation
+import RemoteCore
+
+/// What a connection does once its opening is over: how the session
+/// starts, and what it does about the items that are not pixels. The link
+/// frames, decodes, writes and keeps its limits; the driver decides what to
+/// send and when.
+///
+/// PlusRFB's own is `PlainSession`: RFB's start, and a request for
+/// everything after a change of size. A protocol whose host sends updates
+/// by itself brings one of its own that tells the flow controller so.
+///
+/// Confined to the link's queue. Every call answers with effects, which the
+/// link carries out in order.
+protocol SessionDriver: AnyObject {
+    /// The session begins: ServerInit has arrived, and the framer and the
+    /// decoder exist.
+    func begin(_ context: SessionContext) -> [SessionEffect]
+    /// An item that is not pixels, before it goes on to the decoder:
+    /// `FramedItem`'s `.resize` and `.cutText`, and every `DialectItem`.
+    func framed(_ item: SessionItem, _ context: SessionContext) -> [SessionEffect]
+    /// The first pixel rectangle of an update has begun; once an update.
+    func pictureBegan(_ context: SessionContext) -> [SessionEffect]
+    /// A timer that an effect armed has fired.
+    func timerFired(_ timer: Int, _ context: SessionContext) -> [SessionEffect]
+}
+
+/// What a session driver asks the link to do.
+enum SessionEffect {
+    /// Write this message, after everything written before.
+    case send([UInt8])
+    /// Call `timerFired` with this number after so long; arming a number
+    /// again calls off the earlier one.
+    case timer(Int, afterNanoseconds: UInt64)
+    case cancelTimer(Int)
+    case flow(FlowCommand)
+    /// An event for the owner.
+    case post(BackendEvent)
+    /// A diagnostic for the owner's statistics sink.
+    case note(RemoteDiagnostic)
+    case fail(RFBFailure)
+    /// The session is up: `.connected` is reported now.
+    case connected
+}
+
+/// What a session driver tells the flow controller.
+enum FlowCommand {
+    /// The start's request for everything, alone.
+    case started
+    /// The host sends updates by itself from here on (docs/protocol/ard.md
+    /// 11.2, 11.4): no request goes out, the picture awaited is forgotten,
+    /// and the reading limits are all that hold the host back.
+    case hostDrivesUpdates(canStop: Bool)
+    /// The next request asks for everything, as after a change of size.
+    case fullRequestNext
+}
+
+/// An item a session driver is shown.
+enum SessionItem {
+    /// `.resize` or `.cutText`.
+    case framed(FramedItem)
+    case dialect(DialectItem)
+}
+
+/// What a session driver may know of the connection. It holds no
+/// reference to the link.
+struct SessionContext {
+    let serverInit: ServerInit
+    /// The framebuffer's size as requests name it now.
+    let framebufferSize: RemotePixelSize
+    /// The pixel format the client uses.
+    let format: RFBPixelFormat
+    /// What SetEncodings lists, or listed already.
+    let encodings: [Int32]
+    /// The link's clock, in nanoseconds.
+    let now: UInt64
+}
+
+/// RFB's session (docs/protocol/rfb.md 3.11, 8.2): SetPixelFormat and
+/// SetEncodings in one write with the first request for everything, both
+/// clipboard capabilities, and a request for everything after a
+/// DesktopSize that changed the size.
+final class PlainSession: SessionDriver {
+    func begin(_ context: SessionContext) -> [SessionEffect] {
+        guard let list = ClientMessage.setEncodings(context.encodings) else { return [.fail(.internalError)] }
+        // One write with nothing between: the format is set before the
+        // first request, so no update ever comes in the host's own.
+        return [
+            .send(ClientMessage.setPixelFormat(context.format)), .send(list), .flow(.started),
+            .post(.framebufferSize(context.framebufferSize)),
+            .post(.established([.clipboardSend, .clipboardReceive, .updateStatistics],
+                               isAppleHost: context.serverInit.isAppleHost)),
+            .connected,
+        ]
+    }
+
+    func framed(_ item: SessionItem, _ context: SessionContext) -> [SessionEffect] {
+        guard case .framed(.resize(_, .desktopSize)) = item else { return [] }
+        return [.flow(.fullRequestNext)]
+    }
+
+    func pictureBegan(_ context: SessionContext) -> [SessionEffect] { [] }
+
+    func timerFired(_ timer: Int, _ context: SessionContext) -> [SessionEffect] { [] }
+}
