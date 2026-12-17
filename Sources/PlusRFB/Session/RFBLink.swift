@@ -93,6 +93,9 @@ actor RFBLink {
     private var stepTimer = 0
 
     // The session.
+    /// The opening's record layer, if it brought one: from ServerInit on,
+    /// every byte both ways is in its records.
+    private var records: (any RecordLayer)?
     private var framer: ServerMessageFramer?
     private var flow: FlowController
     private(set) var decoder: RFBDecoder?
@@ -107,6 +110,9 @@ actor RFBLink {
         /// Goes to the stream in a `send` of its own, with nothing before or
         /// after it in the same piece.
         var isAlone: Bool
+        /// Appended after the opening brought records: sealed in one of its
+        /// own when it is given to the stream.
+        var isSealed: Bool
     }
     /// Whole messages that wait for the send in flight to be taken, in the
     /// order they leave.
@@ -199,6 +205,7 @@ actor RFBLink {
         phase = .closed
         stream = nil
         framer = nil
+        records = nil
         switch outcome {
         case .failed(let failure):
             delivery.post(.state(.disconnected(failure.backendError(host: configuration.host, port: configuration.port))))
@@ -252,7 +259,8 @@ actor RFBLink {
         case (.closedByPeer, .handshake):
             return .failed(opening.streamEnded())
         case (.closedByPeer, .running):
-            return framer?.isBetweenMessages == true ? .ended : .failed(.closedMidMessage)
+            let between = framer?.isBetweenMessages == true && (records?.bufferedBytes ?? 0) == 0
+            return between ? .ended : .failed(.closedMidMessage)
         case (.closedByPeer, _):
             // Closed before the stream was ever ready.
             return .failed(.closedDuringHandshake(.version))
@@ -378,9 +386,12 @@ actor RFBLink {
             case .event(let event):
                 delivery.post(event)
             case .finished(let result, let used):
+                // The rest of the piece is the session's, and with records
+                // the first bytes of the first record (docs/protocol/ard.md
+                // 3.2, rules 1 to 4).
                 guard let piece else { throw .internalError }
                 stepTimer += 1
-                try begin(result.serverInit, rest: piece.sub(used..<piece.count))
+                try begin(result, rest: piece.sub(used..<piece.count))
             }
         }
         if (sent || newStep) && phase == .handshake && openTicket == nil { armStepTimer() }
@@ -500,8 +511,11 @@ actor RFBLink {
     }
 
     /// ServerInit has arrived (rfb.md 3.11). `rest` is what came behind it
-    /// in the same piece.
-    private func begin(_ serverInit: ServerInit, rest: ChunkSlice) throws(RFBFailure) {
+    /// in the same piece: with records, the first bytes of the first record.
+    private func begin(_ result: OpeningResult, rest: ChunkSlice) throws(RFBFailure) {
+        let serverInit = result.serverInit
+        // From here every message the client appends is sealed.
+        records = result.records
         stopHandshakeTimer()
         let preset = configuration.quality.preset
         let format = RFBPixelFormat(options.pixelFormat ?? preset.pixelFormat)
@@ -533,6 +547,15 @@ actor RFBLink {
     // MARK: The host's messages
 
     private func frame(_ bytes: ChunkSlice) throws(RFBFailure) {
+        guard let records else { return try frameBytes(bytes) }
+        records.append(bytes)
+        // One record at a time, each framed before the next is opened.
+        while phase == .running, let body = try records.nextRecord(ledger: ledger).get() {
+            try frameBytes(body.whole)
+        }
+    }
+
+    private func frameBytes(_ bytes: ChunkSlice) throws(RFBFailure) {
         // The framer is taken out of its property while it works. `route`
         // runs meanwhile, and code it can reach sets that property. Swift
         // ends the process when a property is set while a call is changing
@@ -666,7 +689,7 @@ actor RFBLink {
     /// the next `write`; with `alone`, in a piece that holds it and nothing
     /// else, after everything before it has gone.
     private func append(_ message: [UInt8], alone: Bool = false) {
-        waiting.append(Outgoing(bytes: message, isAlone: alone))
+        waiting.append(Outgoing(bytes: message, isAlone: alone, isSealed: records != nil))
         waitingBytes += message.count
         lastMove = nil
     }
@@ -686,17 +709,21 @@ actor RFBLink {
         guard inFlight == 0, !waiting.isEmpty else { return }
         var bytes = Data()
         var taken = 0
-        if waiting[0].isAlone {
-            bytes.append(contentsOf: waiting[0].bytes)
-            taken = 1
-        } else {
-            while taken < waiting.count, !waiting[taken].isAlone {
-                bytes.append(contentsOf: waiting[taken].bytes)
-                taken += 1
+        var plain = 0
+        repeat {
+            let message = waiting[taken]
+            if message.isSealed {
+                // Sealed now, in the order the stream takes them.
+                guard let sealed = records?.seal(message.bytes) else { return fail(.internalError) }
+                bytes.append(contentsOf: sealed)
+            } else {
+                bytes.append(contentsOf: message.bytes)
             }
-        }
+            plain += message.bytes.count
+            taken += 1
+        } while !waiting[taken - 1].isAlone && taken < waiting.count && !waiting[taken].isAlone
         waiting.removeFirst(taken)
-        waitingBytes -= bytes.count
+        waitingBytes -= plain
         if let last = lastMove, last >= taken { lastMove = last - taken } else { lastMove = nil }
         inFlight = bytes.count
         stream?.send(bytes)
