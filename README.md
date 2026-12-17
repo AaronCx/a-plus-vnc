@@ -12,7 +12,7 @@ called `PlusRemote`.
 |---|---|---|
 | `RemoteCore` | The interface every backend is written against: connection state, input events, keysyms, the keyboard layer, frame surfaces, statistics. | In use by a+Terminal. |
 | `PlusRFB` | Our own RFB (VNC) client. | A whole client, written from `docs/protocol/rfb.md`. In a+Terminal's test builds, behind a switch; not in an App Store build yet. It has: no login, the VNC password, and the account login of a Mac (security type 30, with our own small integer arithmetic); Raw, CopyRect, Hextile and ZRLE; pointer shapes; changes of size; the clipboard. Still to come: Tight with JPEG, continuous updates, and asking a host for a size. |
-| `PlusARD` | Our own Apple Screen Sharing client. | Being written from `docs/protocol/ard.md`. Stage A1 is built: the login of type 33, Apple's encrypted records and the basic session, a still picture refreshed by requests, with the attempt policy around them. Not in any app build. Still to come: Standard mode (moving pictures, the cursor, displays, the Mac's clipboard). |
+| `PlusARD` | Our own Apple Screen Sharing client. | Being written from `docs/protocol/ard.md`. Stage A1 is built: the login of type 33, Apple's encrypted records and the basic session, a still picture refreshed by requests, with the attempt policy around them. Stage A2 is being built: Standard mode's start and moving pictures. Not in any app build. Still to come: the cursor, displays, the Mac's clipboard, the way back to the basic session. |
 
 ## Using it
 
@@ -271,9 +271,11 @@ In the module `PlusARD`:
   `connect()` makes at most three logins, each announced first with
   `backend(_:didChangeMode:)` and with no `.disconnected` between them; an
   end whose `RemoteBackendError.offersUnencryptedRetry` is true may be
-  offered to the person as a connection with `mode: .vnc`. Until Standard
-  mode is built its session is the basic one: a still picture refreshed by
-  requests.
+  offered to the person as a connection with `mode: .vnc`. Its session is
+  Standard mode: the Mac sends pictures by itself where the screen changes,
+  at half the pixels of a Retina display unless the quality is `sharp`, and
+  the main display alone when there are several; `mode: .standardBasic`
+  pins the basic session, a still picture refreshed by requests.
 - `PlusARDConfiguration`: how to reach one Mac and what this app has learnt
   about it. `init(host:port:quality:clipboard:mode:hostRecord:unencryptedFallback:)`
   with port 5900, `balanced`, `off`, `automatic`, an empty record and

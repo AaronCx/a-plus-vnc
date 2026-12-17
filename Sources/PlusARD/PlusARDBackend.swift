@@ -12,8 +12,8 @@ import RemoteCore
 /// - It signs in with login type 33 (SRP behind the Mac's RSA key), so the
 ///   password never leaves the phone, and the Mac has to prove that it
 ///   knows the account before anything after its proof is trusted. The
-///   session is encrypted in Apple's records. Until Standard mode is built
-///   it is the basic session: a still picture, refreshed by requests.
+///   session is encrypted in Apple's records, in Standard mode: pictures
+///   the Mac sends by itself where its screen changes.
 /// - A credential is asked for with `.usernameAndPassword`. Answer at once,
 ///   from storage, or with nil: nobody knows how long a Mac waits, and nil
 ///   ends the attempt before anything of the account is sent.

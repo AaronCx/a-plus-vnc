@@ -72,7 +72,8 @@ final class PlusARDBackendTests: XCTestCase {
     // MARK: A whole session
 
     func testAWholeBasicSession() {
-        let (macs, watcher, backend, records) = run([.none], until: { $0.isConnected && $0.stats.updates >= 1 })
+        let (macs, watcher, backend, records) = run([.none], mode: .standardBasic,
+                                                    until: { $0.isConnected && $0.stats.updates >= 1 })
         XCTAssertTrue(watcher.isConnected, "\(watcher.states)")
         XCTAssertEqual(watcher.modes.first?.name, "Standard (basic)")
         XCTAssertEqual(watcher.modes.first?.isEncrypted, true)
@@ -210,7 +211,7 @@ final class PlusARDBackendTests: XCTestCase {
     }
 
     func testASecondKeyChangeEndsTheConnectionAndNothingIsSent() {
-        let (macs, watcher, _, _) = run([.secondKeyChange])
+        let (macs, watcher, _, _) = run([.secondKeyChange], mode: .standardBasic)
         XCTAssertEqual(macs.all.count, 1)
         XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
         XCTAssertTrue(watcher.stats.notes.contains { $0.code == "keychange.second" })

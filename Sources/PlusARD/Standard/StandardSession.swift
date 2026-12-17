@@ -1,0 +1,372 @@
+import Foundation
+import PlusRFB
+import RemoteCore
+
+/// Standard mode's session (docs/protocol/ard.md 3.4, 11, 17; design 4.1 to
+/// 4.4 and 2.6): Apple's start, the answer to the host scale, the display
+/// choice of the main display, and arming, with the brake that holds and
+/// the watchdog.
+///
+/// The start, step by step (design 4.1):
+///
+/// 1. In records: the choice of all displays, our pixel format, the list of
+///    step 8 once more. The flow controller leaves requests to this driver
+///    from here on: a request in the old size would be void (17.3).
+/// 2. At the first layout, or after row 88's second without one: the main
+///    display alone when the layout names several, and its answer (row 80);
+///    then the host scale 1/scale when the display shown has a scale above
+///    1 and the quality is not Sharp.
+/// 3. Its answer: a new size in pixels, or a layout that names the scale
+///    asked for; or row 80's time.
+/// 4. The first arm (a request for everything, then automatic updates),
+///    and `.connected`. No picture within row 81's time: the session ends.
+///
+/// After the first arm every layout and every DesktopSize owes an arm,
+/// under the brake of row 78 (held, never dropped) and the watchdog of
+/// 11.3. Rectangles that cannot be read (1011, 1101, any unknown encoding)
+/// are counted; the third in a row with no picture between ends the
+/// session (row 41).
+final class StandardSession: SessionDriver {
+    enum Timer {
+        static let firstLayout = 1
+        static let displayAnswer = 2
+        static let hostScaleAnswer = 3
+        static let firstPicture = 4
+        static let brake = 5
+        static let watchdog = 6
+    }
+
+    enum Stage: Equatable {
+        case firstLayout
+        /// A display choice went out; its answer names this display or has
+        /// this size.
+        case display(UInt32, RemotePixelSize)
+        /// A host scale went out, in this size.
+        case hostScale(before: RemotePixelSize, asked: Double)
+        case armed
+    }
+
+    private let limits: ARDLimits
+    private let rfbLimits: RFBLimits
+    private let quality: PlusARDConfiguration.Quality
+    private(set) var stage = Stage.firstLayout
+    /// The newest layout read.
+    private(set) var layout: DisplayLayout?
+    private var lastLayoutBytes: [UInt8]?
+    private var lastSizeTold: RemotePixelSize?
+    private var mainAloneAsked = false
+    private(set) var hadPicture = false
+    // What the owner was told last.
+    private var toldSpace: RemotePixelSize?
+    private var toldDisplays: ([RemoteDisplay], UInt32?)?
+    // The brake (row 78).
+    private var armTimes: [UInt64] = []
+    private var lastArmAt: UInt64?
+    private var heldArm = false
+    private var heldRequest = false
+    private var sameInARow = 0
+    // The watchdog (11.3) and the count of unread rectangles (row 41).
+    private var watching = false
+    private var watchResent = false
+    private var unreadInARow = 0
+
+    init(limits: ARDLimits, rfbLimits: RFBLimits, quality: PlusARDConfiguration.Quality) {
+        self.limits = limits
+        self.rfbLimits = rfbLimits
+        self.quality = quality
+    }
+
+    private func failure(_ reason: String) -> SessionEffect {
+        .fail(ARDFailure(.session(reason), .hostProved).rfb)
+    }
+
+    private static func note(_ code: String, _ detail: String) -> SessionEffect {
+        .note(RemoteDiagnostic(code: code, detail: detail))
+    }
+
+    // MARK: SessionDriver
+
+    func begin(_ context: SessionContext) -> [SessionEffect] {
+        guard let list = ClientMessage.setEncodings(context.encodings) else { return [.fail(.internalError)] }
+        return [
+            .flow(.hostDrivesUpdates(canStop: false)),
+            .send(StandardMessages.allDisplays), .send(ClientMessage.setPixelFormat(context.format)), .send(list),
+            .timer(Timer.firstLayout, afterNanoseconds: limits.firstLayoutWait),
+        ]
+    }
+
+    func framed(_ item: SessionItem, _ context: SessionContext) -> [SessionEffect] {
+        switch item {
+        case .framed:
+            // `.resize`: the context has the newest size already.
+            return []
+        case .dialect(.desktopSize(let size)):
+            return sizeTold(size, context)
+        case .dialect(.extensionUnit(let unit)):
+            return unitArrived(unit, context)
+        case .dialect(.fullRequestOwed):
+            guard stage == .armed else { return [] }
+            heldRequest = true
+            return release(context)
+        case .dialect(.extensionSkipped(let kind, let bytes)):
+            var effects = [Self.note("record.skipped", "\(kind), \(bytes) bytes")]
+            if case .rectangle(let header) = kind, header.encoding == ARDNumbers.Encoding.adaptiveTiles {
+                effects += unread(header.encoding)
+            }
+            return effects
+        case .dialect(.recordNote(let note)):
+            var effects: [SessionEffect] = [.note(BasicSession.diagnostic(note))]
+            if case .unknownEncoding(let header) = note {
+                // Row 42: where 1000 to 1002 stop is not known.
+                if (1_000...1_002).contains(header.encoding) {
+                    return effects + [failure("encoding \(header.encoding), unasked")]
+                }
+                effects += unread(header.encoding)
+            }
+            return effects
+        }
+    }
+
+    func pictureBegan(_ context: SessionContext) -> [SessionEffect] {
+        unreadInARow = 0
+        sameInARow = 0
+        var effects: [SessionEffect] = []
+        if stage == .armed, !hadPicture {
+            hadPicture = true
+            effects.append(.cancelTimer(Timer.firstPicture))
+        }
+        if watching {
+            watching = false
+            effects.append(.cancelTimer(Timer.watchdog))
+        }
+        return effects + release(context)
+    }
+
+    func timerFired(_ timer: Int, _ context: SessionContext) -> [SessionEffect] {
+        switch timer {
+        case Timer.firstLayout where stage == .firstLayout:
+            return [Self.note("layout.none", "no layout within row 88's time")] + afterFirstLayout(context)
+        case Timer.displayAnswer:
+            guard case .display = stage else { return [] }
+            return [Self.note("display.unanswered", "the Mac did not switch displays")] + hostScaleStep(context)
+        case Timer.hostScaleAnswer:
+            guard case .hostScale = stage else { return [] }
+            return [Self.note("hostscale.unanswered", "the Mac did not change the size")] + firstArm(context)
+        case Timer.firstPicture where stage == .armed && !hadPicture:
+            return [.fail(ARDFailure(.noPicture, .hostProved).rfb)]
+        case Timer.brake:
+            return release(context)
+        case Timer.watchdog where watching:
+            guard !watchResent else { return [failure("no picture after an arm, sent twice")] }
+            // Once more, and the count goes on (11.3).
+            watchResent = true
+            return arm(context, automatic: true) + [.timer(Timer.watchdog, afterNanoseconds: limits.armWatchdog)]
+        default:
+            return []
+        }
+    }
+
+    // MARK: The start
+
+    private func afterFirstLayout(_ context: SessionContext) -> [SessionEffect] {
+        if let layout, layout.current == nil, layout.displays.count > 1, let main = layout.main {
+            stage = .display(main.id, main.pixelSize)
+            return [.send(StandardMessages.displayChoice(main.id)),
+                    .timer(Timer.displayAnswer, afterNanoseconds: limits.displayAnswerWait)]
+        }
+        return hostScaleStep(context)
+    }
+
+    private func hostScaleStep(_ context: SessionContext) -> [SessionEffect] {
+        guard quality != .sharp, let shown = layout?.shown, shown.scale > 1, shown.scale.isFinite else {
+            return firstArm(context)
+        }
+        let scale = 1 / shown.scale
+        stage = .hostScale(before: context.framebufferSize, asked: scale)
+        return [Self.note("hostscale.asked", "\(scale)"), .send(StandardMessages.hostScale(scale)),
+                .timer(Timer.hostScaleAnswer, afterNanoseconds: limits.displayAnswerWait)]
+    }
+
+    private func firstArm(_ context: SessionContext) -> [SessionEffect] {
+        stage = .armed
+        heldArm = true
+        heldRequest = false
+        var effects = sendHeld(context)
+        effects.append(.post(.framebufferSize(context.framebufferSize)))
+        effects += told()
+        effects += [
+            .post(.established([.updateStatistics], isAppleHost: true)), .connected,
+            .timer(Timer.firstPicture, afterNanoseconds: limits.firstPictureWait),
+        ]
+        return effects
+    }
+
+    // MARK: What the Mac says
+
+    private func unitArrived(_ unit: ExtensionUnit, _ context: SessionContext) -> [SessionEffect] {
+        guard case .rectangle(let header) = unit.kind else { return [] }
+        let bytes = unit.bytes.withBytes { Array($0) }
+        switch header.encoding {
+        case ARDNumbers.Encoding.layout:
+            return layoutArrived(bytes, context)
+        case ARDNumbers.Encoding.keyChange:
+            // A second key change is not followed (8.2, row 21).
+            let number = bytes.count >= 4 ? bytes[0..<4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) } : 0
+            return [Self.note("keychange.second", "number \(number)"),
+                    .fail(ARDFailure(.secondKeyChange(number: number), .hostProved).rfb)]
+        case ARDNumbers.Encoding.extraKeysyms, ARDNumbers.Encoding.inputSource, ARDNumbers.Encoding.hostModel:
+            return [extras(header.encoding, bytes)]
+        default:
+            return []
+        }
+    }
+
+    private func layoutArrived(_ bytes: [UInt8], _ context: SessionContext) -> [SessionEffect] {
+        guard let read = bytes.withUnsafeBytes({ LayoutReader.read($0, limits: limits) }) else {
+            return [Self.note("layout.short", "\(bytes.count) bytes")]
+        }
+        let size = read.pixelSize
+        var effects = [Self.note("layout", "version \(read.version), \(read.displays.count) displays, "
+                                 + "\(size.width)x\(size.height)")]
+        // Row 22, before anything else is done with it (17.1 step 1).
+        guard (try? rfbLimits.checkFramebuffer(width: size.width, height: size.height)) != nil else {
+            guard !mainAloneAsked, read.current == nil, read.displays.count > 1, let main = read.main else {
+                return effects + [failure("a display layout of \(size.width)x\(size.height) pixels")]
+            }
+            mainAloneAsked = true
+            let notice = "This Mac's displays together are too large for this phone; showing the main one"
+            effects.append(.post(.mode(RemoteSessionMode(name: "Standard", isEncrypted: true, notice: notice))))
+            return effects + [.send(StandardMessages.displayChoice(main.id))]
+        }
+        let same = bytes == lastLayoutBytes
+        lastLayoutBytes = bytes
+        layout = read
+        switch stage {
+        case .firstLayout:
+            return effects + [.cancelTimer(Timer.firstLayout)] + afterFirstLayout(context)
+        case .display(let id, let expected):
+            guard read.current == id || size == expected else { return effects }
+            return effects + [.cancelTimer(Timer.displayAnswer)] + hostScaleStep(context)
+        case .hostScale(let before, let asked):
+            // A layout in the old size does not end the wait (step 3).
+            guard size != before || read.shown?.hostScale == asked else { return effects }
+            return effects + [.cancelTimer(Timer.hostScaleAnswer)] + firstArm(context)
+        case .armed:
+            return effects + told() + oweArm(same: same, context)
+        }
+    }
+
+    private func sizeTold(_ size: RemotePixelSize, _ context: SessionContext) -> [SessionEffect] {
+        let same = size == lastSizeTold
+        lastSizeTold = size
+        switch stage {
+        case .hostScale(let before, _) where size != before:
+            return [.cancelTimer(Timer.hostScaleAnswer)] + firstArm(context)
+        case .armed:
+            return oweArm(same: same, context)
+        default:
+            return []
+        }
+    }
+
+    private func extras(_ encoding: Int32, _ bytes: [UInt8]) -> SessionEffect {
+        bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> SessionEffect in
+            switch encoding {
+            case ARDNumbers.Encoding.extraKeysyms:
+                guard let keysyms = ExtrasReader.keysyms(raw, kept: limits.keysymsKept) else { break }
+                let list = keysyms.map { String($0, radix: 16) }.joined(separator: " ")
+                return Self.note("extras.keysyms", list)
+            case ARDNumbers.Encoding.inputSource:
+                guard let source = ExtrasReader.inputSource(raw, nameKept: limits.inputSourceNameKept) else { break }
+                return Self.note("extras.inputSource", "\(source.name), protected \(source.isProtected)")
+            default:
+                guard let model = ExtrasReader.model(raw, nameKept: limits.modelNameKept) else { break }
+                return Self.note("extras.model", model.name)
+            }
+            return Self.note("extras.dropped", "encoding \(encoding), \(bytes.count) bytes")
+        }
+    }
+
+    /// Row 41: a rectangle that cannot be read; the third in a row with no
+    /// picture between ends the session.
+    private func unread(_ encoding: Int32) -> [SessionEffect] {
+        unreadInARow += 1
+        guard unreadInARow >= limits.unreadInARow else { return [] }
+        return [failure("\(unreadInARow) rectangles in a row that cannot be read, the last \(encoding)")]
+    }
+
+    /// The displays and the pointer space, when they changed.
+    private func told() -> [SessionEffect] {
+        guard let layout else { return [] }
+        var effects: [SessionEffect] = []
+        let space = layout.logicalSize
+        if space.width > 0, space.height > 0, space != toldSpace {
+            toldSpace = space
+            effects.append(.post(.pointerSpace(space)))
+        }
+        let displays = layout.remoteDisplays
+        if toldDisplays.map({ $0.0 != displays || $0.1 != layout.current }) ?? true {
+            toldDisplays = (displays, layout.current)
+            effects.append(.post(.displays(displays, current: layout.current)))
+        }
+        return effects
+    }
+
+    // MARK: Arming, the brake and the watchdog
+
+    /// A layout or a DesktopSize came after the first arm: an arm is owed.
+    private func oweArm(same: Bool, _ context: SessionContext) -> [SessionEffect] {
+        sameInARow = same ? sameInARow + 1 : 1
+        heldArm = true
+        return release(context)
+    }
+
+    /// Sends what is held once row 78 allows it, else asks to be called
+    /// when it will: at most four in a second, and after three answers to
+    /// the same content with no picture between, one a second.
+    private func release(_ context: SessionContext) -> [SessionEffect] {
+        guard heldArm || heldRequest else { return [] }
+        let now = context.now
+        let spacing = limits.armSpacing
+        armTimes.removeAll { now >= $0 &+ spacing }
+        var wait: UInt64 = 0
+        if armTimes.count >= limits.armsPerSecond, let oldest = armTimes.first {
+            wait = oldest &+ spacing &- now
+        }
+        if heldArm, sameInARow > limits.sameLayoutAnswered, let last = lastArmAt, now < last &+ spacing {
+            wait = max(wait, last &+ spacing &- now)
+        }
+        guard wait == 0 else { return [.timer(Timer.brake, afterNanoseconds: wait)] }
+        return sendHeld(context)
+    }
+
+    private func sendHeld(_ context: SessionContext) -> [SessionEffect] {
+        let automatic = heldArm
+        heldArm = false
+        heldRequest = false
+        return arm(context, automatic: automatic)
+    }
+
+    /// A request for everything in the newest size, then, for an arm,
+    /// automatic updates (11.3).
+    private func arm(_ context: SessionContext, automatic: Bool) -> [SessionEffect] {
+        let size = context.framebufferSize
+        let request = ClientMessage.framebufferUpdateRequest(incremental: false, x: 0, y: 0,
+                                                             width: UInt16(clamping: size.width),
+                                                             height: UInt16(clamping: size.height))
+        var effects: [SessionEffect] = [.send(request)]
+        armTimes.append(context.now)
+        if automatic {
+            effects.append(.send(StandardMessages.automaticUpdates(width: size.width, height: size.height)))
+            lastArmAt = context.now
+        }
+        // After the first picture the watchdog counts from the first arm
+        // that no picture has followed; later arms do not restart it.
+        if hadPicture, !watching {
+            watching = true
+            watchResent = false
+            effects.append(.timer(Timer.watchdog, afterNanoseconds: limits.armWatchdog))
+        }
+        return effects
+    }
+}

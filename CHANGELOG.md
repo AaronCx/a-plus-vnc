@@ -6,6 +6,18 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusARD`: Standard mode (`docs/protocol/ard.md` 3.4, 11, 17). An
+  encrypted attempt now lists the 13 encodings of 12.1, starts with the
+  choice of all displays, our pixel format and the list once more, takes
+  the main display alone when the first layout names several, asks for the
+  host scale 1/scale on a Retina display unless the quality is `sharp`,
+  and arms automatic updates only once the size has settled, before it
+  reports `.connected`. Every later layout and DesktopSize arms again
+  under a brake that holds an answer and never drops it, a watchdog sends
+  an arm once more after 10 seconds without a picture, and three
+  rectangles in a row that cannot be read end the session.
+  `mode: .standardBasic` keeps the basic session; the mode line says
+  "Standard".
 - `PlusARD`: the first public API. `PlusARDBackend` and
   `PlusARDConfiguration` (with its `Quality`, `Clipboard`, `Mode`,
   `UnencryptedFallback` and `HostRecord`): stage A1 of our own Apple Screen

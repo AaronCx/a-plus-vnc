@@ -92,7 +92,7 @@ final class BasicSession: SessionDriver {
         return [.fail(ARDFailure(.noPicture, .hostProved).rfb)]
     }
 
-    private static func diagnostic(_ note: RecordNote) -> RemoteDiagnostic {
+    static func diagnostic(_ note: RecordNote) -> RemoteDiagnostic {
         switch note {
         case .skipped(let type, let size):
             return RemoteDiagnostic(code: "record.skipped", detail: "message \(type), \(size) bytes")

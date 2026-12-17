@@ -15,6 +15,12 @@ import PlusRFB
 /// the key change, then records both ways, in which it answers every
 /// request with a Raw picture of what was asked. A fault switch makes it
 /// end, or answer wrongly, at a chosen step.
+///
+/// To a list with 1101 it plays a Standard session as the notes have one
+/// (ard.md 17): a layout right after the follow-up and after SetEncodings
+/// in records, Retina displays of 32 by 24 points, a host scale of one
+/// half answered with a layout of half the pixels, and a display choice
+/// answered with a layout of what was chosen.
 final class FakeMac: RemoteByteStream, @unchecked Sendable {
     enum Fault: Equatable {
         case none
@@ -91,6 +97,18 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     private var readCounter: UInt32 = 0
     private var writeCounter: UInt32 = 0
     private var pictures = 0
+    // The Standard session's play.
+    private var clearList: [Int32] = []
+    private var scaleAsked = 1.0
+    private var shownDisplay: UInt32?
+    /// Displays side by side, numbered from 7; set before the connection.
+    var displays = 1
+    /// Sends no layout, whatever the list.
+    var sendsLayouts = true
+    /// Answers no host scale.
+    var answersHostScale = true
+    private(set) var layoutsSent = 0
+    private(set) var automaticUpdates = 0
 
     static var primeBytes: [UInt8] {
         // ard.md 5.6, copied here from the notes at run time.
@@ -252,7 +270,8 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             // control mode and SetEncodings.
             guard inbox.count >= 82 + 4 else { return false }
             let count = Int(inbox[84]) << 8 | Int(inbox[85])
-            guard take(86 + 4 * count) != nil else { return false }
+            guard let clear = take(86 + 4 * count) else { return false }
+            clearList = (0..<count).map { Int32(bitPattern: UInt32(u32(clear, 86 + 4 * $0))) }
             outbox += [0x14, 0, 0, 4, 0, 1, 0, 4]
             switch fault {
             case .noKeyChange: stage = 99; return false
@@ -265,6 +284,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             guard let followUp = take(8) else { return false }
             guard followUp == [0x12, 0, 0, 2, 0, 1, 0, 0] else { close(); return false }
             stage = 7
+            if clearList.contains(1101) { sendLayout() }
         case 7:
             guard let message = openRecord() else { return false }
             recordMessages.append(message)
@@ -408,10 +428,61 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     }
 
     private func answer(_ message: [UInt8]) {
-        guard message.first == 3, message.count == 10, fault != .noPicture else { return }
-        // A request: the whole screen as Raw, whatever was asked.
-        let pixels = [UInt8](repeating: 0x40, count: Self.width * Self.height * 4)
-        let update = [0, 0, 0, 1] + be16(0) + be16(0) + be16(Self.width) + be16(Self.height) + [0, 0, 0, 0] + pixels
+        switch message.first {
+        case 2 where message.count >= 4:
+            let list = (0..<(message.count - 4) / 4).map { Int32(bitPattern: UInt32(u32(message, 4 + 4 * $0))) }
+            if list.contains(1101) { sendLayout() }
+        case 8 where message.count == 10 && answersHostScale:
+            var bits: UInt64 = 0
+            for byte in message[2...] { bits = bits << 8 | UInt64(byte) }
+            scaleAsked = Double(bitPattern: bits)
+            sendLayout()
+        case 9:
+            automaticUpdates += 1
+        case 13 where message.count == 8:
+            // The choice of all displays brings no layout by itself (17.2).
+            shownDisplay = message[1] != 0 ? nil : UInt32(u32(message, 4))
+            if shownDisplay != nil { sendLayout() }
+        case 3 where message.count == 10:
+            picture(width: Int(message[6]) << 8 | Int(message[7]), height: Int(message[8]) << 8 | Int(message[9]))
+        default:
+            break
+        }
+    }
+
+    /// The layout of ard.md 17.1, version 5: each display 32 by 24 points
+    /// with its own scale 2, in pixels twice that, or once at the host
+    /// scale one half.
+    private func sendLayout() {
+        guard sendsLayouts else { return }
+        let ids = (0..<displays).map { 7 + $0 }
+        let chosen = shownDisplay.map { [Int($0)] } ?? ids
+        let factor = scaleAsked < 1 ? 1 : 2
+        let (width, height) = (32 * factor, 24 * factor)
+        let format: [UInt8] = [0x20, 0x20, 0, 1, 0, 0xff, 0, 0xff, 0, 0xff, 0x10, 0x08, 0, 0, 0, 0]
+        var body = be16(5) + be16(32 * chosen.count) + be16(24) + be16(width * chosen.count) + be16(height)
+        body += [0xff, 0xff, 0xff, 0xff] + [2, 0, 0, 0] + be16(1)
+        for (index, id) in chosen.enumerated() {
+            body += f64(2) + f64(scaleAsked) + be32(id)
+            body += be16(0) + be16(32 * index) + be16(24) + be16(32)
+            body += be16(0) + be16(width * index) + be16(height) + be16(width)
+            body += be32(id == 7 ? 1 : 0) + format
+        }
+        let header = [UInt8](repeating: 0, count: 8) + be32(1105)
+        sendInRecords([0, 0, 0, 1] + header + be16(body.count) + body)
+        layoutsSent += 1
+    }
+
+    private func f64(_ value: Double) -> [UInt8] {
+        let bits = value.bitPattern
+        return (0..<8).map { UInt8(truncatingIfNeeded: bits >> (56 - 8 * $0)) }
+    }
+
+    /// A request: the area asked for, as Raw, from 0, 0.
+    private func picture(width: Int, height: Int) {
+        guard fault != .noPicture else { return }
+        let pixels = [UInt8](repeating: 0x40, count: width * height * 4)
+        let update = [0, 0, 0, 1] + be16(0) + be16(0) + be16(width) + be16(height) + [0, 0, 0, 0] + pixels
         sendInRecords(update)
         pictures += 1
         if fault == .secondKeyChange, pictures == 1 {

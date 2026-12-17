@@ -16,8 +16,8 @@ final class ListSeen: Sendable {
 
 /// PlusARD's attempt policy (design 3.2 and 4.12): which login comes first,
 /// what follows each way an attempt can end, the retry offer, and the host
-/// record. Until Standard mode exists (6d) every encrypted attempt is the
-/// basic session.
+/// record. An encrypted attempt runs Standard mode, or the basic session
+/// when the pin says `.standardBasic`.
 ///
 /// Its rules, each a row of the design's table: a refusal is never tried
 /// again under another login; plain VNC starts by itself only on a host
@@ -60,6 +60,9 @@ final class ARDAttempts: AttemptPolicy {
         if case .plain = current { plainTaken = true }
     }
 
+    /// An encrypted attempt runs the basic session.
+    private var isBasic: Bool { configuration.mode == .standardBasic }
+
     var isProved: Bool { hostRecord.hasProvedAccount || provedHere }
 
     /// The new host's column of the table applies: the host has never
@@ -90,14 +93,24 @@ final class ARDAttempts: AttemptPolicy {
             let limits = self.limits
             let saved = hostRecord.publicKeyDigest
             let keyChanged = mode(.encrypted, notice: "This Mac's key has changed")
+            let basic = isBasic
+            let quality = configuration.quality
+            let encodings = basic ? ARDNumbers.basicEncodings : ARDNumbers.standardEncodings
+            var dialect = StandardDialect.make(limits: limits, rfbLimits: .standard, clipboard: configuration.clipboard)
+            var makeSession: RFBLink.SessionFactory = {
+                StandardSession(limits: limits, rfbLimits: .standard, quality: quality)
+            }
+            if basic {
+                dialect = BasicSession.dialect(limits)
+                makeSession = { BasicSession(limits: limits) }
+            }
             return LinkParts(makeOpening: { options in
                 let random = options.random
                 return AppleOpening(settings: AppleOpening.Settings(
-                    limits: limits, rfbLimits: options.limits, encodings: ARDNumbers.basicEncodings, random: random,
+                    limits: limits, rfbLimits: options.limits, encodings: encodings, random: random,
                     makeRecords: { keys in AppleRecords(keys: keys, limits: limits, random: random) },
                     listSeen: seen, savedKeyDigest: saved, modeIfKeyChanged: keyChanged))
-            }, dialect: BasicSession.dialect(limits), makeSession: { BasicSession(limits: limits) },
-            composesPassword: true)
+            }, dialect: dialect, makeSession: makeSession, composesPassword: true)
         case .plain(let order):
             return LinkParts(makeOpening: { options in
                 var options = options
@@ -110,7 +123,7 @@ final class ARDAttempts: AttemptPolicy {
     private func mode(_ kind: Kind, notice: String?) -> RemoteSessionMode {
         switch kind {
         case .encrypted:
-            return RemoteSessionMode(name: "Standard (basic)", isEncrypted: true, notice: notice)
+            return RemoteSessionMode(name: isBasic ? "Standard (basic)" : "Standard", isEncrypted: true, notice: notice)
         case .plain:
             return RemoteSessionMode(name: "VNC", isEncrypted: false, notice: notice)
         }
@@ -193,7 +206,7 @@ final class ARDAttempts: AttemptPolicy {
             if wasConnected { return end(failure) }
             if !retried { return retry() }
             return end(ARDFailure(.serverInit("after a retry"), .hostProved).rfb, offer: listOffers)
-        case .noPicture:
+        case .noPicture, .session:
             return sessionEnded(failure, wasConnected: wasConnected, listOffers: listOffers)
         default:
             // Rows 2, 10 to 16 and the credential: refusals, too many
