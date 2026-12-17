@@ -41,7 +41,7 @@ final class FuzzTests: FuzzTestCase {
     private static func targets(_ name: String) -> [String] { formats.map { "\(name)-\($0.name)" } }
 
     private static let all: [String] = ["handshake", "handshake-bytes", "login-values", "framer", "framer-edges",
-                                        "framer-bytes", "framer-standard"]
+                                        "framer-bytes", "framer-standard", "framer-records"]
         + targets("raw") + targets("copyrect") + targets("hextile") + targets("zrle") + targets("cursor") + targets("mixed")
         + ["recording", "zrle-tile", "hextile-length", "inflate", "cut-text", "client"]
 
