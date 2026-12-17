@@ -67,6 +67,28 @@ enum Notes {
         return table
     }
 
+    /// The bytes of a vector of 34.6 written as lines of bytes and a
+    /// remark (`**Vector S7**`): its first code block, or the one after it
+    /// with `block: 1`.
+    static func vector(_ name: String, block index: Int = 0) throws -> [UInt8] {
+        let lines = try text().components(separatedBy: "\n")
+        guard let start = lines.firstIndex(where: { $0.hasPrefix("**Vector \(name)**") }) else {
+            throw Missing(what: "vector \(name)")
+        }
+        var from = start + 1
+        var block = (begin: 0, close: 0)
+        for _ in 0...index {
+            guard let begin = lines[from...].firstIndex(of: "```"),
+                  let close = lines[(begin + 1)...].firstIndex(of: "```") else { throw Missing(what: name) }
+            block = (begin, close)
+            from = close + 1
+        }
+        // A remark begins after two spaces, and may hold numbers.
+        return lines[(block.begin + 1)..<block.close].flatMap { line in
+            hexPairs(line.range(of: "  ").map { line[..<$0.lowerBound] } ?? Substring(line))
+        }
+    }
+
     /// The 512 bytes of the prime as 5.6 prints them.
     static func primeBytes() throws -> [UInt8] {
         let lines = try text().components(separatedBy: "\n")

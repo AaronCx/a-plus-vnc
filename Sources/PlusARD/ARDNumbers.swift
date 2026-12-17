@@ -114,6 +114,16 @@ enum ARDNumbers {
         static let encryption: UInt8 = 18
         static let controlMode: UInt8 = 10
         static let viewerDescription: UInt8 = 33
+        /// The pasteboard data, from the Mac (16.4).
+        static let pasteboard: UInt8 = 31
+        /// The media answer, which ends with its record (20.7, 30 row 2).
+        static let mediaAnswer: UInt8 = 28
+        /// Ours: the host scale (17.3), automatic updates (11.2), the
+        /// display choice (17.2), the clipboard watch (16.3).
+        static let hostScale: UInt8 = 8
+        static let automaticUpdates: UInt8 = 9
+        static let displayChoice: UInt8 = 13
+        static let clipboardWatch: UInt8 = 21
     }
 
     /// Encoding numbers (2.2).
@@ -124,6 +134,26 @@ enum ARDNumbers {
         static let zlibPicture: Int32 = 6
         /// The key change (8.1).
         static let keyChange: Int32 = 1103
+        static let zrle: Int32 = 16
+        /// Apple's cursor shape (13.1) and the pointer's place (13.3).
+        static let cursorShape: Int32 = 1104
+        static let pointerPlace: Int32 = 1100
+        /// The display layout (17.1).
+        static let layout: Int32 = 1105
+        /// The extra keysyms (14.3), the input source (14.4), the host
+        /// model (10.6).
+        static let extraKeysyms: Int32 = 1107
+        static let inputSource: Int32 = 1109
+        static let hostModel: Int32 = 1110
+        /// The adaptive tiles, which come unasked (12.6).
+        static let adaptiveTiles: Int32 = 1011
+        /// The media announcement (20.1).
+        static let mediaAnnouncement: Int32 = 1010
+        /// Listed for the layout it brings, never read (3.4, 33.9).
+        static let unread: Int32 = 1101
+        /// RFB's: the cursor shape and DesktopSize (rfb.md 8.1, 8.2).
+        static let rfbCursor: Int32 = -239
+        static let desktopSize: Int32 = -223
     }
 
     /// The list of the basic session, the first step of the way back

@@ -575,7 +575,9 @@ struct ServerMessageFramer {
             case .rectHead(let header, let width, let head, let offset, let bound, let delivery):
                 guard let field = fieldData(head, bytes, &at) else { break }
                 let length = Self.bigEndian(field, at: offset, width: width)
-                if case .perPixel(let factor, let slack, let side) = bound {
+                // A length of 0 carries nothing to bound, whatever the
+                // header says (docs/protocol/ard.md 32, row 27).
+                if case .perPixel(let factor, let slack, let side) = bound, length > 0 {
                     // Each side is checked first, so the product stays far
                     // inside an Int.
                     guard header.width <= side, header.height <= side,
