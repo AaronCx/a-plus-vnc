@@ -13,8 +13,12 @@ final class ConnectionOpeningTests: XCTestCase {
     private struct Doubling: OpeningComputation {
         let value: Int
         var waitsForStop = false
+        /// Seconds it works first, whatever the stop flag says, as a
+        /// stretching of a password does.
+        var deafSeconds: Double = 0
 
-        func run(shouldStop: () -> Bool) -> Result<(any OpeningComputationResult)?, RFBFailure> {
+        func run(shouldStop: @escaping @Sendable () -> Bool) -> Result<(any OpeningComputationResult)?, RFBFailure> {
+            if deafSeconds > 0 { Thread.sleep(forTimeInterval: deafSeconds) }
             if waitsForStop {
                 while !shouldStop() { Thread.sleep(forTimeInterval: 0.001) }
                 return .success(nil)
@@ -35,10 +39,12 @@ final class ConnectionOpeningTests: XCTestCase {
         private var stage = 0
         let limit: UInt64?
         let computesForever: Bool
+        let deafSeconds: Double
 
-        init(limit: UInt64? = nil, computesForever: Bool = false) {
+        init(limit: UInt64? = nil, computesForever: Bool = false, deafSeconds: Double = 0) {
             self.limit = limit
             self.computesForever = computesForever
+            self.deafSeconds = deafSeconds
         }
 
         func consume(_ piece: Data) -> Result<[OpeningAction], RFBFailure> {
@@ -66,7 +72,7 @@ final class ConnectionOpeningTests: XCTestCase {
         func credentialArrived(_ credential: CredentialBytes?) -> Result<[OpeningAction], RFBFailure> {
             credential?.wipe()
             guard stage == 1, credential != nil else { return .failure(.credentialMissing(.password)) }
-            return .success([.compute(Doubling(value: 7, waitsForStop: computesForever), used: 0)])
+            return .success([.compute(Doubling(value: 7, waitsForStop: computesForever, deafSeconds: deafSeconds), used: 0)])
         }
 
         func computed(_ result: any OpeningComputationResult) -> Result<[OpeningAction], RFBFailure> {
@@ -151,5 +157,25 @@ final class ConnectionOpeningTests: XCTestCase {
         backend.disconnect()
         wait { delegate.end != nil }
         XCTAssertEqual(delegate.end, .some(nil))
+    }
+
+    func testAComputationThatCannotBeStoppedDoesNotHoldUpTheEnd() {
+        let (stream, delegate, backend) = run(
+            [.send(Array("OPEN".utf8)), .expect([1, 2, 2, 3]), .quiet],
+            opening: { _ in TestOpening(deafSeconds: 2) })
+        // The answer is given at once, and the computation begins on the
+        // login queue and works for 2 seconds without looking at the flag.
+        wait(seconds: 0.3) { delegate.end != nil }
+        XCTAssertTrue(delegate.end == nil, "it ended before the close")
+        let writtenBefore = stream.writes.count
+        let closedAt = Date()
+        backend.disconnect()
+        wait(seconds: 1) { delegate.end != nil }
+        XCTAssertEqual(delegate.end, .some(nil))
+        XCTAssertLessThan(Date().timeIntervalSince(closedAt), 1, "the end waited for the computation")
+        // The result comes after the end and is dropped: nothing is written.
+        wait(seconds: 2.5) { false }
+        XCTAssertEqual(stream.writes.count, writtenBefore)
+        XCTAssertFalse(stream.writes.contains([14]))
     }
 }
