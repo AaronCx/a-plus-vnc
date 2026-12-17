@@ -21,7 +21,7 @@ final class Inbox: Sendable {
         /// A ring: `count` items from `head` on, wrapping at the end. A
         /// place that is taken is emptied at once, so that the bytes an
         /// item held are let go with it.
-        var ring: [FramedItem?] = []
+        var ring: [LaneItem?] = []
         var head = 0
         var count = 0
         var highest = 0
@@ -46,6 +46,11 @@ final class Inbox: Sendable {
     /// Adds an item after everything that waits. True when the caller has
     /// to schedule a drain. An item for a closed inbox is dropped.
     func push(_ item: FramedItem) -> Bool {
+        push(lane: .framed(item))
+    }
+
+    /// The same for an item of either kind.
+    func push(lane item: LaneItem) -> Bool {
         state.withLock { state in
             guard !state.isClosed else { return false }
             if state.count == state.ring.count { Self.grow(&state) }
@@ -60,8 +65,19 @@ final class Inbox: Sendable {
         }
     }
 
-    /// The oldest item, or nil when nothing waits, which ends the drain.
+    /// The oldest framed item, or nil when nothing waits, which ends the
+    /// drain. For a reader of framed items alone: a dialect's item that
+    /// waits before it is let go.
     func pop() -> FramedItem? {
+        while let item = popLane() {
+            if case .framed(let framed) = item { return framed }
+        }
+        return nil
+    }
+
+    /// The oldest item of either kind, or nil when nothing waits, which ends
+    /// the drain.
+    func popLane() -> LaneItem? {
         state.withLock { state in
             guard state.count > 0 else {
                 state.isDraining = false
@@ -81,7 +97,7 @@ final class Inbox: Sendable {
     /// Nothing will be decoded any more: what waits is let go, and so is
     /// everything that is still pushed.
     func close() {
-        let dropped = state.withLock { state -> [FramedItem?] in
+        let dropped = state.withLock { state -> [LaneItem?] in
             let ring = state.ring
             state.ring = []
             state.head = 0
@@ -112,7 +128,7 @@ final class Inbox: Sendable {
 
     /// Twice the room, with the items at its beginning.
     private static func grow(_ state: inout State) {
-        var larger: [FramedItem?] = []
+        var larger: [LaneItem?] = []
         larger.reserveCapacity(max(ordinaryCapacity, state.ring.count * 2))
         for offset in 0..<state.count {
             var place = state.head + offset

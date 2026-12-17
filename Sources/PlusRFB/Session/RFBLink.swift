@@ -546,7 +546,7 @@ actor RFBLink {
         framer = ServerMessageFramer(format: format, size: size, listed: ListedExtensions(encodings: encodings),
                                      limits: limits, ledger: ledger, dialect: dialect)
         decoder = RFBDecoder(format: format, limits: limits, clock: options.clock, inbox: inbox, ledger: ledger,
-                             delivery: delivery, link: self)
+                             delivery: delivery, link: self, makeExtension: dialect.makeDecoderExtension)
         phase = .running
 
         // The decoder makes the first surface and tells the frame sink,
@@ -595,6 +595,8 @@ actor RFBLink {
                 delivery.post(event)
             case .note(let diagnostic):
                 delivery.statsSink?.backendDidNote(diagnostic)
+            case .decode(let unit):
+                push(lane: .dialect(.extensionUnit(unit)))
             case .fail(let failure):
                 fail(failure)
             case .connected:
@@ -700,6 +702,11 @@ actor RFBLink {
     private func push(_ item: FramedItem) {
         guard let decoder else { return }
         if inbox.push(item) { decoder.scheduleDrain() }
+    }
+
+    private func push(lane item: LaneItem) {
+        guard let decoder else { return }
+        if inbox.push(lane: item) { decoder.scheduleDrain() }
     }
 
     /// The frame sink's end call for one update has returned.
