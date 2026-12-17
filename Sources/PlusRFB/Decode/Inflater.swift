@@ -16,29 +16,29 @@ import zlib
 ///
 /// Created, used and released by whoever decodes, on one thread. Not
 /// `Sendable`.
-final class Inflater {
+package final class Inflater {
     /// What one call did.
-    struct Step: Equatable {
+    package struct Step: Equatable {
         /// Bytes of the input that were used.
-        var consumed: Int
+        package var consumed: Int
         /// Bytes that were written into the room.
-        var written: Int
+        package var written: Int
         /// zlib reported the end of the stream in this call. What that
         /// means is the caller's to say: for ZRLE it is always an error.
-        var ended: Bool
+        package var ended: Bool
     }
 
     private let stream: UnsafeMutablePointer<z_stream>
     private let name: String
     /// zlib reported the end of this stream, and it was not reset since.
-    private(set) var finished = false
+    package private(set) var finished = false
     /// What zlib found wrong with this stream. It is thrown by every call
     /// from then on: nothing is asked of a stream after its first error.
     private var failure: RFBFailure?
 
     /// - Parameter name: the encoding, for the detail of a failure.
     /// Nil when zlib cannot start a stream.
-    init?(named name: String) {
+    package init?(named name: String) {
         self.name = name
         stream = UnsafeMutablePointer<z_stream>.allocate(capacity: 1)
         stream.initialize(to: z_stream())
@@ -76,7 +76,7 @@ final class Inflater {
     /// thrown by the next call, when the caller has had every byte that
     /// came before it. What a caller sees then depends on the stream alone
     /// and not on how its bytes were cut into pieces (rfb.md 7.7).
-    func inflate(_ input: UnsafeRawBufferPointer, into room: UnsafeMutableRawBufferPointer) throws(RFBFailure) -> Step {
+    package func inflate(_ input: UnsafeRawBufferPointer, into room: UnsafeMutableRawBufferPointer) throws(RFBFailure) -> Step {
         if let failure { throw failure }
         guard !finished else { throw .protocolError("\(name): data after the end of its zlib stream") }
         // zlib's header counts a call whose input or output address is

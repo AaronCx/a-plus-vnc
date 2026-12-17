@@ -1,0 +1,240 @@
+import Foundation
+import PlusRFB
+import RemoteCore
+import Synchronization
+
+/// The host scale of the display shown, for the cursor's size (design 4.6):
+/// written by the session driver when a layout says it, read on the
+/// decoding queue. It changes at the start, before the first arm, and the
+/// shapes come after that arm (13.4), so a shape is never read against a
+/// scale that is not its own in practice.
+final class CursorScale: Sendable {
+    private let bits = Atomic<UInt64>(1.0.bitPattern)
+
+    var value: Double { Double(bitPattern: bits.load(ordering: .acquiring)) }
+
+    func set(_ scale: Double) {
+        guard scale.isFinite, scale > 0 else { return }
+        bits.store(scale.bitPattern, ordering: .releasing)
+    }
+}
+
+/// Decodes on the decoding queue what a Standard session sends there, in
+/// the order of the wire with the pictures: Apple's cursor shape (1104,
+/// docs/protocol/ard.md 13.1 and 13.2) and the pointer's place (1100,
+/// 13.3).
+final class StandardDecoder: DecoderExtension {
+    /// A shape kept under its number (row 31).
+    private struct Kept {
+        var pixels: CursorPixels
+        var used: Int
+    }
+
+    private let limits: ARDLimits
+    private let scale: CursorScale
+    /// The shapes' zlib stream, when one is open (12.4).
+    private var stream: Inflater?
+    private var kept: [UInt32: Kept] = [:]
+    private var keptBytes = 0
+    private var uses = 0
+
+    init(limits: ARDLimits, scale: CursorScale) {
+        self.limits = limits
+        self.scale = scale
+    }
+
+    func decode(_ unit: ExtensionUnit) -> Result<[ExtensionOutput], RFBFailure> {
+        guard case .rectangle(let header) = unit.kind else { return .success([]) }
+        switch header.encoding {
+        case ARDNumbers.Encoding.pointerPlace:
+            // The session driver sends only a place inside the framebuffer.
+            return .success([.pointer(x: header.x, y: header.y)])
+        case ARDNumbers.Encoding.cursorShape:
+            let bytes = unit.bytes.withBytes { Array($0) }
+            return shape(header, bytes)
+        default:
+            return .success([])
+        }
+    }
+
+    // MARK: The shape
+
+    private func shape(_ header: RectHeader, _ bytes: [UInt8]) -> Result<[ExtensionOutput], RFBFailure> {
+        guard bytes.count >= 8 else { return .failure(.protocolError("cursor shape: \(bytes.count) bytes")) }
+        let number = bytes[0..<4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        let data = Array(bytes[8...])
+        // n of 0: the kept shape with its kept hot spot; an unknown number
+        // keeps the last shape (13.1).
+        guard !data.isEmpty else {
+            guard var known = kept[number] else {
+                return .success([.note(RemoteDiagnostic(code: "cursor.unknown", detail: "number \(number)"))])
+            }
+            uses += 1
+            known.used = uses
+            kept[number] = known
+            return .success([.cursor(.pixels(scaled(known.pixels)))])
+        }
+        let width = header.width
+        let height = header.height
+        // A new shape of no size is the hidden pointer (13.3).
+        guard width > 0, height > 0 else { return .success([.cursor(.empty)]) }
+        var outputs: [ExtensionOutput] = []
+        let inflated: [UInt8]
+        switch inflate(data, expected: 5 * width * height, outputs: &outputs) {
+        case .failure(let failure): return .failure(failure)
+        case .success(nil): return .success(outputs)
+        case .success(let image?): inflated = image
+        }
+        guard let pixels = Self.pixels(inflated, width: width, height: height, hotspotX: header.x,
+                                       hotspotY: header.y) else {
+            // No opacity anywhere: hidden (13.3).
+            return .success(outputs + [.cursor(.empty)])
+        }
+        keep(pixels, number: number)
+        return .success(outputs + [.cursor(.pixels(scaled(pixels)))])
+    }
+
+    /// The shape's data through the right stream (12.4): a new one when a
+    /// new decompressor accepts its first two bytes, else the one before.
+    /// Nil: the shape is dropped with a note, the session goes on (row 29).
+    private func inflate(_ data: [UInt8], expected: Int,
+                         outputs: inout [ExtensionOutput]) -> Result<[UInt8]?, RFBFailure> {
+        guard data.count >= 2 else { return .failure(.protocolError("cursor shape: damaged data")) }
+        var start = 0
+        if let fresh = Inflater(named: "cursor shape"), Self.accepts(fresh, data) {
+            stream = fresh
+            start = 2
+            outputs.append(.note(RemoteDiagnostic(code: "cursor.stream", detail: "began")))
+        } else if stream == nil {
+            return .failure(.protocolError("cursor shape: damaged data, no stream to continue"))
+        } else {
+            outputs.append(.note(RemoteDiagnostic(code: "cursor.stream", detail: "continued")))
+        }
+        guard let inflater = stream else { return .failure(.internalError) }
+        var image = [UInt8](repeating: 0, count: expected + 1)
+        var produced = 0
+        var failed = false
+        data.withUnsafeBytes { raw in
+            image.withUnsafeMutableBytes { room in
+                var at = start
+                while at < raw.count, produced < room.count {
+                    do throws(RFBFailure) {
+                        let step = try inflater.inflate(UnsafeRawBufferPointer(rebasing: raw[at...]),
+                                                        into: UnsafeMutableRawBufferPointer(rebasing: room[produced...]))
+                        at += step.consumed
+                        produced += step.written
+                        if step.ended || (step.consumed == 0 && step.written == 0) { break }
+                    } catch {
+                        failed = true
+                        break
+                    }
+                }
+            }
+        }
+        if failed || inflater.finished { stream = nil }
+        guard !failed, produced == expected else {
+            let detail = failed ? "damaged data" : "\(produced) bytes for \(expected)"
+            outputs.append(.note(RemoteDiagnostic(code: "cursor.dropped", detail: detail)))
+            return .success(nil)
+        }
+        image.removeLast()
+        return .success(image)
+    }
+
+    /// A new decompressor takes these two bytes as the start of a stream.
+    private static func accepts(_ inflater: Inflater, _ data: [UInt8]) -> Bool {
+        var room: [UInt8] = [0]
+        return data.withUnsafeBytes { raw in
+            room.withUnsafeMutableBytes { out in
+                do throws(RFBFailure) {
+                    let step = try inflater.inflate(UnsafeRawBufferPointer(rebasing: raw[0..<2]), into: out)
+                    return step.consumed == 2
+                } catch {
+                    return false
+                }
+            }
+        }
+    }
+
+    /// Colours (blue, green, red and a fourth byte that is ignored), taken
+    /// as multiplied by the opacity already, then the opacity (13.2), into
+    /// the surface's layout. Nil when no pixel has any opacity.
+    static func pixels(_ image: [UInt8], width: Int, height: Int, hotspotX: Int,
+                       hotspotY: Int) -> CursorPixels? {
+        let count = width * height
+        var bytes = [UInt8](repeating: 0, count: 4 * count)
+        var seen = false
+        for index in 0..<count {
+            let alpha = image[4 * count + index]
+            if alpha > 0 { seen = true }
+            bytes[4 * index] = min(image[4 * index], alpha)
+            bytes[4 * index + 1] = min(image[4 * index + 1], alpha)
+            bytes[4 * index + 2] = min(image[4 * index + 2], alpha)
+            bytes[4 * index + 3] = alpha
+        }
+        guard seen else { return nil }
+        // Row 30: the hot spot moved to the nearest point inside.
+        return CursorPixels(width: width, height: height, hotspotX: min(max(hotspotX, 0), width - 1),
+                            hotspotY: min(max(hotspotY, 0), height - 1), bytes: bytes)
+    }
+
+    /// Row 31: 256 shapes and 32 MiB, the one used longest ago forgotten.
+    private func keep(_ pixels: CursorPixels, number: UInt32) {
+        if let old = kept.removeValue(forKey: number) { keptBytes -= old.pixels.bytes.count }
+        uses += 1
+        kept[number] = Kept(pixels: pixels, used: uses)
+        keptBytes += pixels.bytes.count
+        while kept.count > limits.cursorShapesKept || keptBytes > limits.cursorShapeBytesKept,
+              let oldest = kept.min(by: { $0.value.used < $1.value.used }) {
+            kept[oldest.key] = nil
+            keptBytes -= oldest.value.pixels.bytes.count
+        }
+    }
+
+    /// The shape made smaller with the host scale (13.4; design 4.6): each
+    /// 2 by 2 block averaged at one half, nearest neighbour at any other
+    /// scale below 1.
+    func scaled(_ pixels: CursorPixels) -> CursorPixels {
+        Self.scaled(pixels, by: scale.value)
+    }
+
+    static func scaled(_ pixels: CursorPixels, by factor: Double) -> CursorPixels {
+        guard factor < 1, factor > 0 else { return pixels }
+        if factor == 0.5 { return halved(pixels) }
+        let width = max(1, Int((Double(pixels.width) * factor).rounded()))
+        let height = max(1, Int((Double(pixels.height) * factor).rounded()))
+        var bytes = [UInt8](repeating: 0, count: 4 * width * height)
+        for y in 0..<height {
+            let source = min(pixels.height - 1, Int(Double(y) / factor))
+            for x in 0..<width {
+                let from = 4 * (source * pixels.width + min(pixels.width - 1, Int(Double(x) / factor)))
+                for channel in 0..<4 { bytes[4 * (y * width + x) + channel] = pixels.bytes[from + channel] }
+            }
+        }
+        return CursorPixels(width: width, height: height,
+                            hotspotX: min(width - 1, Int(Double(pixels.hotspotX) * factor)),
+                            hotspotY: min(height - 1, Int(Double(pixels.hotspotY) * factor)), bytes: bytes)
+    }
+
+    private static func halved(_ pixels: CursorPixels) -> CursorPixels {
+        let width = (pixels.width + 1) / 2
+        let height = (pixels.height + 1) / 2
+        var bytes = [UInt8](repeating: 0, count: 4 * width * height)
+        for y in 0..<height {
+            for x in 0..<width {
+                var sums = [0, 0, 0, 0]
+                var count = 0
+                for dy in 0..<2 where 2 * y + dy < pixels.height {
+                    for dx in 0..<2 where 2 * x + dx < pixels.width {
+                        let from = 4 * ((2 * y + dy) * pixels.width + 2 * x + dx)
+                        for channel in 0..<4 { sums[channel] += Int(pixels.bytes[from + channel]) }
+                        count += 1
+                    }
+                }
+                for channel in 0..<4 { bytes[4 * (y * width + x) + channel] = UInt8(sums[channel] / count) }
+            }
+        }
+        return CursorPixels(width: width, height: height, hotspotX: pixels.hotspotX / 2,
+                            hotspotY: pixels.hotspotY / 2, bytes: bytes)
+    }
+}

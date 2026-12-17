@@ -80,6 +80,9 @@ package struct ARDLimits: Sendable, Equatable {
     var cursorSide = 1_024
     var cursorBytesPerPixel = 10
     var cursorSlack = 1_024
+    /// Row 31: shapes kept by number, and their pixels together.
+    var cursorShapesKept = 256
+    var cursorShapeBytesKept = 32 * 1_024 * 1_024
     /// Design 4.6: a cursor unit above 4 MiB, its 8 bytes of head
     /// included, is read and dropped.
     var cursorUnitMaximum = 4 * 1_024 * 1_024 + 8

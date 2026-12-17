@@ -39,7 +39,7 @@ package struct FramerDialect: Sendable {
     package var skippedMessageMaximum = 0
     /// Makes, on the decoding queue, what decodes the units the session
     /// driver sends there. Nil: none is sent.
-    var makeDecoderExtension: (@Sendable () -> any DecoderExtension)?
+    package var makeDecoderExtension: (@Sendable () -> any DecoderExtension)?
 
     package static let plain = FramerDialect()
 

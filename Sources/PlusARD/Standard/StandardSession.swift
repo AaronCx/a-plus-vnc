@@ -49,6 +49,7 @@ final class StandardSession: SessionDriver {
     private let limits: ARDLimits
     private let rfbLimits: RFBLimits
     private let quality: PlusARDConfiguration.Quality
+    private let scale: CursorScale
     private(set) var stage = Stage.firstLayout
     /// The newest layout read.
     private(set) var layout: DisplayLayout?
@@ -70,8 +71,10 @@ final class StandardSession: SessionDriver {
     private var watchResent = false
     private var unreadInARow = 0
 
-    init(limits: ARDLimits, rfbLimits: RFBLimits, quality: PlusARDConfiguration.Quality) {
+    init(limits: ARDLimits, rfbLimits: RFBLimits, quality: PlusARDConfiguration.Quality,
+         scale: CursorScale = CursorScale()) {
         self.limits = limits
+        self.scale = scale
         self.rfbLimits = rfbLimits
         self.quality = quality
     }
@@ -216,6 +219,15 @@ final class StandardSession: SessionDriver {
                     .fail(ARDFailure(.secondKeyChange(number: number), .hostProved).rfb)]
         case ARDNumbers.Encoding.extraKeysyms, ARDNumbers.Encoding.inputSource, ARDNumbers.Encoding.hostModel:
             return [extras(header.encoding, bytes)]
+        case ARDNumbers.Encoding.cursorShape:
+            return [.decode(unit)]
+        case ARDNumbers.Encoding.pointerPlace:
+            // Only a place inside the framebuffer (13.3).
+            let size = context.framebufferSize
+            guard header.x < size.width, header.y < size.height else {
+                return [Self.note("pointer.outside", "\(header.x), \(header.y)")]
+            }
+            return [.decode(unit)]
         default:
             return []
         }
@@ -241,6 +253,8 @@ final class StandardSession: SessionDriver {
         let same = bytes == lastLayoutBytes
         lastLayoutBytes = bytes
         layout = read
+        // The cursor is drawn smaller with the picture (13.4).
+        if let shown = read.shown { scale.set(min(1, shown.hostScale)) }
         switch stage {
         case .firstLayout:
             return effects + [.cancelTimer(Timer.firstLayout)] + afterFirstLayout(context)

@@ -10,15 +10,23 @@ import Foundation
 /// the cursor it is fully opaque; where it does not, all four bytes are
 /// zero. That is a premultiplied picture, and the colour the host sent under
 /// a clear mask bit, which is not to be used, is gone.
-struct CursorPixels: Sendable, Equatable {
-    let width: Int
-    let height: Int
+package struct CursorPixels: Sendable, Equatable {
+    package let width: Int
+    package let height: Int
     /// The point of the image that sits on the pointer's position, clamped
     /// into the image.
-    let hotspotX: Int
-    let hotspotY: Int
+    package let hotspotX: Int
+    package let hotspotY: Int
     /// `width * height * 4` bytes.
-    let bytes: [UInt8]
+    package let bytes: [UInt8]
+
+    package init(width: Int, height: Int, hotspotX: Int, hotspotY: Int, bytes: [UInt8]) {
+        self.width = width
+        self.height = height
+        self.hotspotX = hotspotX
+        self.hotspotY = hotspotY
+        self.bytes = bytes
+    }
 
     /// The picture as an image, or nil if the system makes none.
     func makeImage() -> CGImage? {

@@ -14,14 +14,14 @@ enum LaneItem: Sendable {
 ///
 /// Made on the decoding queue by the dialect's factory, and used there
 /// only.
-protocol DecoderExtension: AnyObject {
+package protocol DecoderExtension: AnyObject {
     /// What one unit delivers; a failure ends the connection.
     func decode(_ unit: ExtensionUnit) -> Result<[ExtensionOutput], RFBFailure>
 }
 
 /// What a `DecoderExtension` hands on, each through the way PlusRFB's own
 /// items of the kind take.
-enum ExtensionOutput: Sendable {
+package enum ExtensionOutput: Sendable {
     case cursor(CursorShape)
     /// Where the host's pointer is, in framebuffer pixels.
     case pointer(x: Int, y: Int)

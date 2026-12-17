@@ -96,9 +96,11 @@ final class ARDAttempts: AttemptPolicy {
             let basic = isBasic
             let quality = configuration.quality
             let encodings = basic ? ARDNumbers.basicEncodings : ARDNumbers.standardEncodings
-            var dialect = StandardDialect.make(limits: limits, rfbLimits: .standard, clipboard: configuration.clipboard)
+            let scale = CursorScale()
+            var dialect = StandardDialect.make(limits: limits, rfbLimits: .standard, clipboard: configuration.clipboard,
+                                               scale: scale)
             var makeSession: RFBLink.SessionFactory = {
-                StandardSession(limits: limits, rfbLimits: .standard, quality: quality)
+                StandardSession(limits: limits, rfbLimits: .standard, quality: quality, scale: scale)
             }
             if basic {
                 dialect = BasicSession.dialect(limits)
