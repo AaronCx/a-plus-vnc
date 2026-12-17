@@ -15,6 +15,10 @@ struct InputEncoder {
     /// The host announced the version a Mac's Screen Sharing does (rfb.md
     /// 15.5, row 11).
     var isAppleHost = false
+    /// The size the host counts pointer positions in, when it is not the
+    /// framebuffer's (docs/protocol/ard.md 15.2). Nil: framebuffer pixels,
+    /// the RFC's reading. PlusRFB never sets it.
+    var pointerSpace: RemotePixelSize?
     /// The buttons the last `pointer` call named, as a PointerEvent carries
     /// them.
     private(set) var heldButtons: UInt8 = 0
@@ -74,10 +78,25 @@ struct InputEncoder {
     }
 
     /// The position inside the framebuffer: 0 to one less than each side
-    /// (rfb.md 5.5), and never more than 16 bits can say.
+    /// (rfb.md 5.5), and never more than 16 bits can say. With a pointer
+    /// space, the same place in it: each axis multiplied by the space and
+    /// divided by the framebuffer, then kept below the space's side
+    /// (ard.md 15.2).
     private func place(x: Int, y: Int) -> (x: UInt16, y: UInt16)? {
         guard let size = framebufferSize, size.width > 0, size.height > 0 else { return nil }
-        return (UInt16(clamping: min(max(0, x), size.width - 1)), UInt16(clamping: min(max(0, y), size.height - 1)))
+        let inside = (x: min(max(0, x), size.width - 1), y: min(max(0, y), size.height - 1))
+        guard let space = pointerSpace, space.width > 0, space.height > 0 else {
+            return (UInt16(clamping: inside.x), UInt16(clamping: inside.y))
+        }
+        return (UInt16(clamping: Self.scale(inside.x, from: size.width, to: space.width)),
+                UInt16(clamping: Self.scale(inside.y, from: size.height, to: space.height)))
+    }
+
+    /// `value * to / from`, for `0 <= value < from`, in arithmetic that
+    /// cannot overflow: the quotient is below `to`.
+    private static func scale(_ value: Int, from: Int, to: Int) -> Int {
+        let product = value.multipliedFullWidth(by: to)
+        return from.dividingFullWidth(product).quotient
     }
 }
 
