@@ -15,8 +15,9 @@ import RemoteCore
 /// handed over, and never through a task: the order in which tasks start is
 /// not promised.
 ///
-/// It ends once. Whatever ends it, the first reason counts, and the final
-/// state is reported when the stream has said that it is over.
+/// It ends once. Whatever ends it, the first reason counts, and `.ended`
+/// is posted with it when the stream has said that it is over; the backend
+/// turns that into the final state, or into another attempt.
 actor RFBLink {
     /// Opens the stream, or says why there can be none.
     typealias StreamFactory = @Sendable () throws(RFBFailure) -> any RemoteByteStream
@@ -229,9 +230,9 @@ actor RFBLink {
         records = nil
         switch outcome {
         case .failed(let failure):
-            delivery.post(.state(.disconnected(failure.backendError(host: configuration.host, port: configuration.port))))
+            delivery.post(.ended(failure))
         case .ended, nil:
-            delivery.post(.state(.disconnected(nil)))
+            delivery.post(.ended(nil))
         }
     }
 

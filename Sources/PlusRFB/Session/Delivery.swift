@@ -26,6 +26,14 @@ enum BackendEvent: Sendable, Equatable {
     /// Pointer positions are to be counted in this size (docs/protocol/
     /// ard.md 15.2).
     case pointerSpace(RemotePixelSize)
+    /// The session is of this kind from here on.
+    case mode(RemoteSessionMode)
+    /// The host's displays, and the one shown, or nil for all of them.
+    case displays([RemoteDisplay], current: UInt32?)
+    /// The link is over, with the failure that ended it or none. The last
+    /// event of an attempt: the backend decides whether it is the last of
+    /// the connection.
+    case ended(RFBFailure?)
 }
 
 /// Where the host says its pointer is, in framebuffer pixels.

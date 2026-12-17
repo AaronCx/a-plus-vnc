@@ -1,0 +1,326 @@
+import CoreGraphics
+import Foundation
+import RemoteCore
+
+/// What one attempt at a connection is made of besides the stream: its
+/// opening, the framer's dialect and the session driver.
+struct LinkParts: Sendable {
+    var makeOpening: RFBLink.OpeningFactory = RFBLink.plainOpening
+    var dialect: FramerDialect = .plain
+    var makeSession: RFBLink.SessionFactory = RFBLink.plainSession
+
+    /// RFB's.
+    static let plain = LinkParts()
+}
+
+/// Decides, when an attempt has failed, whether another one is made.
+@MainActor
+protocol AttemptPolicy: AnyObject {
+    /// The attempt in hand ended with `failure`; `wasConnected` says that
+    /// the owner had heard `.connected` from this backend.
+    func next(after failure: RFBFailure, wasConnected: Bool) -> AttemptDecision
+}
+
+/// What an `AttemptPolicy` decided.
+enum AttemptDecision {
+    /// A new connection with these parts. `mode` is told to the owner
+    /// before it begins.
+    case attempt(LinkParts, mode: RemoteSessionMode?)
+    /// The end, with this error.
+    case end(RemoteBackendError)
+}
+
+/// The machinery of a backend built on `RFBLink`: its stages, the delivery
+/// and the link of the attempt in hand, input, events and credential
+/// tickets. The public backend types wrap one and add nothing but their
+/// own construction.
+///
+/// Two hooks are nil or everything for PlusRFB: an `AttemptPolicy`, asked
+/// when a link ends with a failure, and the capabilities a backend may
+/// grant at most, which every grant of every attempt is masked with. The
+/// owner hears no `.disconnected` between attempts; an attempt after
+/// `.connected` is reported as `.connecting`, then `.connected` again.
+@MainActor
+final class BackendCore {
+    private enum Stage {
+        /// `connect()` has not been called.
+        case new
+        case open
+        /// `disconnect()` was called.
+        case closing
+        /// The final state was delivered.
+        case over
+    }
+
+    /// The backend the owner holds, named in every delegate call.
+    weak var owner: (any RemoteDesktopBackend)?
+    weak var delegate: (any RemoteDesktopBackendDelegate)?
+    private(set) var capabilities: RemoteBackendCapabilities
+    var frameSink: (any RemoteFrameSink)?
+    var statsSink: (any RemoteStatsSink)?
+
+    private let configuration: PlusRFBConfiguration
+    private let options: RFBOptions
+    private let makeStream: RFBLink.StreamFactory
+    private let firstParts: LinkParts
+    private let policy: (any AttemptPolicy)?
+    private let allowed: RemoteBackendCapabilities
+
+    private var stage = Stage.new
+    /// What the attempt in hand was begun with. Nil before `connect()`.
+    private var delivery: Delivery?
+    /// Nil before `connect()` and once the connection is over.
+    private(set) var link: RFBLink?
+    /// Counts attempts; events of an earlier one are not heard.
+    private var attempt = 0
+    /// The owner has heard `.connected`.
+    private var hasConnected = false
+    /// The sink of `delivery` still has this connection as its source.
+    private var isAttached = false
+    private var input: InputEncoder
+
+    init(configuration: PlusRFBConfiguration, options: RFBOptions, makeStream: @escaping RFBLink.StreamFactory,
+         parts: LinkParts = .plain, policy: (any AttemptPolicy)? = nil, allowed: RemoteBackendCapabilities) {
+        self.configuration = configuration
+        self.options = options
+        self.makeStream = makeStream
+        firstParts = parts
+        self.policy = policy
+        self.allowed = allowed
+        capabilities = allowed.intersection(.updateStatistics)
+        input = InputEncoder(limits: options.limits)
+    }
+
+    deinit {
+        // Let go without a `disconnect()`: the two lanes must not live on.
+        delivery?.stop.set()
+        link?.post { $0.stop() }
+    }
+
+    // MARK: The connection
+
+    func connect() {
+        guard stage == .new else { return }
+        stage = .open
+        let delivery = begin(firstParts)
+        delivery.post(.state(.connecting))
+        link?.post { $0.start() }
+    }
+
+    /// A new delivery and a new link for one attempt, the frame sink
+    /// attached to its source.
+    private func begin(_ parts: LinkParts) -> Delivery {
+        attempt += 1
+        let delivery = makeDelivery()
+        if let sink = delivery.frameSink {
+            sink.attach(source: delivery.source)
+            isAttached = true
+        }
+        link = RFBLink(configuration: configuration, options: options, delivery: delivery, makeStream: makeStream,
+                       makeOpening: parts.makeOpening, dialect: parts.dialect, makeSession: parts.makeSession)
+        return delivery
+    }
+
+    func disconnect() {
+        switch stage {
+        case .new:
+            // Nothing to close. The final state is reported all the same,
+            // and this object connects no more.
+            stage = .closing
+            makeDelivery().post(.state(.disconnected(nil)))
+        case .open:
+            stage = .closing
+            // The flag first: from here the decoding thread starts no call,
+            // so at most the one under way can still reach the sink.
+            delivery?.stop.set()
+            detach()
+            delivery?.post(.state(.disconnecting))
+            link?.post { $0.stop() }
+        case .closing:
+            break
+        case .over:
+            // It ended by itself, and the sink was not told. The decoding
+            // thread may still be at work on what had arrived.
+            delivery?.stop.set()
+            detach()
+        }
+    }
+
+    private func makeDelivery() -> Delivery {
+        let attempt = self.attempt
+        let delivery = Delivery(frameSink: frameSink, statsSink: statsSink) { [weak self] event in
+            // The main queue keeps the order of each lane's events.
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.receive(event, attempt: attempt) }
+            }
+        }
+        self.delivery = delivery
+        return delivery
+    }
+
+    private func detach() {
+        guard isAttached, let delivery else { return }
+        isAttached = false
+        delivery.frameSink?.detach(source: delivery.source)
+    }
+
+    // MARK: Input
+
+    func key(_ keysym: RemoteKeysym, down: Bool) {
+        send([input.key(keysym, down: down)])
+    }
+
+    func pointer(x: Int, y: Int, buttons: RemotePointerButtons) {
+        send([input.pointer(x: x, y: y, buttons: buttons)])
+    }
+
+    func scroll(x: Int, y: Int, dx: Int, dy: Int) {
+        // One message each: the same bytes as `scroll`, in the same order.
+        send(input.scrollMessages(x: x, y: y, dx: dx, dy: dy))
+    }
+
+    /// False as well for a text of more than 1 MiB in the protocol's
+    /// Latin-1. A character Latin-1 does not have arrives as a question
+    /// mark.
+    func sendClipboard(_ text: String) -> Bool {
+        guard stage == .open, capabilities.contains(.clipboardSend),
+              let bytes = CutText.latin1(text, limit: options.limits.clientCutTextBytes),
+              let message = ClientMessage.clientCutText(latin1: bytes) else { return false }
+        send([message])
+        return true
+    }
+
+    /// One call's whole messages. Dropped by the link unless the session is
+    /// up.
+    private func send(_ messages: [[UInt8]]) {
+        guard stage == .open, messages.contains(where: { !$0.isEmpty }) else { return }
+        link?.post { $0.send(messages) }
+    }
+
+    // MARK: Events
+
+    private func receive(_ event: BackendEvent, attempt: Int) {
+        // An attempt that was replaced has nothing more to say.
+        guard attempt == self.attempt else { return }
+        // The two lanes post on their own, and the decoding lane can still
+        // be at work when the link has ended. The final state is the last
+        // event of a connection, so nothing passes after it.
+        guard stage != .over else { return }
+        if case .state(let state) = event { return move(to: state) }
+        if case .ended(let failure) = event { return ended(failure) }
+        // The owner has closed the connection: what it was about to say no
+        // longer matters.
+        guard stage == .open else { return }
+        guard let owner else { return }
+        switch event {
+        case .state, .ended:
+            break
+        case .credentialNeeded(let request, let ticket):
+            ask(request, ticket: ticket, owner: owner)
+        case .framebufferSize(let size):
+            resized(to: size, owner: owner)
+        case .sizeWaiting:
+            // The handshake's size was posted before anything that could
+            // put a newer one here, so this one is newer.
+            guard let size = delivery?.size.take() else { return }
+            resized(to: size, owner: owner)
+        case .established(let granted, let isAppleHost):
+            input.isAppleHost = isAppleHost
+            capabilities = granted.intersection(allowed)
+        case .cursorWaiting:
+            switch delivery?.cursor.take() {
+            case .empty:
+                delegate?.backend(owner, didUpdateCursorShape: nil, hotspot: .zero)
+            case .pixels(let shape):
+                // A shape the system makes no image of is left out: nil
+                // would say that the host shows no pointer.
+                guard let image = shape.makeImage() else { return }
+                delegate?.backend(owner, didUpdateCursorShape: image,
+                                  hotspot: CGPoint(x: shape.hotspotX, y: shape.hotspotY))
+            case nil:
+                break
+            }
+        case .clipboardWaiting:
+            // Only while the backend may receive it.
+            guard let text = delivery?.clipboard.take(), capabilities.contains(.clipboardReceive) else { return }
+            delegate?.backend(owner, didReceiveClipboard: text)
+        case .pointerWaiting:
+            guard let position = delivery?.pointer.take() else { return }
+            delegate?.backend(owner, didMovePointerTo: CGPoint(x: position.x, y: position.y))
+        case .pointerSpace(let space):
+            input.pointerSpace = space
+        case .mode(let mode):
+            delegate?.backend(owner, didChangeMode: mode)
+        case .displays(let displays, let current):
+            delegate?.backend(owner, didUpdateDisplays: displays, current: current)
+        }
+    }
+
+    /// The link of the attempt in hand has ended: another attempt, or the
+    /// end of the connection.
+    private func ended(_ failure: RFBFailure?) {
+        if let failure, stage == .open, let policy {
+            switch policy.next(after: failure, wasConnected: hasConnected) {
+            case .attempt(let parts, let mode):
+                return retry(parts, mode: mode)
+            case .end(let error):
+                return move(to: .disconnected(error))
+            }
+        }
+        move(to: .disconnected(failure?.backendError(host: configuration.host, port: configuration.port)))
+    }
+
+    private func retry(_ parts: LinkParts, mode: RemoteSessionMode?) {
+        // The attempt that ended lets go of the sink before the next one
+        // takes it.
+        delivery?.stop.set()
+        detach()
+        capabilities = allowed.intersection(.updateStatistics)
+        let delivery = begin(parts)
+        if let mode { delivery.post(.mode(mode)) }
+        if hasConnected { delivery.post(.state(.connecting)) }
+        link?.post { $0.start() }
+    }
+
+    private func resized(to size: RemotePixelSize, owner: any RemoteDesktopBackend) {
+        input.framebufferSize = size
+        delegate?.backend(owner, didChangeFramebufferSize: CGSize(width: size.width, height: size.height))
+    }
+
+    private func move(to state: RemoteConnectionState) {
+        switch state {
+        case .connecting where stage == .closing, .connected where stage == .closing:
+            // Posted before `disconnect()`, or it came up as it was being
+            // closed: after `disconnect()` only the closing states arrive.
+            return
+        case .disconnected:
+            stage = .over
+            link = nil
+            capabilities = allowed.intersection(.updateStatistics)
+        case .connected:
+            hasConnected = true
+        case .connecting, .disconnecting:
+            break
+        }
+        guard let owner else { return }
+        delegate?.backend(owner, didChangeState: state)
+    }
+
+    /// Asks the owner, and passes the answer to the link as buffers that can
+    /// be wiped. Only the first answer counts: the link has closed the ticket
+    /// when a second one arrives, and wipes it. With nobody to ask there is
+    /// no answer.
+    private func ask(_ request: RemoteCredentialRequest, ticket: Int, owner: any RemoteDesktopBackend) {
+        guard let delegate else {
+            link?.post { $0.credentialArrived(nil, ticket: ticket) }
+            return
+        }
+        delegate.backend(owner, didRequest: request) { [weak link] credential in
+            // The connection may be over by now; the owner can keep this
+            // closure for as long as it likes.
+            guard let link else { return }
+            let bytes = credential.map { CredentialBytes($0) }
+            link.post { $0.credentialArrived(bytes, ticket: ticket) }
+        }
+    }
+}
