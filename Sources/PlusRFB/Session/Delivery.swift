@@ -4,7 +4,7 @@ import Synchronization
 /// What the connection's two lanes tell the main actor. Each is a few words;
 /// what can be large, or can come faster than the main actor runs, waits in
 /// a `LatestSlot`.
-enum BackendEvent: Sendable, Equatable {
+package enum BackendEvent: Sendable, Equatable {
     case state(RemoteConnectionState)
     /// The host wants a credential. `ticket` names the request, so that an
     /// answer to one that is no longer open changes nothing.
@@ -34,6 +34,11 @@ enum BackendEvent: Sendable, Equatable {
     /// event of an attempt: the backend decides whether it is the last of
     /// the connection.
     case ended(RFBFailure?)
+    /// The host proved that it knows the account (a key agreement whose
+    /// host sends a proof of its own), with the SHA-256 digest of the
+    /// public key it used: from here it is a proved host, whatever the
+    /// attempt then comes to.
+    case hostProved(publicKeyDigest: [UInt8])
 }
 
 /// Where the host says its pointer is, in framebuffer pixels.

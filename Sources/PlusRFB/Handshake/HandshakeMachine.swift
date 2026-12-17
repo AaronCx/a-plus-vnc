@@ -3,30 +3,41 @@ import RemoteCore
 
 /// What the handshake ends with: the server's ServerInit and the versions
 /// the two sides named (docs/protocol/rfb.md, sections 3.3 and 3.10).
-struct ServerInit: Sendable, Equatable {
+package struct ServerInit: Sendable, Equatable {
     /// The framebuffer's size in pixels, already inside the limits.
-    var width: Int
-    var height: Int
+    package var width: Int
+    package var height: Int
     /// The server's own pixel format. Kept for diagnostics and never decoded
     /// with: the client sets its own format before its first request.
-    var pixelFormat: RFBPixelFormat
+    package var pixelFormat: RFBPixelFormat
     /// The desktop's name, cut to its limit and cleaned (`HostText`).
-    var name: String
+    package var name: String
     /// The version the server announced, as its greeting gave it.
     var announcedMajor: Int
     var announcedMinor: Int
     /// The minor version the session uses: 3, 7 or 8.
     var agreedMinor: Int
 
+    package init(width: Int, height: Int, pixelFormat: RFBPixelFormat, name: String, announcedMajor: Int,
+                 announcedMinor: Int, agreedMinor: Int) {
+        self.width = width
+        self.height = height
+        self.pixelFormat = pixelFormat
+        self.name = name
+        self.announcedMajor = announcedMajor
+        self.announcedMinor = announcedMinor
+        self.agreedMinor = agreedMinor
+    }
+
     /// Whether the greeting was the one a Mac's Screen Sharing sends,
     /// `RFB 003.889` (rfb.md 3.3, 15.1).
-    var isAppleHost: Bool {
+    package var isAppleHost: Bool {
         announcedMajor == RFBNumbers.Version.major && announcedMinor == RFBNumbers.Version.appleMinor
     }
 }
 
 /// A string that came from the host, made fit to show a person (rfb.md 2.2).
-enum HostText {
+package enum HostText {
     /// What is put after a string that was not valid UTF-8 and was read as
     /// Latin-1 instead, so that the alteration is visible.
     static let fallbackMark = " (not UTF-8)"
@@ -43,7 +54,7 @@ enum HostText {
     /// to send (its length was above the limit, or the connection ended
     /// first). The cut may have fallen inside a character, so an unfinished
     /// character at the end is left out before the bytes are judged.
-    static func decode(_ bytes: [UInt8], cut: Bool) -> String {
+    package static func decode(_ bytes: [UInt8], cut: Bool) -> String {
         var bytes = bytes[...]
         if cut { bytes = bytes.dropLast(unfinishedTail(of: bytes)) }
         let text: String

@@ -18,20 +18,20 @@ import Synchronization
 ///
 /// A test can have a second one count the memory the client asks for itself
 /// (`RFBLimits.memory`).
-final class ChunkLedger: Sendable, Equatable {
+package final class ChunkLedger: Sendable, Equatable {
     private let held = Atomic<Int>(0)
     private let highest = Atomic<Int>(0)
 
-    init() {}
+    package init() {}
 
     /// Bytes alive now.
-    var retained: Int { held.load(ordering: .relaxed) }
+    package var retained: Int { held.load(ordering: .relaxed) }
 
     /// The most there ever was. Tests and the fuzzer read it.
     var peak: Int { highest.load(ordering: .relaxed) }
 
     /// A ledger is equal to itself only.
-    static func == (one: ChunkLedger, other: ChunkLedger) -> Bool { one === other }
+    package static func == (one: ChunkLedger, other: ChunkLedger) -> Bool { one === other }
 
     fileprivate func add(_ count: Int) {
         let now = held.add(count, ordering: .relaxed).newValue
@@ -52,11 +52,11 @@ final class ChunkLedger: Sendable, Equatable {
 /// on the ledger at its whole size from the moment it is made until its last
 /// reference is gone: there is no call to release it that could be
 /// forgotten.
-final class Chunk: Sendable {
+package final class Chunk: Sendable {
     let data: Data
     private let ledger: ChunkLedger
 
-    init(_ data: Data, ledger: ChunkLedger) {
+    package init(_ data: Data, ledger: ChunkLedger) {
         self.data = data
         self.ledger = ledger
         ledger.add(data.count)
@@ -66,10 +66,10 @@ final class Chunk: Sendable {
         ledger.remove(data.count)
     }
 
-    var count: Int { data.count }
+    package var count: Int { data.count }
 
     /// Every byte of it.
-    var whole: ChunkSlice { ChunkSlice(chunk: self, range: 0..<data.count) }
+    package var whole: ChunkSlice { ChunkSlice(chunk: self, range: 0..<data.count) }
 }
 
 /// Memory the client asked the system for, on a ledger for as long as
@@ -97,7 +97,7 @@ final class CountedMemory: Sendable {
 /// `range` counts from the chunk's first byte, whatever indices the chunk's
 /// own data has. A range that reaches outside the chunk is cut to it when
 /// the slice is made, so reading a slice cannot trap.
-struct ChunkSlice: Sendable {
+package struct ChunkSlice: Sendable {
     let chunk: Chunk
     let range: Range<Int>
 
@@ -108,12 +108,12 @@ struct ChunkSlice: Sendable {
         self.range = lower..<upper
     }
 
-    var count: Int { range.count }
-    var isEmpty: Bool { range.isEmpty }
+    package var count: Int { range.count }
+    package var isEmpty: Bool { range.isEmpty }
 
     /// A part of this slice. `part` counts from this slice's first byte and
     /// is cut to the slice.
-    func sub(_ part: Range<Int>) -> ChunkSlice {
+    package func sub(_ part: Range<Int>) -> ChunkSlice {
         let lower = min(max(0, part.lowerBound), count)
         let upper = min(max(lower, part.upperBound), count)
         return ChunkSlice(chunk: chunk, range: (range.lowerBound + lower)..<(range.lowerBound + upper))
@@ -121,13 +121,13 @@ struct ChunkSlice: Sendable {
 
     /// The bytes, for reading in place and never for keeping: a `Data` that
     /// outlived the slice would hold the chunk's memory off the ledger.
-    var bytes: Data {
+    package var bytes: Data {
         let start = chunk.data.startIndex
         return chunk.data[(start + range.lowerBound)..<(start + range.upperBound)]
     }
 
     /// Calls `body` with the bytes where they lie.
-    func withBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
+    package func withBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
         try chunk.data.withUnsafeBytes { raw in
             try body(UnsafeRawBufferPointer(rebasing: raw[range]))
         }
