@@ -296,6 +296,22 @@ final class StandardSessionTests: XCTestCase {
         XCTAssertEqual(words(answered.timerFired(StandardSession.Timer.mainAloneAnswer, context(at: 3 * Self.second))), [])
     }
 
+    /// The session and the dialect of an attempt check a layout against the
+    /// options' limits, as the opening, the framer and the decoder do.
+    func testAnAttemptsLayoutIsCheckedAgainstTheOptionsLimits() throws {
+        var rfbLimits = RFBLimits.standard
+        rfbLimits.framebufferSide = 2_000
+        let configuration = PlusARDConfiguration(host: "example.invalid")
+        let parts = ARDAttempts(configuration: configuration, limits: .standard, rfbLimits: rfbLimits).first().0
+        // 2880 by 1800: within the standard limits, not within these.
+        guard case .dialect(.extensionUnit(let unit)) = layout() else { return XCTFail("no layout") }
+        let size = unit.bytes.withBytes { raw in parts.dialect.framebufferSize(raw) }
+        XCTAssertNil(size)
+        let session = parts.makeSession()
+        _ = session.begin(context())
+        XCTAssertTrue(words(session.framed(layout(), context())).contains { $0.hasPrefix("fail") })
+    }
+
     // MARK: The cursor
 
     func testTheShapeAPlaceInsideTheFramebufferAndTheLayoutGoToTheDecoder() {

@@ -77,7 +77,7 @@ public final class PlusARDBackend: RemoteDesktopBackend {
 
     init(configuration: PlusARDConfiguration, options: RFBOptions, limits: ARDLimits,
          factory: @escaping RFBLink.StreamFactory) {
-        attempts = ARDAttempts(configuration: configuration, limits: limits)
+        attempts = ARDAttempts(configuration: configuration, limits: limits, rfbLimits: options.limits)
         var allowed: RemoteBackendCapabilities = [.updateStatistics, .displayChoice]
         if configuration.clipboard == .fromMac { allowed.insert(.clipboardReceive) }
         let (parts, mode) = attempts.first()
