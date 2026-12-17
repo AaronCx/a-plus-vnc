@@ -48,6 +48,7 @@ public final class PlusRFBBackend: RemoteDesktopBackend {
     private let configuration: PlusRFBConfiguration
     private let options: RFBOptions
     private let makeStream: RFBLink.StreamFactory
+    private let makeOpening: RFBLink.OpeningFactory
 
     private var stage = Stage.new
     /// What the connection was begun with. Nil before `connect()`.
@@ -69,10 +70,12 @@ public final class PlusRFBBackend: RemoteDesktopBackend {
         }
     }
 
-    init(configuration: PlusRFBConfiguration, options: RFBOptions, factory: @escaping RFBLink.StreamFactory) {
+    init(configuration: PlusRFBConfiguration, options: RFBOptions, factory: @escaping RFBLink.StreamFactory,
+         opening: @escaping RFBLink.OpeningFactory = RFBLink.plainOpening) {
         self.configuration = configuration
         self.options = options
         makeStream = factory
+        makeOpening = opening
         input = InputEncoder(limits: options.limits)
     }
 
@@ -93,7 +96,8 @@ public final class PlusRFBBackend: RemoteDesktopBackend {
             isAttached = true
         }
         delivery.post(.state(.connecting))
-        let link = RFBLink(configuration: configuration, options: options, delivery: delivery, makeStream: makeStream)
+        let link = RFBLink(configuration: configuration, options: options, delivery: delivery, makeStream: makeStream,
+                           makeOpening: makeOpening)
         self.link = link
         link.post { $0.start() }
     }
