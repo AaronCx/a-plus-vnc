@@ -6,6 +6,10 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusARD`: the choice of the main display alone, made when the layout of
+  all displays is too large, waits 3 seconds for a layout that fits, as the
+  owner's own choice does; without one the session ends as for a layout too
+  large a second time, and takes the way back.
 - `PlusRFB` and `PlusARD`: a new attempt (Standard's way back, or a
   retry) forgets the buttons the last one held, so a wheel step after it no
   longer presses a button the host never saw go down.
