@@ -484,10 +484,27 @@ final class StandardSessionTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(watcher.stats.updates, 1)
         XCTAssertEqual(watcher.modes.first?.name, "Standard")
         XCTAssertEqual(watcher.sizes.last, half)
-        // The start of design 4.1, in records, in order.
+        // The start of design 4.1, in records, in order, byte for byte.
         watcher.wait { mac.seen.count >= 6 }
-        XCTAssertEqual(Array(mac.seen.map { $0.first ?? 0 }.prefix(6)), [13, 0, 2, 8, 3, 9])
-        XCTAssertEqual(mac.seen[4], hex("03 00 0000 0000 0020 0018"))
+        // SetEncodings, 13 of them, 1101 last: 16, 6, 1, 0, 1104, 1100,
+        // 1105, 1109, 1107, 1110, -239, -223, 1101.
+        var list = hex("02 00 000d 00000010 00000006 00000001 00000000 00000450 0000044c 00000451")
+        list += hex("00000455 00000453 00000456 ffffff11 ffffff21 0000044d")
+        let start: [[UInt8]] = [
+            // All displays.
+            hex("0d 01 0000 00000000"),
+            // SetPixelFormat: 32 bits, depth 24, little-endian, true colour,
+            // each colour to 255, red at 16, green at 8, blue at 0.
+            hex("00 000000 20 18 00 01 00ff 00ff 00ff 10 08 00 000000"),
+            list,
+            // The host scale: 1 / 2, a big-endian double.
+            hex("08 00 3fe0000000000000"),
+            // A request for everything at the half size, 32 by 24.
+            hex("03 00 0000 0000 0020 0018"),
+            // Automatic updates for the same area.
+            hex("09 00 0001 00000000 0000 0000 0020 0018"),
+        ]
+        XCTAssertEqual(Array(mac.seen.prefix(6)), start)
         XCTAssertEqual(mac.automaticUpdates, 1)
         // The shape came at the full size and is drawn at the half (13.4).
         watcher.wait { !watcher.cursors.isEmpty && !watcher.pointers.isEmpty }

@@ -185,6 +185,120 @@ final class ARDFuzzTests: XCTestCase {
         }
     }
 
+    /// A whole Standard session, its framer, its driver and its decoder as
+    /// the link joins them, fed mutated records one after another: a layout,
+    /// three shapes in one zlib stream, the way back to a kept shape, the
+    /// extras and the clipboard; one of the session's timers fired after
+    /// each record. Nothing crashes, and the same records give the same
+    /// outcome twice.
+    func testAWholeStandardSessionAndAStreamOverSeveralShapes() throws {
+        let update: [UInt8] = [0, 0, 0, 1]
+        let three: [UInt8] = [0, 0, 0, 3]
+        var shapes = three + (try Notes.vector("S8"))
+        shapes += Self.shape(2_002, [1, 2, 3, 0, 9])
+        shapes += Self.shape(2_003, [4, 5, 6, 0, 7])
+        var inputs: [[UInt8]] = [shapes]
+        for name in ["S7", "S9", "S10", "S11", "S12"] { inputs.append(update + (try Notes.vector(name))) }
+        for name in ["S13", "S14"] { inputs.append(try Notes.vector(name)) }
+        // Unmutated, all three shapes are read: the last two continue the
+        // stream the first began.
+        let plain = Self.runStandard([shapes], [StandardSession.Timer.brake])
+        XCTAssertEqual(plain.filter { $0.hasPrefix("decoded") }, ["decoded 2", "decoded 2", "decoded 2"])
+        fuzz("session") { random, name in
+            var records: [[UInt8]] = []
+            var timers: [Int] = []
+            for _ in 0..<(2 + Int(random.next() % 4)) {
+                let original = inputs[Int(random.next() % UInt64(inputs.count))]
+                records.append(random.next() % 3 == 0 ? original : Self.mutate(original, &random))
+                timers.append(1 + Int(random.next() % 9))
+            }
+            XCTAssertEqual(Self.runStandard(records, timers), Self.runStandard(records, timers), name)
+        }
+    }
+
+    /// A 1 by 1 shape that continues the stream: `content` in one stored
+    /// block and the flush.
+    private static func shape(_ number: UInt32, _ content: [UInt8]) -> [UInt8] {
+        let length = content.count
+        var data: [UInt8] = [0, UInt8(length & 0xff), UInt8(length >> 8)]
+        data += [UInt8(~length & 0xff), UInt8((~length >> 8) & 0xff)]
+        data += content + [0, 0, 0, 0xff, 0xff]
+        let header: [UInt8] = [0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0x04, 0x50]
+        let n = UInt32(data.count)
+        let numbers = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: number >> $0) }
+        let sizes = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: n >> $0) }
+        return header + numbers + sizes + data
+    }
+
+    /// The records through one framer, one session driver and one decoder,
+    /// in words, until the first failure.
+    private static func runStandard(_ records: [[UInt8]], _ timers: [Int]) -> [String] {
+        let ledger = ChunkLedger()
+        let encodings = ARDNumbers.standardEncodings
+        let dialect = StandardDialect.make(limits: .standard, rfbLimits: .standard, clipboard: .fromMac)
+        var size = RemotePixelSize(width: 64, height: 48)
+        var framer = ServerMessageFramer(format: .bits32, size: size, listed: ListedExtensions(encodings: encodings),
+                                         ledger: ledger, dialect: dialect)
+        let session = StandardSession(limits: .standard, rfbLimits: .standard, quality: .balanced, clipboard: .fromMac)
+        let decoder = StandardDecoder(limits: .standard)
+        let serverInit = ServerInit(width: 64, height: 48, pixelFormat: .bits32, name: "", announcedMajor: 3,
+                                    announcedMinor: 889, agreedMinor: 8)
+        var now: UInt64 = 0
+        var out: [String] = []
+        var over = false
+        func context() -> SessionContext {
+            SessionContext(serverInit: serverInit, framebufferSize: size, format: .bits32, encodings: encodings, now: now)
+        }
+        func carryOut(_ effects: [SessionEffect]) {
+            for effect in effects where !over {
+                switch effect {
+                case .decode(let unit):
+                    switch decoder.decode(unit) {
+                    case .success(let outputs): out.append("decoded \(outputs.count)")
+                    case .failure(let failure):
+                        out.append("decoder failed \(failure)")
+                        over = true
+                    }
+                case .fail(let failure):
+                    out.append("failed \(failure)")
+                    over = true
+                case .send(let bytes):
+                    out.append("send \(bytes.count)")
+                default:
+                    out.append("effect")
+                }
+            }
+        }
+        carryOut(session.begin(context()))
+        for (record, timer) in zip(records, timers) where !over {
+            now += 400_000_000
+            var items: [SessionItem] = []
+            var picture = false
+            do throws(RFBFailure) {
+                try framer.consumeRecord(Chunk(Data(record), ledger: ledger).whole, emit: { item throws(RFBFailure) in
+                    switch item {
+                    case .resize(let newSize, _):
+                        size = newSize
+                        items.append(.framed(item))
+                    case .rectBegin:
+                        picture = true
+                    default:
+                        break
+                    }
+                }, extra: { item throws(RFBFailure) in
+                    items.append(.dialect(item))
+                })
+            } catch {
+                out.append("framer failed \(error)")
+                over = true
+            }
+            for item in items { carryOut(session.framed(item, context())) }
+            if picture { carryOut(session.pictureBegan(context())) }
+            carryOut(session.timerFired(timer, context()))
+        }
+        return out
+    }
+
     /// One record of a Standard session, read whole, in words.
     private static func readStandard(_ bytes: [UInt8]) -> [String] {
         let ledger = ChunkLedger()
