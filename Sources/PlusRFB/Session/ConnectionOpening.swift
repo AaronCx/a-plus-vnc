@@ -76,4 +76,27 @@ protocol OpeningComputationResult: Sendable {}
 /// What the session begins with.
 struct OpeningResult {
     var serverInit: ServerInit
+    /// Nil: plain RFB from here on. Otherwise every later byte, both ways,
+    /// is in this layer's records, from the byte after the opening's last.
+    var records: (any RecordLayer)? = nil
+}
+
+/// A layer that wraps every message of the session in records of its own:
+/// the host's bytes are opened record by record, and every message the
+/// client sends is sealed in a record of its own, in the order written.
+///
+/// Confined to the link's queue. A record is opened only once the one
+/// before it has been framed, so that whatever the framer finds in record k
+/// is acted on before record k + 1 is read.
+protocol RecordLayer: AnyObject {
+    /// Received bytes, cut anywhere.
+    func append(_ bytes: ChunkSlice)
+    /// The next record's content as a chunk of its own on `ledger`; nil
+    /// until all of it is here. A failure ends the connection.
+    func nextRecord(ledger: ChunkLedger) -> Result<Chunk?, RFBFailure>
+    /// One message, one record, ready for the stream. Nil when the message
+    /// is longer than one record can hold.
+    func seal(_ message: [UInt8]) -> [UInt8]?
+    /// Received bytes that wait for the rest of their record.
+    var bufferedBytes: Int { get }
 }
