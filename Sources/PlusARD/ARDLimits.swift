@@ -44,9 +44,6 @@ package struct ARDLimits: Sendable, Equatable {
     var answerWait: UInt64 = 5_000_000_000
     /// Row 87: waiting for what follows our proof, and for SecurityResult.
     var proofAnswerWait: UInt64 = 10_000_000_000
-    /// Section 29.2, step 6: waiting for the reason behind a SecurityResult
-    /// that says no.
-    var reasonWait: UInt64 = 2_000_000_000
     /// Row 16: from our last clear byte to the whole key change.
     var keyChangeWait: UInt64 = 10_000_000_000
     /// Row 81: from the first request to the first picture.

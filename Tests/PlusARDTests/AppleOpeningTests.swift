@@ -25,7 +25,12 @@ final class AppleOpeningTests: XCTestCase {
     /// A record layer that only keeps the keys it was made from.
     private final class KeptKeys: RecordLayer {
         let keys: [UInt8]
-        init(_ keys: [UInt8]) { self.keys = keys }
+        /// The opening's own buffer, to see that it is wiped.
+        let buffer: SecretBuffer
+        init(_ keys: SessionKeys) {
+            self.keys = keys.bytes.bytes
+            buffer = keys.bytes
+        }
         func append(_ bytes: ChunkSlice) {}
         func nextRecord(ledger: ChunkLedger) -> Result<Chunk?, RFBFailure> { .success(nil) }
         func seal(_ message: [UInt8]) -> [UInt8]? { message }
@@ -50,7 +55,7 @@ final class AppleOpeningTests: XCTestCase {
         let a = [UInt8](repeating: 0, count: 48) + (small["a"] ?? [])
         var settings = AppleOpening.Settings(limits: limits, encodings: ARDNumbers.standardEncodings,
                                              random: Self.source([a, Array(0xc0...0xcf)]),
-                                             makeRecords: { keys in KeptKeys(Array(keys.bytes.raw)) })
+                                             makeRecords: { keys in KeptKeys(keys) })
         change(&settings)
         return AppleOpening(settings: settings)
     }
@@ -110,10 +115,27 @@ final class AppleOpeningTests: XCTestCase {
         XCTAssertEqual(driver.result?.listedEncodings, ARDNumbers.standardEncodings, file: file, line: line)
     }
 
+    private func isWiped(_ secret: SecretBytes?) -> Bool {
+        secret?.withBytes { $0.allSatisfy { $0 == 0 } } ?? false
+    }
+
     func testAWholeLoginWithTheVectors() {
         let driver = OpeningDriver(opening())
         driver.feed(wholeMac)
         assertTheWholeLogin(driver)
+        // What the opening held is wiped: the name, the expected proof,
+        // the login key, the session key and the start block.
+        if case .namePassword(let name, let password)? = driver.lastCredential {
+            XCTAssertTrue(isWiped(name))
+            XCTAssertTrue(isWiped(password))
+        } else {
+            XCTFail("no credential")
+        }
+        let result = driver.lastResult as? SRPResult
+        XCTAssertTrue(isWiped(result?.expectedHostProof))
+        XCTAssertTrue(isWiped(result?.loginKey))
+        let buffer = (driver.result?.records as? KeptKeys)?.buffer
+        XCTAssertEqual(buffer?.bytes, [UInt8](repeating: 0, count: 32))
         // The record behind the key change is the session's.
         XCTAssertEqual(driver.rest, Array(stream.suffix(34)))
     }
@@ -272,6 +294,8 @@ final class AppleOpeningTests: XCTestCase {
     func testWhatCanFollowOurProof() {
         var wrong = final
         wrong[20] ^= 1
+        var lastByte = final
+        lastByte[15 + 63] ^= 0x80
         var short = final
         short.replaceSubrange(14..<15, with: [63])
         short.remove(at: 15)
@@ -284,6 +308,7 @@ final class AppleOpeningTests: XCTestCase {
             ([0, 0, 0, 1], .refused),
             (login["refusal"] ?? [], .refused),
             (wrong, .wrongProof),
+            (lastByte, .wrongProof),
             (short, .wrongProof),
             ([0, 0, 0, 7, 0, 0, 0, 2, 0, 1, 0], nil),
             (Array(final.prefix(4)) + [0, 0, 0, 2, 0, 0x5c, 0, 0, 0, 0x57] + Array(final.dropFirst(14)), nil),
@@ -310,6 +335,32 @@ final class AppleOpeningTests: XCTestCase {
         closed.streamEnds()
         XCTAssertEqual(closed.ardFailure, ARDFailure(.refused, .proofSent))
         XCTAssertEqual(closed.ardFailure?.category, .authentication)
+    }
+
+    func testAFailureAfterOurProofWipesTheLoginKey() {
+        let driver = OpeningDriver(opening())
+        driver.feed(upToTheProof + [0, 0, 0, 1])
+        XCTAssertEqual(driver.ardFailure?.kind, .refused)
+        let result = driver.lastResult as? SRPResult
+        XCTAssertTrue(isWiped(result?.expectedHostProof))
+        XCTAssertTrue(isWiped(result?.loginKey))
+    }
+
+    func testAKeyOtherThanTheSavedOneIsToldAndTheLoginGoesOn() {
+        let changed = RemoteSessionMode(name: "Standard (basic)", isEncrypted: true, notice: "This Mac's key has changed")
+        let other = OpeningDriver(opening {
+            $0.savedKeyDigest = [1, 2, 3]
+            $0.modeIfKeyChanged = changed
+        })
+        other.feed(wholeMac)
+        XCTAssertEqual(other.events.first, .mode(changed))
+        XCTAssertNotNil(other.result)
+        let same = OpeningDriver(opening {
+            $0.savedKeyDigest = Digest.sha256(TestKey.shared.der)
+            $0.modeIfKeyChanged = changed
+        })
+        same.feed(wholeMac)
+        XCTAssertFalse(same.events.contains(.mode(changed)))
     }
 
     func testARightProofIsToldBeforeAnythingAfterItFails() {

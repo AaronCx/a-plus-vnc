@@ -222,25 +222,29 @@ struct SRPJob: OpeningComputation {
             return fail(.mismatch("u is zero"))
         }
 
-        // 6: S = (B - k g^x)^(a + u x) mod N.
-        guard let x = BigUInt(bigEndian: xBytes.raw) else { return fail(.mismatch("x")) }
-        numbers.append(x)
+        // 6: S = (B - k g^x)^(a + u x) mod N. Every secret number goes
+        // straight into `numbers` and nowhere else, so that each has one
+        // copy, which the wipe reaches where it lies.
+        func keep(_ value: BigUInt?) -> Int? {
+            guard let value else { return nil }
+            numbers.append(value)
+            return numbers.count - 1
+        }
+        guard let x = keep(BigUInt(bigEndian: xBytes.raw)) else { return fail(.mismatch("x")) }
         xBytes.wipe()
-        guard let verifier = modulus.power(generator, numbers[numbers.count - 1], shouldStop: shouldStop) else {
+        guard let verifier = keep(modulus.power(generator, numbers[x], shouldStop: shouldStop)) else {
             return .success(nil)
         }
-        numbers.append(verifier)
-        numbers.append(modulus.multiply(k, numbers[numbers.count - 1]))
+        numbers.append(modulus.multiply(k, numbers[verifier]))
         numbers.append(modulus.subtract(hostValue, numbers[numbers.count - 1]))
         let base = numbers.count - 1
-        numbers.append(BigUInt.product(u, numbers[a + 1]))
+        numbers.append(BigUInt.product(u, numbers[x]))
         numbers.append(BigUInt.sum(numbers[a], numbers[numbers.count - 1]))
         let exponent = numbers.count - 1
-        guard let shared = modulus.power(numbers[base], numbers[exponent], shouldStop: shouldStop) else {
+        guard let shared = keep(modulus.power(numbers[base], numbers[exponent], shouldStop: shouldStop)) else {
             return .success(nil)
         }
-        numbers.append(shared)
-        var sharedFull = SRPLogin.full(numbers[numbers.count - 1], size)
+        var sharedFull = SRPLogin.full(numbers[shared], size)
         let key = SecretBuffer(count: Digest.sha512Bytes)
         secrets.append(key)
         sharedFull.withUnsafeBytes { Digest.sha512([$0], into: key.pointer) }
