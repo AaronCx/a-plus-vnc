@@ -1,0 +1,242 @@
+import Foundation
+import RemoteCore
+import Synchronization
+import XCTest
+@testable import PlusARD
+@testable import PlusRFB
+
+/// PlusARD's backend against the fake Mac: a whole session, and the attempt
+/// table of design 3.2 row by row, on a new host and on a proved one, with
+/// the next attempt, its mode line, and the retry offer.
+@MainActor
+final class PlusARDBackendTests: XCTestCase {
+    /// Hands out one fake Mac per connection, with the faults in turn (the
+    /// last one again when they run out).
+    final class Macs: @unchecked Sendable {
+        private let lock = NSLock()
+        private let faults: [FakeMac.Fault]
+        private var made: [FakeMac] = []
+
+        init(_ faults: [FakeMac.Fault]) { self.faults = faults }
+
+        func next() -> FakeMac {
+            lock.lock()
+            defer { lock.unlock() }
+            let mac = FakeMac(fault: faults[min(made.count, faults.count - 1)])
+            made.append(mac)
+            return mac
+        }
+
+        var all: [FakeMac] {
+            lock.lock()
+            defer { lock.unlock() }
+            return made
+        }
+    }
+
+    private var limits: ARDLimits {
+        var limits = ARDLimits.standard
+        limits.answerWait = 300_000_000
+        limits.proofAnswerWait = 300_000_000
+        limits.keyChangeWait = 300_000_000
+        limits.firstPictureWait = 500_000_000
+        return limits
+    }
+
+    private func run(_ faults: [FakeMac.Fault], proved: Bool = false, mode: PlusARDConfiguration.Mode = .automatic,
+                     fallback: PlusARDConfiguration.UnencryptedFallback = .ifNeverProved,
+                     until: ((Watcher) -> Bool)? = nil) -> (Macs, Watcher, PlusARDBackend, [PlusARDConfiguration.HostRecord]) {
+        let macs = Macs(faults)
+        let record = proved ? PlusARDConfiguration.HostRecord(hasProvedAccount: true, publicKeyDigest: [1]) :
+            PlusARDConfiguration.HostRecord()
+        let configuration = PlusARDConfiguration(host: "example.invalid", mode: mode, hostRecord: record,
+                                                 unencryptedFallback: fallback)
+        let backend = PlusARDBackend(configuration: configuration, limits: limits) { macs.next() }
+        let watcher = Watcher()
+        backend.delegate = watcher
+        backend.statsSink = watcher.stats
+        var records: [PlusARDConfiguration.HostRecord] = []
+        backend.onHostRecordChange = { record in
+            records.append(record)
+            // Told before the attempt it came from has ended.
+            XCTAssertTrue(watcher.end == nil, "the record came after the end")
+        }
+        backend.connect()
+        watcher.wait { (until?(watcher) ?? false) || watcher.end != nil }
+        return (macs, watcher, backend, records)
+    }
+
+    private let plainNotices = ["VNC, not encrypted: this Mac did not offer its encrypted sign-in; the password went "
+        + "to a computer that has not proved who it is", "VNC, not encrypted: this computer did not answer as a Mac does"]
+
+    // MARK: A whole session
+
+    func testAWholeBasicSession() {
+        let (macs, watcher, backend, records) = run([.none], until: { $0.isConnected && $0.stats.updates >= 1 })
+        XCTAssertTrue(watcher.isConnected, "\(watcher.states)")
+        XCTAssertEqual(watcher.modes.first?.name, "Standard (basic)")
+        XCTAssertEqual(watcher.modes.first?.isEncrypted, true)
+        XCTAssertEqual(records.count, 1)
+        XCTAssertEqual(backend.hostRecord.hasProvedAccount, true)
+        XCTAssertEqual(backend.hostRecord.publicKeyDigest, Digest.sha256(TestKey.shared.der))
+        XCTAssertEqual(macs.all.count, 1)
+        // No clipboard either way.
+        XCTAssertFalse(backend.capabilities.contains(.clipboardReceive))
+        XCTAssertFalse(backend.sendClipboard("text"))
+        // The list of the basic session went in step 8, and the format and
+        // a request went in records.
+        let messages = macs.all[0].recordMessages
+        XCTAssertEqual(messages.first?.first, 0)
+        XCTAssertTrue(messages.contains { $0.first == 3 })
+        backend.disconnect()
+        watcher.wait { watcher.end != nil }
+        XCTAssertEqual(watcher.end, .some(nil))
+    }
+
+    // MARK: Before our proof
+
+    func testNotAMacOnANewHostGoesToPlainVNCAndOnAProvedOneEndsWithTheOffer() {
+        let (macs, watcher, _, _) = run([.greeting("RFB 003.008\n")])
+        XCTAssertEqual(macs.all.count, 2)
+        XCTAssertEqual(watcher.modes.last?.name, "VNC")
+        XCTAssertEqual(watcher.modes.last?.isEncrypted, false)
+        // A plain attempt that ends ends the backend, with no offer.
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
+
+        let (provedMacs, proved, _, _) = run([.greeting("RFB 003.008\n")], proved: true)
+        XCTAssertEqual(provedMacs.all.count, 1)
+        XCTAssertEqual(proved.end??.message, ARDFailure.notAMacAnyMore)
+        XCTAssertEqual(proved.end??.offersUnencryptedRetry, true)
+
+        let (neverMacs, never, _, _) = run([.greeting("RFB 003.008\n")], fallback: .never)
+        XCTAssertEqual(neverMacs.all.count, 1)
+        XCTAssertEqual(never.end??.offersUnencryptedRetry, true)
+    }
+
+    func testAListWithout33() {
+        let (macs, watcher, _, _) = run([.list([30, 36, 35])])
+        XCTAssertEqual(macs.all.count, 2)
+        XCTAssertEqual(watcher.modes.last?.notice, plainNotices[0])
+        let (provedMacs, proved, _, _) = run([.list([30, 36, 35])], proved: true)
+        XCTAssertEqual(provedMacs.all.count, 1)
+        XCTAssertEqual(proved.end??.message, ARDFailure.betterSignInBefore)
+        XCTAssertEqual(proved.end??.offersUnencryptedRetry, true)
+        // Nothing usable: no offer, never type 2.
+        let (onlyMacs, only, _, _) = run([.list([2, 35])])
+        XCTAssertEqual(onlyMacs.all.count, 1)
+        XCTAssertEqual(only.end??.offersUnencryptedRetry, false)
+    }
+
+    func testACloseAfterTheKeyRequestIsTriedOnceMore() {
+        let (macs, watcher, _, _) = run([.closeAfterKeyRequest, .closeAfterKeyRequest])
+        // The retry, then row 8: plain VNC on a new host whose list had 30.
+        XCTAssertEqual(macs.all.count, 3)
+        XCTAssertEqual(watcher.modes.count, 3)
+        XCTAssertEqual(watcher.modes[1].notice, "Standard: connecting again, the first try did not start")
+        XCTAssertEqual(watcher.modes[2].name, "VNC")
+        XCTAssertFalse(watcher.states.dropLast().contains { if case .disconnected = $0 { return true } else { return false } })
+    }
+
+    func testSilenceBeforeOurProofOnAProvedHost() {
+        let (macs, watcher, _, _) = run([.silentKeyReply], proved: true)
+        XCTAssertEqual(macs.all.count, 1)
+        XCTAssertEqual(watcher.end??.message, "This Mac did not answer.")
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, true)
+    }
+
+    func testARefusedAccountIsNeverTriedUnderAnotherLogin() {
+        let (macs, watcher, _, _) = run([.refuseAccount])
+        XCTAssertEqual(macs.all.count, 1)
+        XCTAssertEqual(watcher.end??.category, .authentication)
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
+    }
+
+    func testTooManyRoundsEndWithoutAFallback() {
+        let (macs, watcher, _, _) = run([.rounds(9_000_000)])
+        XCTAssertEqual(macs.all.count, 1)
+        XCTAssertEqual(watcher.end??.message, "This Mac asks for more work than this app does for a sign-in.")
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
+    }
+
+    // MARK: After our proof
+
+    func testAfterOurProofWithoutARightProofNothingFollowsAndNothingIsOffered() {
+        for fault in [FakeMac.Fault.silentAfterProof, .wrongProof] {
+            let (macs, watcher, backend, records) = run([fault])
+            XCTAssertEqual(macs.all.count, 1, "\(fault)")
+            XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false, "\(fault)")
+            XCTAssertTrue(records.isEmpty, "\(fault)")
+            XCTAssertFalse(backend.hostRecord.hasProvedAccount)
+        }
+    }
+
+    func testAWrongPasswordIsAnAuthenticationFailure() {
+        let macs = Macs([.none])
+        let configuration = PlusARDConfiguration(host: "example.invalid")
+        let backend = PlusARDBackend(configuration: configuration, limits: limits) { macs.next() }
+        let watcher = Watcher()
+        watcher.credential = .usernamePassword(username: "ann", password: "wrong")
+        backend.delegate = watcher
+        backend.connect()
+        watcher.wait { watcher.end != nil }
+        XCTAssertEqual(watcher.end??.category, .authentication)
+        XCTAssertEqual(watcher.end??.message, "The Mac refused the name or the password.")
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
+        XCTAssertEqual(macs.all.count, 1)
+    }
+
+    func testARightProofIsKeptAlsoWhenTheSessionFails() {
+        let (_, watcher, backend, records) = run([.resultNotAccepted])
+        XCTAssertEqual(records.count, 1)
+        XCTAssertTrue(backend.hostRecord.hasProvedAccount)
+        XCTAssertEqual(watcher.end??.category, .authentication)
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
+    }
+
+    func testNoKeyChangeIsTriedOnceMoreThenEndsWithTheOffer() {
+        let (macs, watcher, _, _) = run([.noKeyChange])
+        XCTAssertEqual(macs.all.count, 2)
+        XCTAssertEqual(watcher.end??.message, "This Mac's encrypted session could not be started.")
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, true)
+        // The host proved itself: no plain VNC by itself.
+        XCTAssertFalse(watcher.modes.contains { $0.name == "VNC" })
+    }
+
+    func testABadRecordBeforeTheFirstPictureIsTriedOnceMore() {
+        let (macs, watcher, _, _) = run([.badRecord(0), .badRecord(0)])
+        XCTAssertEqual(macs.all.count, 2)
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, true)
+        XCTAssertFalse(watcher.isConnected)
+    }
+
+    func testASecondKeyChangeEndsTheConnectionAndNothingIsSent() {
+        let (macs, watcher, _, _) = run([.secondKeyChange])
+        XCTAssertEqual(macs.all.count, 1)
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
+        XCTAssertTrue(watcher.stats.notes.contains { $0.code == "keychange.second" })
+        // Nothing but the format and requests ever went to the Mac.
+        XCTAssertTrue(macs.all[0].recordMessages.allSatisfy { $0.first == 0 || $0.first == 3 })
+    }
+
+    func testNoPictureEndsWithTheOffer() {
+        let (macs, watcher, _, _) = run([.noPicture])
+        XCTAssertEqual(macs.all.count, 1)
+        XCTAssertEqual(watcher.end??.message, "This Mac's encrypted session could not be kept going.")
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, true)
+    }
+
+    // MARK: Pins
+
+    func testTheVNCPinIsOneLoginOfPlainVNC() {
+        let (macs, watcher, _, _) = run([.none], mode: .vnc)
+        XCTAssertEqual(macs.all.count, 1)
+        XCTAssertEqual(watcher.modes.first?.name, "VNC")
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
+    }
+
+    func testAPinToAnEncryptedSessionNeverFallsBack() {
+        let (macs, watcher, _, _) = run([.list([30])], mode: .standard)
+        XCTAssertEqual(macs.all.count, 1)
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, true)
+    }
+}

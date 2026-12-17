@@ -9,16 +9,16 @@ import RemoteCore
 /// `.plain` adds nothing and changes nothing: the framer is PlusRFB's.
 /// Every number here is filled in by whoever makes the dialect; PlusRFB
 /// names none of another protocol's.
-struct FramerDialect: Sendable {
+package struct FramerDialect: Sendable {
     /// True: the framer is fed one record at a time, by `consumeRecord`
     /// only, and keeps the rules of docs/protocol/ard.md 9.5, 10.2 and 10.3
     /// at record edges.
-    var recordBoundaries = false
+    package var recordBoundaries = false
     /// Message types beyond RFB's four.
-    var messages: [UInt8: MessageShape] = [:]
+    package var messages: [UInt8: MessageShape] = [:]
     /// Encodings beyond PlusRFB's own. A number with a shape here is read
     /// whether the client listed it or not.
-    var rectangles: [Int32: RectangleShape] = [:]
+    package var rectangles: [Int32: RectangleShape] = [:]
     /// For a rectangle delivered with `setsFramebufferSize`: the size in
     /// pixels its unit names, or nil (docs/protocol/ard.md 17.1).
     var framebufferSize: @Sendable (_ unit: UnsafeRawBufferPointer) -> RemotePixelSize? = { _ in nil }
@@ -34,18 +34,20 @@ struct FramerDialect: Sendable {
     var defersInitialSize = false
     /// An unknown message type that begins a record of at most this many
     /// bytes is skipped with its record; 0 skips none.
-    var unknownMessageRecordMaximum = 0
+    package var unknownMessageRecordMaximum = 0
     /// The most unknown messages skipped in one session.
-    var skippedMessageMaximum = 0
+    package var skippedMessageMaximum = 0
     /// Makes, on the decoding queue, what decodes the units the session
     /// driver sends there. Nil: none is sent.
     var makeDecoderExtension: (@Sendable () -> any DecoderExtension)?
 
-    static let plain = FramerDialect()
+    package static let plain = FramerDialect()
+
+    package init() {}
 }
 
 /// Where a message of a dialect ends. Counted from its type byte.
-enum MessageShape: Sendable, Equatable {
+package enum MessageShape: Sendable, Equatable {
     /// A head of `head` bytes, the type byte included, holding a big-endian
     /// length of `width` bytes at `at` that counts the bytes after the
     /// head, at most `maximum`. The head and the first `kept` bytes after it
@@ -58,7 +60,7 @@ enum MessageShape: Sendable, Equatable {
 
 /// Where a rectangle of a dialect's encoding ends, and what becomes of its
 /// data. Counted from the first byte after the rectangle's header.
-enum RectangleShape: Sendable, Equatable {
+package enum RectangleShape: Sendable, Equatable {
     /// The zlib picture of rfb.md 7.9, which PlusRFB decodes and never
     /// lists itself: a pixel rectangle with a 4-byte length, decompressed
     /// in a zlib stream of its own into the Raw path.
@@ -71,7 +73,7 @@ enum RectangleShape: Sendable, Equatable {
     /// No data.
     case empty(delivery: Delivery)
 
-    enum DataBound: Sendable, Equatable {
+    package enum DataBound: Sendable, Equatable {
         /// What the length field can say.
         case field
         /// At most `factor` bytes a pixel of the rectangle and `slack`
@@ -79,7 +81,7 @@ enum RectangleShape: Sendable, Equatable {
         case perPixel(factor: Int, slack: Int, sideMaximum: Int)
     }
 
-    enum Delivery: Sendable, Equatable {
+    package enum Delivery: Sendable, Equatable {
         /// Put together whole, the head and the data, and handed on as an
         /// `ExtensionUnit`; one longer than `maximum` is read and dropped
         /// with a note. With `setsFramebufferSize` the dialect's
@@ -94,7 +96,7 @@ enum RectangleShape: Sendable, Equatable {
 
 /// What a dialect adds to the framer's output, beside `FramedItem` and in
 /// the same order of the wire.
-enum DialectItem: Sendable {
+package enum DialectItem: Sendable {
     case extensionUnit(ExtensionUnit)
     /// A message or a rectangle read and dropped: its kind, and its bytes
     /// after a rectangle's header or from a message's type byte.
@@ -109,7 +111,7 @@ enum DialectItem: Sendable {
 
 /// What the framer noted at a record's edge (docs/protocol/ard.md 10.2,
 /// 10.3).
-enum RecordNote: Sendable, Equatable {
+package enum RecordNote: Sendable, Equatable {
     /// An unknown message began a record of `size` bytes, and the record was
     /// dropped. Counted as a skip.
     case skipped(type: UInt8, size: Int)
@@ -122,14 +124,14 @@ enum RecordNote: Sendable, Equatable {
 }
 
 /// What a unit or a skipped piece was.
-enum ExtensionKind: Sendable, Equatable {
+package enum ExtensionKind: Sendable, Equatable {
     case message(UInt8)
     case rectangle(RectHeader)
 }
 
 /// A dialect's message or rectangle put together whole: for a message, from
 /// its type byte; for a rectangle, after its header, which `kind` carries.
-struct ExtensionUnit: Sendable {
-    var kind: ExtensionKind
-    var bytes: ChunkSlice
+package struct ExtensionUnit: Sendable {
+    package var kind: ExtensionKind
+    package var bytes: ChunkSlice
 }

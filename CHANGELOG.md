@@ -6,6 +6,23 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusARD`: the first public API. `PlusARDBackend` and
+  `PlusARDConfiguration` (with its `Quality`, `Clipboard`, `Mode`,
+  `UnencryptedFallback` and `HostRecord`): stage A1 of our own Apple Screen
+  Sharing client and its basic session. It signs in with login type 33
+  (SRP behind the Mac's RSA key, `docs/protocol/ard.md` 5), checks the
+  Mac's proof in full before anything after it is trusted, reports the
+  proof at once through `hostRecord` and `onHostRecordChange`, and runs the
+  session in Apple's encrypted records (9) with the list 6, 1 and 0, one
+  request for everything and then requests (29.3 step 1). Its attempt
+  policy follows the design's table: at most three logins in one
+  `connect()`, each announced with a mode; plain VNC by itself only on a
+  Mac that never proved itself and before our proof has gone out; a
+  refusal never tried again under another login; and
+  `RemoteBackendError.offersUnencryptedRetry` set only where an
+  unencrypted session may be offered to the person. It never sends the
+  phone's clipboard. Not yet: Standard mode (moving pictures, the cursor,
+  displays, the Mac's clipboard).
 - `RemoteCore`: what a backend that can run more than one kind of session,
   or show one of several displays, needs to say, all of it additive with
   defaults, so that every existing backend, delegate and sink compiles and

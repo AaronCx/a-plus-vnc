@@ -23,7 +23,7 @@ import Synchronization
 ///
 /// `Sendable` with nothing unchecked: the system's connection is `Sendable`,
 /// and the little state kept beside it sits in a mutex.
-final class NetworkByteStream: RemoteByteStream {
+package final class NetworkByteStream: RemoteByteStream {
     private struct State {
         var handler: (@Sendable (RemoteByteStreamEvent) -> Void)?
         var started = false
@@ -37,7 +37,7 @@ final class NetworkByteStream: RemoteByteStream {
 
     /// Nil when `port` is not a port number (1 to 65,535). Nothing is opened
     /// until `start`.
-    init?(host: String, port: Int, limits: RFBLimits = .standard) {
+    package init?(host: String, port: Int, limits: RFBLimits = .standard) {
         guard (1...65_535).contains(port),
               let number = UInt16(exactly: port),
               let endpointPort = NWEndpoint.Port(rawValue: number) else { return nil }
@@ -72,7 +72,7 @@ final class NetworkByteStream: RemoteByteStream {
         connection.cancel()
     }
 
-    func start(queue: DispatchSerialQueue, handler: @escaping @Sendable (RemoteByteStreamEvent) -> Void) {
+    package func start(queue: DispatchSerialQueue, handler: @escaping @Sendable (RemoteByteStreamEvent) -> Void) {
         enum Begin { case nothing, connect, reportCancelled }
         let begin: Begin = state.withLock { state in
             guard !state.started else { return .nothing }
@@ -99,7 +99,7 @@ final class NetworkByteStream: RemoteByteStream {
         }
     }
 
-    func receive(maximumLength: Int) {
+    package func receive(maximumLength: Int) {
         let maximum = max(1, maximumLength)
         connection.receive(minimumIncompleteLength: 1, maximumLength: maximum) { [weak self] data, _, isComplete, error in
             guard let self else { return }
@@ -117,7 +117,7 @@ final class NetworkByteStream: RemoteByteStream {
         }
     }
 
-    func send(_ bytes: Data) {
+    package func send(_ bytes: Data) {
         let count = bytes.count
         connection.send(content: bytes, completion: .contentProcessed { [weak self] error in
             guard let self else { return }
@@ -129,7 +129,7 @@ final class NetworkByteStream: RemoteByteStream {
         })
     }
 
-    func cancel() {
+    package func cancel() {
         let started = state.withLock { state -> Bool in
             state.cancelled = true
             return state.started

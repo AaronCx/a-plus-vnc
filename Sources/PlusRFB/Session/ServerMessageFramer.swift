@@ -7,12 +7,12 @@ import RemoteCore
 /// The four numbers are 16 bits on the wire and are kept that way, because
 /// headers wait in a queue by the thousand. They are read as `Int`, so that
 /// no sum or product of them can overflow.
-struct RectHeader: Sendable, Equatable {
+package struct RectHeader: Sendable, Equatable {
     private let wireX: UInt16
     private let wireY: UInt16
     private let wireWidth: UInt16
     private let wireHeight: UInt16
-    let encoding: Int32
+    package let encoding: Int32
 
     var x: Int { Int(wireX) }
     var y: Int { Int(wireY) }
@@ -34,7 +34,7 @@ struct RectHeader: Sendable, Equatable {
 
 /// What the framer worked out about a rectangle's data, so that no decoder
 /// has to read a count or a length again.
-enum RectPlan: Sendable, Equatable {
+package enum RectPlan: Sendable, Equatable {
     /// Raw (rfb.md 7.2): this many bytes of pixels follow.
     case raw(bytes: Int)
     /// CopyRect (rfb.md 7.3). Both rectangles lie inside the framebuffer. No
@@ -52,7 +52,7 @@ enum RectPlan: Sendable, Equatable {
 }
 
 /// Why the framebuffer has a new size.
-enum ResizeCause: Sendable, Equatable {
+package enum ResizeCause: Sendable, Equatable {
     /// ServerInit.
     case initial
     /// A DesktopSize rectangle (rfb.md 8.2): everything is asked for again.
@@ -79,7 +79,7 @@ enum ResizeCause: Sendable, Equatable {
 /// A rectangle's bytes arrive as one `payload` for each run of them within
 /// one received chunk, however many rows or tiles the run holds. A CopyRect
 /// and a shape of no size have no payload.
-enum FramedItem: Sendable {
+package enum FramedItem: Sendable {
     /// The header of an update has arrived. This is the moment the next
     /// request is due (rfb.md 13.3).
     case updateBegin
