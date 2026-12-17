@@ -188,6 +188,32 @@ final class AppleRecordsTests: XCTestCase {
         XCTAssertTrue(got == sent)
         XCTAssertEqual(reader.bufferedBytes, 0)
     }
+
+    // MARK: Timed, by hand
+
+    /// Sealing and opening records of 32,768 bytes, optimised, for
+    /// docs/benchmarks.md. Runs only with `PLUSRFB_BENCH=1`.
+    func testTheRecordsTimed() throws {
+        guard ProcessInfo.processInfo.environment["PLUSRFB_BENCH"] == "1" else { return }
+        let sealer = try records()
+        let opener = try records()
+        let message = [UInt8](repeating: 0x5a, count: 32_768)
+        let count = 2_000
+        var sealed: [[UInt8]] = []
+        sealed.reserveCapacity(count)
+        let start = DispatchTime.now().uptimeNanoseconds
+        for _ in 0..<count { sealed.append(try XCTUnwrap(sealer.seal(message))) }
+        let middle = DispatchTime.now().uptimeNanoseconds
+        var opened = 0
+        for record in sealed where (try? open(opener, record).get())??.count == message.count { opened += 1 }
+        let end = DispatchTime.now().uptimeNanoseconds
+        XCTAssertEqual(opened, count)
+        let megabytes = Double(count * message.count) / 1_000_000
+        let sealing = megabytes / (Double(middle - start) / 1_000_000_000)
+        let opening = megabytes / (Double(end - middle) / 1_000_000_000)
+        print("bench-row: | sealing records of 32,768 bytes | \(Int(sealing)) MB/s |")
+        print("bench-row: | opening them, the digest checked | \(Int(opening)) MB/s |")
+    }
 }
 
 /// The tests' own generator of numbers, from a seed.
