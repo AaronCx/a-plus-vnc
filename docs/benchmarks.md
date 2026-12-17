@@ -189,6 +189,40 @@ cover; in a debug build about a tenth of a second at 2,048 bits and most of a
 second at the largest key size the client accepts. The time of a whole login
 is in the pull request that added it; neither figure is a phone's.
 
+## PlusARD's login and records
+
+PlusARD's login of type 33 (`docs/protocol/ard.md` 5) stretches the
+password with the Mac's rounds and raises numbers to a power modulo the
+4,096-bit prime of 5.6 with a private value of 512 bits; after it every
+message both ways is sealed in a record (9). Two tests time them in an
+optimised build, and only with `PLUSRFB_BENCH=1`:
+`Tests/PlusARDTests/SRPLoginTests.swift` runs the client's whole arithmetic
+of the vectors' login in the real group, 1,000 rounds, 7 times, and gives
+the median; `Tests/PlusARDTests/AppleRecordsTests.swift` seals 2,000
+messages of 32,768 bytes, as the Mac cuts a large update (9.5), with one
+layer and opens them with another, digests checked.
+
+```sh
+PLUSRFB_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter "SRPLoginTests/testTheLoginTimed|AppleRecordsTests/testTheRecordsTimed"
+```
+
+It prints one line beginning `bench-row:` for each row. Measured on
+2026-12-17, at the commit that added these tests, on an Apple M4 Mac mini
+with macOS 27.2.1 and Swift 6.4.2 (load average about 2.5):
+
+| What | Optimised |
+|---|---|
+| the client's arithmetic of one login of type 33, 4,096-bit group, 1,000 rounds | 10.8 ms |
+| sealing records of 32,768 bytes | 1,174 MB/s |
+| opening them, the digest checked | 1,812 MB/s |
+
+So the login's own arithmetic is not what a person waits for: a Mac asks
+for its own number of rounds (row 12 allows up to 5,000,000, about four
+seconds at the limit), and the network's round trips come on top. The
+records cost far less than the link carries: a whole changing picture of
+2.3 MB at the half size (`ard.md` 12.8) takes about 2 ms to open. Neither
+figure is a phone's.
+
 ## What these figures are not
 
 - Not a device's. An iPhone has other cores, other memory and another

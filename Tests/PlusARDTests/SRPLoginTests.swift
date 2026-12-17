@@ -182,4 +182,31 @@ final class SRPLoginTests: XCTestCase {
         XCTAssertEqual(Digest.sha256(SRPLogin.full(shared, 512)), try v("SHA-256 of real S"))
         XCTAssertEqual(Digest.sha512(SRPLogin.full(shared, 512)), try v("real K"))
     }
+
+    // MARK: Timed, by hand
+
+    /// The client's arithmetic of one login in the real group, optimised,
+    /// for docs/benchmarks.md. Runs only with `PLUSRFB_BENCH=1`.
+    func testTheLoginTimed() throws {
+        guard ProcessInfo.processInfo.environment["PLUSRFB_BENCH"] == "1" else { return }
+        let prime = ARDNumbers.prime
+        let modulus = try XCTUnwrap(MontgomeryModulus(try XCTUnwrap(BigUInt(bigEndian: prime))))
+        let g = try XCTUnwrap(BigUInt(bigEndian: [5]))
+        let verifier = try XCTUnwrap(modulus.power(g, try XCTUnwrap(BigUInt(bigEndian: try v("x"))),
+                                                   shouldStop: { false }))
+        let k = try XCTUnwrap(BigUInt(bigEndian: try v("real k")))
+        let b = try XCTUnwrap(BigUInt(bigEndian: try v("real b")))
+        let gb = try XCTUnwrap(modulus.power(g, b, shouldStop: { false }))
+        let hostPublic = SRPLogin.full(modulus.add(modulus.multiply(k, verifier), gb), 512)
+        let challenge = try challenge(prime: prime, hostPublic: hostPublic)
+        var times: [Double] = []
+        for _ in 0..<7 {
+            let start = DispatchTime.now().uptimeNanoseconds
+            _ = try result(job(challenge, a: [try v("real a")]))
+            times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+        }
+        let median = times.sorted()[times.count / 2]
+        let row = "the client's arithmetic of one login of type 33, 4,096-bit group, 1,000 rounds"
+        print("bench-row: | \(row) | \(String(format: "%.1f", median)) ms |")
+    }
 }

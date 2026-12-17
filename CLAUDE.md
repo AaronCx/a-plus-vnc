@@ -244,3 +244,21 @@ steps and sizes only, in lines that begin `live-ard:`.
 ```sh
 PLUSARD_LIVE_MAC=127.0.0.1:<port> PLUSRFB_LIVE_MAC_LOGIN=<path of the file> swift test --filter LiveARDLoginTests
 ```
+
+The same for Standard mode, with the same variables: two starts, with the
+host scale and without it, each watched for a few seconds after its first
+picture. It sends the login and Standard mode's start and arms, and no key,
+pointer event, wheel, clipboard text or display choice; it prints steps,
+sizes and counts only, in lines that begin `live-ard:`.
+
+```sh
+PLUSARD_LIVE_MAC=127.0.0.1:<port> PLUSRFB_LIVE_MAC_LOGIN=<path of the file> swift test --filter MacLiveTests
+```
+
+By hand, optimised, PlusARD's login arithmetic and its records; the lines
+that begin `bench-row:` replace the table of `docs/benchmarks.md`, section
+"PlusARD's login and records":
+
+```sh
+PLUSRFB_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter "SRPLoginTests/testTheLoginTimed|AppleRecordsTests/testTheRecordsTimed"
+```
