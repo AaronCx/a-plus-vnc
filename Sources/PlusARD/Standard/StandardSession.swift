@@ -36,6 +36,7 @@ final class StandardSession: SessionDriver {
         static let watchdog = 6
         static let clipboardNotice = 7
         static let sessionNotice = 8
+        static let mainAloneAnswer = 9
     }
 
     enum Stage: Equatable {
@@ -59,6 +60,9 @@ final class StandardSession: SessionDriver {
     private var lastLayoutBytes: [UInt8]?
     private var lastSizeTold: RemotePixelSize?
     private var mainAloneAsked = false
+    /// The main display alone was asked for after a layout of this size,
+    /// too large for row 22, and no layout that fits has come since.
+    private var mainAloneWaiting: RemotePixelSize?
     /// The owner's display choice waits for its layout (row 80).
     private var choicePending = false
     /// What `.established` granted last.
@@ -180,6 +184,11 @@ final class StandardSession: SessionDriver {
             // 16.3 step 3: nothing is sent; the clipboard request has no
             // layout in the notes.
             return [Self.note("clipboard.ask", "notice 2 without a message 31: this Mac wants to be asked")]
+        case Timer.mainAloneAnswer:
+            // Row 80's time, as for the owner's choice; then the end of a
+            // layout too large a second time.
+            guard let size = mainAloneWaiting else { return [] }
+            return [failure("a display layout of \(size.width)x\(size.height) pixels, the main display not shown alone")]
         case Timer.watchdog where watching:
             guard !watchResent else { return [failure("no picture after an arm, sent twice")] }
             // Once more, and the count goes on (11.3).
@@ -296,9 +305,16 @@ final class StandardSession: SessionDriver {
                 return effects + [failure("a display layout of \(size.width)x\(size.height) pixels")]
             }
             mainAloneAsked = true
+            mainAloneWaiting = size
             let notice = "This Mac's displays together are too large for this phone; showing the main one"
             effects.append(.post(.mode(RemoteSessionMode(name: "Standard", isEncrypted: true, notice: notice))))
-            return effects + [.send(StandardMessages.displayChoice(main.id))]
+            return effects + [.send(StandardMessages.displayChoice(main.id)),
+                              .timer(Timer.mainAloneAnswer, afterNanoseconds: limits.displayAnswerWait)]
+        }
+        if mainAloneWaiting != nil {
+            // A layout that fits answers the choice.
+            mainAloneWaiting = nil
+            effects.append(.cancelTimer(Timer.mainAloneAnswer))
         }
         let same = bytes == lastLayoutBytes
         lastLayoutBytes = bytes

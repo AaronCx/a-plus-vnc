@@ -277,6 +277,25 @@ final class StandardSessionTests: XCTestCase {
         XCTAssertTrue(words(session.framed(unit(1105, huge), context())).contains { $0.hasPrefix("fail") })
     }
 
+    func testTheMainDisplayAloneWaitsRow80sTimeThenEndsAndALayoutThatFitsAnswersIt() throws {
+        var huge = Array(try Notes.vector("S7")[12...])
+        huge.replaceSubrange(8..<10, with: [0x40, 0x01])
+        huge.replaceSubrange(12..<16, with: [0xff, 0xff, 0xff, 0xff])
+        let unanswered = session()
+        _ = unanswered.begin(context())
+        let asked = unanswered.framed(unit(1105, huge), context())
+        XCTAssertEqual(words(asked).last, "timer \(StandardSession.Timer.mainAloneAnswer)")
+        let late = unanswered.timerFired(StandardSession.Timer.mainAloneAnswer, context(at: 3 * Self.second))
+        XCTAssertEqual(late.count, 1)
+        XCTAssertTrue(words(late).contains { $0.hasPrefix("fail") })
+        let answered = session()
+        _ = answered.begin(context())
+        _ = answered.framed(unit(1105, huge), context())
+        let answer = answered.framed(layout(), context())
+        XCTAssertTrue(words(answer).contains("cancel \(StandardSession.Timer.mainAloneAnswer)"))
+        XCTAssertEqual(words(answered.timerFired(StandardSession.Timer.mainAloneAnswer, context(at: 3 * Self.second))), [])
+    }
+
     // MARK: The cursor
 
     func testTheShapeAndAPlaceInsideTheFramebufferGoToTheDecoderAndTheScaleIsSet() {
