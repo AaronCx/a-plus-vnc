@@ -203,6 +203,14 @@ final class PlusARDBackendTests: XCTestCase {
         XCTAssertFalse(watcher.modes.contains { $0.name == "VNC" })
     }
 
+    func testTheNetworkAfterOurProofBeforeConnectedEndsWithoutTheOffer() {
+        let (macs, watcher, _, _) = run([.networkBreaksAtTheStart])
+        XCTAssertEqual(macs.all.count, 1)
+        XCTAssertFalse(watcher.isConnected)
+        XCTAssertNotNil(watcher.end ?? nil)
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
+    }
+
     func testABadRecordBeforeTheFirstPictureIsTriedOnceMore() {
         let (macs, watcher, _, _) = run([.badRecord(0), .badRecord(0)])
         XCTAssertEqual(macs.all.count, 2)

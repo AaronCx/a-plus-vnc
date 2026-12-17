@@ -6,6 +6,9 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusARD`: a connection the network breaks after the login and before
+  `.connected` ends without `offersUnencryptedRetry` (design 4.12), as it
+  does after `.connected`.
 - `PlusARD`: a hidden cursor shape (no size) with data still feeds that
   data through the shapes' shared zlib stream, so the shapes after it are
   read; before, they were dropped and the session took the way back.
