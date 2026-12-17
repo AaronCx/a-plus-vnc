@@ -1,0 +1,72 @@
+import CoreGraphics
+import Foundation
+import RemoteCore
+import Synchronization
+import XCTest
+
+/// The owner of a backend in a test: answers the credential request at once
+/// with its credential, and writes down every state, mode and size.
+@MainActor
+final class Watcher: RemoteDesktopBackendDelegate {
+    var credential: RemoteCredential? = .usernamePassword(username: "ann", password: "xyz")
+    private(set) var states: [RemoteConnectionState] = []
+    private(set) var modes: [RemoteSessionMode] = []
+    private(set) var requests = 0
+    private(set) var sizes: [CGSize] = []
+    let stats = UpdateCounter()
+
+    /// The error of `.disconnected`, once it came: `.some(nil)` for an end
+    /// without one.
+    var end: RemoteBackendError?? {
+        for state in states.reversed() { if case .disconnected(let error) = state { return .some(error) } }
+        return nil
+    }
+
+    var isConnected: Bool { states.contains(.connected) }
+
+    func backend(_ backend: any RemoteDesktopBackend, didChangeState state: RemoteConnectionState) {
+        states.append(state)
+    }
+
+    func backend(_ backend: any RemoteDesktopBackend, didRequest request: RemoteCredentialRequest,
+                 completion: @escaping @MainActor (RemoteCredential?) -> Void) {
+        requests += 1
+        completion(credential)
+    }
+
+    func backend(_ backend: any RemoteDesktopBackend, didChangeFramebufferSize size: CGSize) {
+        sizes.append(size)
+    }
+
+    func backend(_ backend: any RemoteDesktopBackend, didUpdateCursorShape shape: CGImage?, hotspot: CGPoint) {}
+
+    func backend(_ backend: any RemoteDesktopBackend, didMovePointerTo position: CGPoint) {}
+
+    func backend(_ backend: any RemoteDesktopBackend, didChangeMode mode: RemoteSessionMode) {
+        modes.append(mode)
+    }
+
+    /// Runs the main run loop until `condition` holds or the time is up.
+    func wait(seconds: Double = 20, until condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition(), Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.002))
+        }
+    }
+}
+
+/// Counts the updates a backend decoded, and keeps its diagnostics.
+final class UpdateCounter: RemoteStatsSink {
+    private let state = Mutex<(updates: Int, notes: [RemoteDiagnostic])>((0, []))
+
+    var updates: Int { state.withLock { $0.updates } }
+    var notes: [RemoteDiagnostic] { state.withLock { $0.notes } }
+
+    func backendDidFinishUpdate(_ stats: RemoteUpdateStats) {
+        state.withLock { $0.updates += 1 }
+    }
+
+    func backendDidNote(_ diagnostic: RemoteDiagnostic) {
+        state.withLock { $0.notes.append(diagnostic) }
+    }
+}

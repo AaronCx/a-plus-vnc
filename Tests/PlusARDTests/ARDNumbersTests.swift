@@ -16,16 +16,7 @@ final class ARDNumbersTests: XCTestCase {
         // The notes give the same digest in 5.6, and the same 512 bytes.
         let notes = try Notes.text()
         XCTAssertTrue(notes.contains("`\(ARDNumbers.primeDigest)`"))
-        XCTAssertEqual(try primeAsPrinted(), ARDNumbers.prime)
-    }
-
-    /// The 32 lines of 5.6 that hold the prime.
-    private func primeAsPrinted() throws -> [UInt8] {
-        let lines = try Notes.text().components(separatedBy: "\n")
-        let start = try XCTUnwrap(lines.firstIndex { $0.hasPrefix("**The prime.**") })
-        let open = try XCTUnwrap(lines[start...].firstIndex(of: "```"))
-        let close = try XCTUnwrap(lines[(open + 1)...].firstIndex(of: "```"))
-        return lines[(open + 1)..<close].flatMap { Notes.hexPairs(Substring($0)) }
+        XCTAssertEqual(try Notes.primeBytes(), ARDNumbers.prime)
     }
 
     func testTheClearMessagesAreThoseOfTheNotes() throws {
