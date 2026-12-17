@@ -23,6 +23,9 @@ enum BackendEvent: Sendable, Equatable {
     case clipboardWaiting
     /// The host's pointer position is in its slot.
     case pointerWaiting
+    /// Pointer positions are to be counted in this size (docs/protocol/
+    /// ard.md 15.2).
+    case pointerSpace(RemotePixelSize)
 }
 
 /// Where the host says its pointer is, in framebuffer pixels.

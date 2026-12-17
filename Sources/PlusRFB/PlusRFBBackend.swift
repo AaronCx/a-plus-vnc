@@ -233,6 +233,8 @@ public final class PlusRFBBackend: RemoteDesktopBackend {
         case .pointerWaiting:
             guard let position = delivery?.pointer.take() else { return }
             delegate?.backend(self, didMovePointerTo: CGPoint(x: position.x, y: position.y))
+        case .pointerSpace(let space):
+            input.pointerSpace = space
         }
     }
 
