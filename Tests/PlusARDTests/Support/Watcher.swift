@@ -38,9 +38,17 @@ final class Watcher: RemoteDesktopBackendDelegate {
         sizes.append(size)
     }
 
-    func backend(_ backend: any RemoteDesktopBackend, didUpdateCursorShape shape: CGImage?, hotspot: CGPoint) {}
+    /// Each shape's size and hot spot, (0, 0, 0, 0) for the hidden pointer.
+    private(set) var cursors: [[Int]] = []
+    private(set) var pointers: [CGPoint] = []
 
-    func backend(_ backend: any RemoteDesktopBackend, didMovePointerTo position: CGPoint) {}
+    func backend(_ backend: any RemoteDesktopBackend, didUpdateCursorShape shape: CGImage?, hotspot: CGPoint) {
+        cursors.append([shape?.width ?? 0, shape?.height ?? 0, Int(hotspot.x), Int(hotspot.y)])
+    }
+
+    func backend(_ backend: any RemoteDesktopBackend, didMovePointerTo position: CGPoint) {
+        pointers.append(position)
+    }
 
     func backend(_ backend: any RemoteDesktopBackend, didChangeMode mode: RemoteSessionMode) {
         modes.append(mode)

@@ -485,6 +485,15 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         let update = [0, 0, 0, 1] + be16(0) + be16(0) + be16(width) + be16(height) + [0, 0, 0, 0] + pixels
         sendInRecords(update)
         pictures += 1
+        if pictures == 1, clearList.contains(1104) {
+            // A shape of 2 by 2 with its hot spot at 1, 1, number 1000, in
+            // a stream of its own, then the pointer's place (13).
+            let content: [UInt8] = [0, 0, 0xff, 0, 0, 0x80, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0, 0xff, 0x80, 0, 0xff]
+            let data: [UInt8] = [0x78, 0x01, 0, 20, 0, 0xeb, 0xff] + content + [0, 0, 0, 0xff, 0xff]
+            let shape = be16(1) + be16(1) + be16(2) + be16(2) + be32(1104) + be32(1000) + be32(data.count) + data
+            let place = be16(5) + be16(6) + be16(0) + be16(0) + be32(1100)
+            sendInRecords([0, 0, 0, 2] + shape + place)
+        }
         if fault == .secondKeyChange, pictures == 1 {
             sendInRecords([0, 0, 0, 1] + [UInt8](repeating: 0, count: 8) + [0, 0, 0x04, 0x4f] + be32(2)
                           + [UInt8](repeating: 9, count: 32))

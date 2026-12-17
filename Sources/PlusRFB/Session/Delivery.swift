@@ -48,7 +48,7 @@ struct PointerPosition: Sendable, Equatable {
 }
 
 /// A pointer shape on its way to the main actor.
-enum CursorShape: Sendable, Equatable {
+package enum CursorShape: Sendable, Equatable {
     /// The host shows no pointer (rfb.md 8.1).
     case empty
     case pixels(CursorPixels)

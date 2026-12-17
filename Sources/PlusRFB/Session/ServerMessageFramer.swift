@@ -14,10 +14,10 @@ package struct RectHeader: Sendable, Equatable {
     private let wireHeight: UInt16
     package let encoding: Int32
 
-    var x: Int { Int(wireX) }
-    var y: Int { Int(wireY) }
-    var width: Int { Int(wireWidth) }
-    var height: Int { Int(wireHeight) }
+    package var x: Int { Int(wireX) }
+    package var y: Int { Int(wireY) }
+    package var width: Int { Int(wireWidth) }
+    package var height: Int { Int(wireHeight) }
 
     /// A number outside what 16 bits can say counts as the nearest bound:
     /// no header off the wire holds one.

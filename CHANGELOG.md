@@ -6,6 +6,13 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusARD`: the pointer in Standard mode (`docs/protocol/ard.md` 13).
+  Apple's cursor shapes (1104) reach `backend(_:didUpdateCursorShape:hotspot:)`
+  with their colours taken as multiplied by their opacity, kept by number
+  (256 shapes, 32 MiB) so that a Mac can go back to one, drawn smaller with
+  the host scale (each 2 by 2 block averaged at one half), and hidden when
+  a shape has no size or no opacity. A rectangle 1100 inside the
+  framebuffer reaches `backend(_:didMovePointerTo:)`.
 - `PlusARD`: Standard mode (`docs/protocol/ard.md` 3.4, 11, 17). An
   encrypted attempt now lists the 13 encodings of 12.1, starts with the
   choice of all displays, our pixel format and the list once more, takes

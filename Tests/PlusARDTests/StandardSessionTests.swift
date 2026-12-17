@@ -277,6 +277,25 @@ final class StandardSessionTests: XCTestCase {
         XCTAssertTrue(words(session.framed(unit(1105, huge), context())).contains { $0.hasPrefix("fail") })
     }
 
+    // MARK: The cursor
+
+    func testTheShapeAndAPlaceInsideTheFramebufferGoToTheDecoderAndTheScaleIsSet() {
+        let scale = CursorScale()
+        let session = StandardSession(limits: .standard, rfbLimits: .standard, quality: .balanced, scale: scale)
+        _ = armed(session)
+        XCTAssertEqual(scale.value, 0.5)
+        let shape = RectHeader(x: 1, y: 1, width: 2, height: 2, encoding: 1104)
+        let shapeUnit = SessionItem.dialect(.extensionUnit(ExtensionUnit(kind: .rectangle(shape),
+                                                                         bytes: Chunk(Data([0, 0, 3, 232, 0, 0, 0, 0]), ledger: ledger).whole)))
+        XCTAssertEqual(words(session.framed(shapeUnit, context(Self.half))), ["decode"])
+        let inside = unit(1100, [])
+        XCTAssertEqual(words(session.framed(inside, context(Self.half))), ["decode"])
+        let outside = SessionItem.dialect(.extensionUnit(ExtensionUnit(
+            kind: .rectangle(RectHeader(x: 1440, y: 10, width: 0, height: 0, encoding: 1100)),
+            bytes: Chunk(Data(), ledger: ledger).whole)))
+        XCTAssertEqual(words(session.framed(outside, context(Self.half))), ["note pointer.outside"])
+    }
+
     // MARK: Against the fake Mac
 
     private func connect(_ mac: FakeMac, quality: PlusARDConfiguration.Quality = .balanced)
@@ -306,6 +325,10 @@ final class StandardSessionTests: XCTestCase {
         XCTAssertEqual(Array(mac.recordMessages.map { $0.first ?? 0 }.prefix(6)), [13, 0, 2, 8, 3, 9])
         XCTAssertEqual(mac.recordMessages[4], hex("03 00 0000 0000 0020 0018"))
         XCTAssertEqual(mac.automaticUpdates, 1)
+        // The shape came at the full size and is drawn at the half (13.4).
+        watcher.wait { !watcher.cursors.isEmpty && !watcher.pointers.isEmpty }
+        XCTAssertEqual(watcher.cursors.last, [1, 1, 0, 0])
+        XCTAssertEqual(watcher.pointers.last, CGPoint(x: 5, y: 6))
         backend.disconnect()
         watcher.wait { watcher.end != nil }
     }
