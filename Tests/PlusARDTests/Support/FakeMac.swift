@@ -36,6 +36,8 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         case silentAfterProof
         /// Sends a wrong proof of its own.
         case wrongProof
+        /// Answers our proof with a frame whose counts do not fit.
+        case garbledAfterProof
         /// Sends a SecurityResult of 1 after a right proof.
         case resultNotAccepted
         /// Sends no key change.
@@ -319,6 +321,11 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         let mixed = zip(sha512(Self.primeBytes), sha512(full(BigUInt(5)))).map { $0 ^ $1 }
         let expected = sha512(mixed, sha512([]), Self.salt, clientPublic, hostPublic, key)
         if fault == .silentAfterProof { return }
+        if fault == .garbledAfterProof {
+            outbox += [0, 0, 0, 7, 0, 0, 0, 2, 0, 1, 0]
+            stage = 99
+            return
+        }
         guard proof == expected else {
             outbox += [0, 0, 0, 6, 0, 0, 0, 2, 0, 0]
             stage = 99

@@ -11,7 +11,10 @@ import Foundation
 /// of any length reduced modulo it, and the ordinary product and sum of
 /// numbers that are not reduced. Every value it returns has as many limbs as
 /// the modulus. Its own memory is zeroed when it goes.
-package final class MontgomeryModulus: @unchecked Sendable {
+///
+/// Not `Sendable`: its operations share one scratch block, so one
+/// computation on one thread owns it.
+package final class MontgomeryModulus {
     /// Limbs of the modulus.
     package let count: Int
     private let modulus: BigUInt

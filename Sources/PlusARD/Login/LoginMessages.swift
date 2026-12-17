@@ -230,6 +230,15 @@ enum LoginMessages {
         return difference == 0
     }
 
+    /// The same, with the second where it lies, so that a secret is not
+    /// copied to be compared.
+    static func equalInFull(_ one: [UInt8], _ other: UnsafeRawBufferPointer) -> Bool {
+        guard one.count == other.count else { return false }
+        var difference: UInt8 = 0
+        for index in one.indices { difference |= one[index] ^ other[index] }
+        return difference == 0
+    }
+
     /// The value of the big-endian bytes is above 1.
     static func isAboveOne(_ value: [UInt8]) -> Bool {
         guard let last = value.last else { return false }

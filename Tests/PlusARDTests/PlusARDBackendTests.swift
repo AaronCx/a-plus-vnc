@@ -161,7 +161,7 @@ final class PlusARDBackendTests: XCTestCase {
     // MARK: After our proof
 
     func testAfterOurProofWithoutARightProofNothingFollowsAndNothingIsOffered() {
-        for fault in [FakeMac.Fault.silentAfterProof, .wrongProof] {
+        for fault in [FakeMac.Fault.silentAfterProof, .wrongProof, .garbledAfterProof] {
             let (macs, watcher, backend, records) = run([fault])
             XCTAssertEqual(macs.all.count, 1, "\(fault)")
             XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false, "\(fault)")

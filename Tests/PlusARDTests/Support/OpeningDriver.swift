@@ -26,6 +26,10 @@ final class OpeningDriver {
     /// there.
     var holdsComputation = false
     private(set) var heldJob: (any OpeningComputation)?
+    /// The computation's last result, for a test of what the opening wipes.
+    private(set) var lastResult: (any OpeningComputationResult)?
+    /// The last credential handed to the opening, likewise.
+    private(set) var lastCredential: CredentialBytes?
 
     init(_ opening: any ConnectionOpening, credential: RemoteCredential? = .usernamePassword(username: "ann",
                                                                                               password: "xyz")) {
@@ -83,7 +87,9 @@ final class OpeningDriver {
             case .askCredential(_, let used):
                 asked += 1
                 let left = piece.map { Array($0[used...]) } ?? []
-                carryOut(opening.credentialArrived(credential.map { CredentialBytes($0) }), piece: nil)
+                let bytes = credential.map { CredentialBytes($0) }
+                lastCredential = bytes
+                carryOut(opening.credentialArrived(bytes), piece: nil)
                 if !left.isEmpty { give(left) }
                 return
             case .compute(let job, let used):
@@ -98,6 +104,7 @@ final class OpeningDriver {
                     self.failure = failure
                     return
                 case .success(let done?):
+                    lastResult = done
                     carryOut(opening.computed(done), piece: nil)
                 case .success(nil):
                     self.failure = .internalError

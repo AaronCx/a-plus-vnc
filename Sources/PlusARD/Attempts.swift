@@ -88,12 +88,14 @@ final class ARDAttempts: AttemptPolicy {
             seen = ListSeen()
             let seen = self.seen
             let limits = self.limits
+            let saved = hostRecord.publicKeyDigest
+            let keyChanged = mode(.encrypted, notice: "This Mac's key has changed")
             return LinkParts(makeOpening: { options in
                 let random = options.random
                 return AppleOpening(settings: AppleOpening.Settings(
                     limits: limits, rfbLimits: options.limits, encodings: ARDNumbers.basicEncodings, random: random,
                     makeRecords: { keys in AppleRecords(keys: keys, limits: limits, random: random) },
-                    listSeen: seen))
+                    listSeen: seen, savedKeyDigest: saved, modeIfKeyChanged: keyChanged))
             }, dialect: BasicSession.dialect(limits), makeSession: { BasicSession(limits: limits) },
             composesPassword: true)
         case .plain(let order):
@@ -146,7 +148,9 @@ final class ARDAttempts: AttemptPolicy {
             // Not one of the opening's or the records': the network, the
             // overall limit, or the session's framer.
             guard proved || wasConnected else { return end(failure) }
-            return sessionEnded(failure, wasConnected: wasConnected)
+            let listed = seen.offered.map { $0.contains(ARDNumbers.LoginType.accountLogin)
+                || $0.contains(ARDNumbers.LoginType.none) } ?? true
+            return sessionEnded(failure, wasConnected: wasConnected, listOffers: listed)
         }
         let listOffers = seen.offered.map { $0.contains(ARDNumbers.LoginType.accountLogin)
             || $0.contains(ARDNumbers.LoginType.none) } ?? true
@@ -179,18 +183,18 @@ final class ARDAttempts: AttemptPolicy {
             return mismatchBeforeProof(ard, listOffers: listOffers)
         case .serverInit:
             // Row 17.
-            return end(failure, offer: true)
+            return end(failure, offer: listOffers)
         case .clearPhase:
             // Row 18.
             if !retried { return retry() }
-            return end(ARDFailure(.serverInit("after a retry"), .hostProved).rfb, offer: true)
+            return end(ARDFailure(.serverInit("after a retry"), .hostProved).rfb, offer: listOffers)
         case .badRecord, .counterLimit, .secondKeyChange:
             // Rows 19 and 22.
             if wasConnected { return end(failure) }
             if !retried { return retry() }
-            return end(ARDFailure(.serverInit("after a retry"), .hostProved).rfb, offer: true)
+            return end(ARDFailure(.serverInit("after a retry"), .hostProved).rfb, offer: listOffers)
         case .noPicture:
-            return sessionEnded(failure, wasConnected: wasConnected)
+            return sessionEnded(failure, wasConnected: wasConnected, listOffers: listOffers)
         default:
             // Rows 2, 10 to 16 and the credential: refusals, too many
             // rounds, anything after our proof without a right proof from
@@ -202,12 +206,12 @@ final class ARDAttempts: AttemptPolicy {
     /// Rows 20 and 21: the session itself ended. The basic session is the
     /// last encrypted step, so this is the end, with the offer: an
     /// encrypted session cannot be had here (ard.md 29.3 step 2).
-    private func sessionEnded(_ failure: RFBFailure, wasConnected: Bool) -> AttemptDecision {
+    private func sessionEnded(_ failure: RFBFailure, wasConnected: Bool, listOffers: Bool) -> AttemptDecision {
         if wasConnected, Self.isConnectionLoss(failure) {
             return .end(failure.backendError(host: configuration.host, port: configuration.port))
         }
         return .end(RemoteBackendError(.connection, message: "This Mac's encrypted session could not be kept going.",
-                                       offersUnencryptedRetry: true))
+                                       offersUnencryptedRetry: listOffers))
     }
 
     /// Row 22: the connection closed, a bad record, a second key change, the

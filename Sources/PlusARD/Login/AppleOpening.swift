@@ -34,6 +34,10 @@ final class AppleOpening: ConnectionOpening {
         /// Told the Mac's list of login types when it is read, for the
         /// attempt policy.
         var listSeen: ListSeen? = nil
+        /// The digest of the Mac's key the host record holds, if any, and
+        /// the mode told when the key differs from it (5.11).
+        var savedKeyDigest: [UInt8]? = nil
+        var modeIfKeyChanged: RemoteSessionMode? = nil
     }
 
     private enum Stage: Equatable {
@@ -319,6 +323,11 @@ final class AppleOpening: ConnectionOpening {
                 throw fail(.mismatch("an RSA key of \(reply.der.count) bytes the system refuses"))
             }
             hostKey = key
+            // 5.11 rule 3: a key other than the saved one is told, and the
+            // login goes on; the Mac's proof decides.
+            if let saved = settings.savedKeyDigest, saved != key.digest, let mode = settings.modeIfKeyChanged {
+                actions.append(.event(.mode(mode)))
+            }
             stage = .awaitCredential
             actions.append(.askCredential(.usernameAndPassword, used: 0))
             return false
@@ -386,7 +395,7 @@ final class AppleOpening: ConnectionOpening {
             // Compared in full before anything else of the Mac's is
             // trusted, and the expected value wiped whatever it says.
             guard let expected = expectedHostProof else { throw .internalError }
-            let right = expected.withBytes { LoginMessages.equalInFull(proof, Array($0)) }
+            let right = expected.withBytes { LoginMessages.equalInFull(proof, $0) }
                 && proof.count == ARDNumbers.Login.digestBytes
             expected.wipe()
             expectedHostProof = nil
