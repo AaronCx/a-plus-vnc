@@ -56,6 +56,10 @@ enum MessageShape: Sendable, Equatable {
 /// Where a rectangle of a dialect's encoding ends, and what becomes of its
 /// data. Counted from the first byte after the rectangle's header.
 enum RectangleShape: Sendable, Equatable {
+    /// The zlib picture of rfb.md 7.9, which PlusRFB decodes and never
+    /// lists itself: a pixel rectangle with a 4-byte length, decompressed
+    /// in a zlib stream of its own into the Raw path.
+    case zlibPicture
     /// A head of `head` bytes holding a big-endian length of `width` bytes
     /// at `at`, which counts the bytes after the head.
     case lengthPrefixed(width: Int, head: Int, at: Int, bound: DataBound, delivery: Delivery)

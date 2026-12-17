@@ -27,6 +27,7 @@ struct RectangleDecoder {
         case copied(PixelRect)
         case hextile(HextileDecoder, PixelCanvas, PixelRect)
         case zrle(ZRLEDecoder, PixelCanvas, PixelRect)
+        case zlib(ZlibPictureDecoder, PixelCanvas, PixelRect)
         case cursor(CursorShapeDecoder)
     }
 
@@ -37,6 +38,8 @@ struct RectangleDecoder {
     /// ZRLE's one zlib stream for the whole connection, made when the
     /// first ZRLE rectangle arrives and never reset (rfb.md 7.7).
     private var zrleStream: Inflater?
+    /// The zlib picture's own stream, the same way (rfb.md 7.9).
+    private var zlibStream: Inflater?
     /// Fills that Hextile left out so far because a server gave no colour
     /// for them (rfb.md 7.4). Zero for a server that follows the rules.
     private(set) var hextileViolations = 0
@@ -83,6 +86,16 @@ struct RectangleDecoder {
                 zrleStream = stream
             }
             current = .zrle(ZRLEDecoder(width: rect.width, height: rect.height, compressed: compressed), canvas, rect)
+        case .zlib:
+            if zlibStream == nil {
+                guard let stream = Inflater(named: "zlib picture") else {
+                    throw .outOfMemory(width: framebuffer.pixelWidth, height: framebuffer.pixelHeight)
+                }
+                zlibStream = stream
+            }
+            let decoder = ZlibPictureDecoder(width: rect.width, height: rect.height, scratch: scratch,
+                                             room: scratch.inflated)
+            current = .zlib(decoder, canvas, rect)
         }
     }
 
@@ -106,6 +119,10 @@ struct RectangleDecoder {
             guard let zrleStream else { throw .internalError }
             try decoder.feed(bytes, into: canvas, using: scratch, stream: zrleStream)
             current = .zrle(decoder, canvas, rect)
+        case .zlib(var decoder, let canvas, let rect):
+            guard let zlibStream else { throw .internalError }
+            try decoder.feed(bytes, into: canvas, using: scratch, stream: zlibStream)
+            current = .zlib(decoder, canvas, rect)
         case .cursor(var decoder):
             try decoder.feed(bytes, using: scratch)
             current = .cursor(decoder)
@@ -144,6 +161,9 @@ struct RectangleDecoder {
             hextileViolations += decoder.violations
             return .pixels(rect)
         case .zrle(let decoder, _, let rect):
+            try decoder.finish()
+            return .pixels(rect)
+        case .zlib(let decoder, _, let rect):
             try decoder.finish()
             return .pixels(rect)
         case .cursor(let decoder):

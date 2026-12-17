@@ -46,6 +46,9 @@ enum RectPlan: Sendable, Equatable {
     /// ZRLE (rfb.md 7.7): this many bytes of the connection's one zlib
     /// stream follow. The 4 bytes of the length itself do not.
     case zrle(compressed: Int)
+    /// The zlib picture (rfb.md 7.9), read only for a dialect that has it:
+    /// this many bytes of its own zlib stream follow, the length's 4 not.
+    case zlib(compressed: Int)
 }
 
 /// Why the framebuffer has a new size.
@@ -189,6 +192,7 @@ struct ServerMessageFramer {
         case dropping(left: Int)
         /// The rest of a dialect message's head, its type byte read.
         case messageHead(type: UInt8, head: Int, at: Int, width: Int, maximum: Int, kept: Int)
+        case zlibLength(RectHeader)
         /// The head of a dialect rectangle.
         case rectHead(RectHeader, width: Int, head: Int, at: Int, bound: RectangleShape.DataBound,
                       delivery: RectangleShape.Delivery)
@@ -557,6 +561,17 @@ struct ServerMessageFramer {
                 let keep = min(length, max(0, kept))
                 try unitData(keep, then: .message(type, dropped: length - keep), emit, extra)
 
+            case .zlibLength(let header):
+                guard var cursor = field(RFBNumbers.MessageLength.zrleLength, bytes, &at) else { break }
+                let length = Int(try cursor.u32())
+                // rfb.md 7.9: checked before any byte is passed on.
+                let most = limits.zlibPictureLengthMaximum(width: header.width, height: header.height)
+                guard length <= most else {
+                    throw .protocolError("zlib picture, \(Self.place(header)): length \(length) above \(most)")
+                }
+                try emit(.rectBegin(header, .zlib(compressed: length)))
+                try open(length, emit)
+
             case .rectHead(let header, let width, let head, let offset, let bound, let delivery):
                 guard let field = fieldData(head, bytes, &at) else { break }
                 let length = Self.bigEndian(field, at: offset, width: width)
@@ -734,11 +749,15 @@ struct ServerMessageFramer {
     }
 
     /// A dialect rectangle begins. Its four numbers are not checked as a
-    /// place: they are the dialect's to read.
+    /// place, unless it carries pixels: they are the dialect's to read.
     private mutating func beginExtension(_ header: RectHeader, _ shape: RectangleShape,
                                          _ emit: (FramedItem) throws(RFBFailure) -> Void,
                                          _ extra: (DialectItem) throws(RFBFailure) -> Void) throws(RFBFailure) {
         switch shape {
+        case .zlibPicture:
+            try announceSize(emit)
+            try checkInside(header, "zlib picture")
+            state = .zlibLength(header)
         case .lengthPrefixed(let width, let head, let offset, let bound, let delivery):
             state = .rectHead(header, width: width, head: head, at: offset, bound: bound, delivery: delivery)
         case .fixed(let length, let delivery):

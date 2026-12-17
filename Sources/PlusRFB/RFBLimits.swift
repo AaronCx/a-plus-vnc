@@ -49,6 +49,11 @@ package struct RFBLimits: Sendable, Equatable {
     /// Row 11: what is added to twice the bytes a ZRLE rectangle's tiles can
     /// need (`zrleLengthMaximum`).
     var zrleLengthSlack = 1_024
+    /// rfb.md 7.9: a zlib picture's compressed length is at most this many
+    /// bytes a pixel of its rectangle, and `zlibPictureLengthSlack` more
+    /// (`zlibPictureLengthMaximum`).
+    var zlibPictureBytesPerPixel = 8
+    var zlibPictureLengthSlack = 1_024
     // Rows 12 to 16 (ZRLE tiles, the output of a zlib block, Tight's control
     // and filter bytes, its compact length and palette indices) are bounded
     // by the format itself: `RFBNumbers` has those numbers.
@@ -195,6 +200,16 @@ package struct RFBLimits: Sendable, Equatable {
     /// the slack. `width` and `height` are the rectangle's, as its header
     /// gave them. Zero, which no length passes, for arguments no header and
     /// no format can give.
+    /// The longest compressed data a zlib picture of this size may have
+    /// (rfb.md 7.9). 0 for a side no rectangle can have.
+    func zlibPictureLengthMaximum(width: Int, height: Int) -> Int {
+        guard (0...65_535).contains(width), (0...65_535).contains(height),
+              (0...64).contains(zlibPictureBytesPerPixel) else { return 0 }
+        // At most 2^32 pixels of 64 bytes: under 2^38.
+        let (sum, overflow) = (width * height * zlibPictureBytesPerPixel).addingReportingOverflow(zlibPictureLengthSlack)
+        return overflow ? 0 : max(0, sum)
+    }
+
     func zrleLengthMaximum(width: Int, height: Int, cpixelBytes: Int) -> Int {
         guard (0...65_535).contains(width), (0...65_535).contains(height), (1...4).contains(cpixelBytes) else {
             return 0
