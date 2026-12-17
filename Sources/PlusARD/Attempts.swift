@@ -41,6 +41,9 @@ final class ARDAttempts: AttemptPolicy {
     private(set) var hostRecord: PlusARDConfiguration.HostRecord
     var onHostRecordChange: (@MainActor (PlusARDConfiguration.HostRecord) -> Void)?
     private let limits: ARDLimits
+    /// The options' limits, which the opening, the framer and the decoder
+    /// use too.
+    private let rfbLimits: RFBLimits
     private(set) var current: Kind
     private(set) var logins = 1
     private var retried = false
@@ -51,10 +54,11 @@ final class ARDAttempts: AttemptPolicy {
     private var provedThisAttempt = false
     private var seen = ListSeen()
 
-    init(configuration: PlusARDConfiguration, limits: ARDLimits) {
+    init(configuration: PlusARDConfiguration, limits: ARDLimits, rfbLimits: RFBLimits) {
         self.configuration = configuration
         hostRecord = configuration.hostRecord
         self.limits = limits
+        self.rfbLimits = rfbLimits
         current = configuration.mode == .vnc ? .plain([ARDNumbers.LoginType.none, ARDNumbers.LoginType.accountLogin])
             : .encrypted
         if case .plain = current { plainTaken = true }
@@ -95,15 +99,16 @@ final class ARDAttempts: AttemptPolicy {
             seen = ListSeen()
             let seen = self.seen
             let limits = self.limits
+            let rfbLimits = self.rfbLimits
             let saved = hostRecord.publicKeyDigest
             let keyChanged = mode(.encrypted, notice: "This Mac's key has changed")
             let basic = isBasic
             let quality = configuration.quality
             let clipboard = configuration.clipboard
             let encodings = basic ? ARDNumbers.basicEncodings : ARDNumbers.standardEncodings
-            var dialect = StandardDialect.make(limits: limits, rfbLimits: .standard, clipboard: configuration.clipboard)
+            var dialect = StandardDialect.make(limits: limits, rfbLimits: rfbLimits, clipboard: configuration.clipboard)
             var makeSession: RFBLink.SessionFactory = {
-                StandardSession(limits: limits, rfbLimits: .standard, quality: quality, clipboard: clipboard)
+                StandardSession(limits: limits, rfbLimits: rfbLimits, quality: quality, clipboard: clipboard)
             }
             if basic {
                 dialect = BasicSession.dialect(limits)
