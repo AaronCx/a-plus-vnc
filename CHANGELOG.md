@@ -6,6 +6,9 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusARD`: a hidden cursor shape (no size) with data still feeds that
+  data through the shapes' shared zlib stream, so the shapes after it are
+  read; before, they were dropped and the session took the way back.
 - `PlusARD`: the cursor's shapes are drawn at the host scale of the layout
   before them on the wire; a shape that came before a display choice or a
   change of scale is no longer drawn at the new scale.
