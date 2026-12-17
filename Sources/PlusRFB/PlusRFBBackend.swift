@@ -230,6 +230,9 @@ public final class PlusRFBBackend: RemoteDesktopBackend {
         case .clipboardWaiting:
             guard let text = delivery?.clipboard.take() else { return }
             delegate?.backend(self, didReceiveClipboard: text)
+        case .pointerWaiting:
+            guard let position = delivery?.pointer.take() else { return }
+            delegate?.backend(self, didMovePointerTo: CGPoint(x: position.x, y: position.y))
         }
     }
 

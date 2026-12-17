@@ -21,6 +21,14 @@ enum BackendEvent: Sendable, Equatable {
     case cursorWaiting
     /// A clipboard text is in its slot.
     case clipboardWaiting
+    /// The host's pointer position is in its slot.
+    case pointerWaiting
+}
+
+/// Where the host says its pointer is, in framebuffer pixels.
+struct PointerPosition: Sendable, Equatable {
+    var x: Int
+    var y: Int
 }
 
 /// A pointer shape on its way to the main actor.
@@ -60,6 +68,7 @@ struct Delivery: Sendable {
     let size = LatestSlot<RemotePixelSize>()
     let cursor = LatestSlot<CursorShape>()
     let clipboard = LatestSlot<String>()
+    let pointer = LatestSlot<PointerPosition>()
     /// Posts an event to the main actor, behind every event posted before
     /// it. Holds the backend weakly.
     let post: @Sendable (BackendEvent) -> Void

@@ -36,6 +36,9 @@ actor RFBDecoder {
     private let delivery: Delivery
     /// Weak: the link owns the decoder.
     private weak var link: RFBLink?
+    /// Makes `decoderExtension`, the dialect's, here on this queue.
+    private let makeExtension: (@Sendable () -> any DecoderExtension)?
+    private var decoderExtension: (any DecoderExtension)?
 
     private var framebuffer: RFBFramebuffer?
     private var decoders: RectangleDecoder?
@@ -51,7 +54,9 @@ actor RFBDecoder {
     private var pendingSize: (size: RemotePixelSize, kept: RemotePixelSize)?
 
     init(format: RFBPixelFormat, limits: RFBLimits, clock: @escaping @Sendable () -> UInt64, inbox: Inbox,
-         ledger: ChunkLedger, delivery: Delivery, link: RFBLink) {
+         ledger: ChunkLedger, delivery: Delivery, link: RFBLink,
+         makeExtension: (@Sendable () -> any DecoderExtension)? = nil) {
+        self.makeExtension = makeExtension
         self.format = format
         self.limits = limits
         self.inbox = inbox
@@ -78,10 +83,13 @@ actor RFBDecoder {
     }
 
     private func takeEverything() {
-        while let item = inbox.pop() {
+        while let lane = inbox.popLane() {
             guard !delivery.stop.isSet else { return release() }
             do {
-                try handle(item)
+                switch lane {
+                case .framed(let item): try handle(item)
+                case .dialect(let item): try handle(item)
+                }
             } catch {
                 link?.post { $0.fail(error) }
                 return release()
@@ -96,6 +104,25 @@ actor RFBDecoder {
     }
 
     // MARK: One item
+
+    /// A dialect's item: a unit for the extension, made here on first use.
+    private func handle(_ item: DialectItem) throws(RFBFailure) {
+        guard case .extensionUnit(let unit) = item else { return }
+        if decoderExtension == nil { decoderExtension = makeExtension?() }
+        guard let decoderExtension else { throw .internalError }
+        for output in try decoderExtension.decode(unit).get() {
+            switch output {
+            case .cursor(let shape):
+                if delivery.cursor.put(shape) { delivery.post(.cursorWaiting) }
+            case .pointer(let x, let y):
+                if delivery.pointer.put(PointerPosition(x: x, y: y)) { delivery.post(.pointerWaiting) }
+            case .clipboard(let text):
+                if delivery.clipboard.put(text) { delivery.post(.clipboardWaiting) }
+            case .note(let diagnostic):
+                delivery.statsSink?.backendDidNote(diagnostic)
+            }
+        }
+    }
 
     private func handle(_ item: FramedItem) throws(RFBFailure) {
         switch item {
@@ -229,6 +256,7 @@ actor RFBDecoder {
         framebuffer?.endWriting()
         framebuffer = nil
         decoders = nil
+        decoderExtension = nil
         inbox.close()
     }
 }
