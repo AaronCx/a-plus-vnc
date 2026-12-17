@@ -77,13 +77,16 @@ final class StandardDecoder: DecoderExtension {
         }
         let width = header.width
         let height = header.height
-        // A new shape of no size is the hidden pointer (13.3).
-        guard width > 0, height > 0 else { return .success([.cursor(.empty)]) }
+        // A new shape of no size is the hidden pointer (13.3). Its data
+        // still goes through the stream, which the shapes after it continue
+        // (12.4); what it makes is dropped.
+        let hidden = width <= 0 || height <= 0
+        let expected: Int? = hidden ? nil : 5 * width * height
         var outputs: [ExtensionOutput] = []
         let inflated: [UInt8]
-        switch Self.inflate(data, expected: 5 * width * height, stream: &stream, name: "cursor", outputs: &outputs) {
+        switch Self.inflate(data, expected: expected, stream: &stream, name: "cursor", outputs: &outputs) {
         case .failure(let failure): return .failure(failure)
-        case .success(nil): return .success(outputs)
+        case .success(nil): return .success(hidden ? outputs + [.cursor(.empty)] : outputs)
         case .success(let image?): inflated = image
         }
         guard let pixels = Self.pixels(inflated, width: width, height: height, hotspotX: header.x,
@@ -98,7 +101,11 @@ final class StandardDecoder: DecoderExtension {
     /// The shape's data through the right stream (12.4): a new one when a
     /// new decompressor accepts its first two bytes, else the one before.
     /// Nil: the shape is dropped with a note, the session goes on (row 29).
-    private static func inflate(_ data: [UInt8], expected: Int, stream: inout Inflater?, name: String,
+    /// With no `expected` size, all of the data goes through the stream, so
+    /// that it stays in step, and what it makes is dropped: nil but for a
+    /// failure. The dialect bounds such data by row 27's slack, and so what
+    /// it can make.
+    private static func inflate(_ data: [UInt8], expected: Int?, stream: inout Inflater?, name: String,
                                 outputs: inout [ExtensionOutput]) -> Result<[UInt8]?, RFBFailure> {
         guard data.count >= 2 else { return .failure(.protocolError("\(name): damaged data")) }
         var start = 0
@@ -112,16 +119,21 @@ final class StandardDecoder: DecoderExtension {
             outputs.append(.note(RemoteDiagnostic(code: "\(name).stream", detail: "continued")))
         }
         guard let inflater = stream else { return .failure(.internalError) }
-        var image = [UInt8](repeating: 0, count: expected + 1)
+        // Kept: one byte more than expected, to see a shape that is too
+        // long. Dropped: one room, written over again and again.
+        let keeps = expected != nil
+        var image = [UInt8](repeating: 0, count: (expected ?? 4_095) + 1)
         var produced = 0
         var failed = false
         data.withUnsafeBytes { raw in
             image.withUnsafeMutableBytes { room in
                 var at = start
-                while at < raw.count, produced < room.count {
+                while true {
+                    // Dropped: on until nothing is left in the stream.
+                    if keeps, at >= raw.count || produced >= room.count { break }
+                    let into = keeps ? UnsafeMutableRawBufferPointer(rebasing: room[produced...]) : room
                     do throws(RFBFailure) {
-                        let step = try inflater.inflate(UnsafeRawBufferPointer(rebasing: raw[at...]),
-                                                        into: UnsafeMutableRawBufferPointer(rebasing: room[produced...]))
+                        let step = try inflater.inflate(UnsafeRawBufferPointer(rebasing: raw[at...]), into: into)
                         at += step.consumed
                         produced += step.written
                         if step.ended || (step.consumed == 0 && step.written == 0) { break }
@@ -133,6 +145,10 @@ final class StandardDecoder: DecoderExtension {
             }
         }
         if failed || inflater.finished { stream = nil }
+        guard let expected else {
+            if failed { outputs.append(.note(RemoteDiagnostic(code: "\(name).dropped", detail: "damaged data"))) }
+            return .success(nil)
+        }
         guard !failed, produced == expected else {
             let detail = failed ? "damaged data" : "\(produced) bytes for \(expected)"
             outputs.append(.note(RemoteDiagnostic(code: "\(name).dropped", detail: detail)))

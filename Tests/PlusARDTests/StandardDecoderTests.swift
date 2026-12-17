@@ -93,6 +93,20 @@ final class StandardDecoderTests: XCTestCase {
         XCTAssertEqual(try cursors(decoder().decode(unit(clear, shape(8, [9, 9, 9, 9, 0], begins: true)))), [.empty])
     }
 
+    func testAHiddenShapesDataGoesThroughTheStreamAndWhatItMakesIsDropped() throws {
+        let decoder = decoder()
+        let none = RectHeader(x: 0, y: 0, width: 0, height: 0, encoding: 1104)
+        let hidden = decoder.decode(unit(none, shape(7, [1, 2, 3, 0, 9], begins: true)))
+        XCTAssertEqual(try cursors(hidden), [.empty])
+        XCTAssertEqual(try notes(hidden), ["cursor.stream began"])
+        // The next shape continues the stream the hidden one began.
+        let header = RectHeader(x: 0, y: 0, width: 1, height: 1, encoding: 1104)
+        let next = decoder.decode(unit(header, shape(8, [4, 5, 6, 0, 7], begins: false)))
+        XCTAssertEqual(try cursors(next), [.pixels(CursorPixels(width: 1, height: 1, hotspotX: 0, hotspotY: 0,
+                                                                 bytes: [4, 5, 6, 7]))])
+        XCTAssertEqual(try notes(next), ["cursor.stream continued"])
+    }
+
     func testTheHotSpotIsMovedInsideTheImage() throws {
         let header = RectHeader(x: 5, y: 9, width: 1, height: 1, encoding: 1104)
         let shapes = try cursors(decoder().decode(unit(header, shape(7, [1, 1, 1, 0, 255], begins: true))))
