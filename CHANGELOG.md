@@ -6,6 +6,13 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusRFB` and `PlusARD`: input (keys, the pointer, the wheel) is dropped
+  until the attempt in hand has reported `.connected`, and again from a
+  retry until its own `.connected`, as the interface promises; a retry
+  forgets the pointer space. In Standard mode each key event and each
+  pointer event is a record of its own, Option and Command go to a Mac as
+  Meta and Hyper (`docs/protocol/ard.md` 14.2), and positions are mapped
+  into the layout's logical size (15.2).
 - `PlusARD`: the pointer in Standard mode (`docs/protocol/ard.md` 13).
   Apple's cursor shapes (1104) reach `backend(_:didUpdateCursorShape:hotspot:)`
   with their colours taken as multiplied by their opacity, kept by number

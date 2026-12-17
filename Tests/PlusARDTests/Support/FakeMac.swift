@@ -78,8 +78,15 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     let key: TestKey
     /// Every `send` the client made, each as one piece.
     private(set) var writes: [[UInt8]] = []
-    /// Messages the client sent inside records, in order.
+    /// Messages the client sent inside records, in order, one a record.
     private(set) var recordMessages: [[UInt8]] = []
+
+    /// `recordMessages`, read under the lock while the client runs.
+    var seen: [[UInt8]] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordMessages
+    }
     /// What a test may read afterwards.
     private(set) var loginsSeen = 0
     private(set) var accountName: [UInt8]?
