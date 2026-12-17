@@ -20,8 +20,8 @@ enum Notes {
         return try String(contentsOf: url, encoding: .utf8)
     }
 
-    /// The labelled byte strings of the first code block after the heading
-    /// that begins with `heading`, in the order of the block. A label stands
+    /// The labelled byte strings of the code blocks of the section whose
+    /// heading begins with `heading`, in their order. A label stands
     /// at the start of a line, up to two spaces; its bytes are the pairs of
     /// hexadecimal digits that follow, on its line and on the indented lines
     /// after it, up to the first word that is not such a pair. A line with
@@ -36,9 +36,10 @@ enum Notes {
         var result: [(label: String, bytes: [UInt8])] = []
         var open = false
         for line in lines[(start + 1)...] {
+            if line.hasPrefix("### ") { break }
             if line.hasPrefix("```") {
-                if inBlock { break }
-                inBlock = true
+                inBlock.toggle()
+                open = false
                 continue
             }
             guard inBlock, !line.isEmpty else { continue }

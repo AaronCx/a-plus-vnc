@@ -16,29 +16,29 @@ import Synchronization
 /// used it. It is not that no copy exists in the process.
 ///
 /// It never shows what it holds: not as a description, not to reflection.
-final class SecretBytes: Sendable {
+package final class SecretBytes: Sendable {
     private let storage: Mutex<[UInt8]>
 
-    init(_ bytes: consuming [UInt8]) {
+    package init(_ bytes: consuming [UInt8]) {
         storage = Mutex(bytes)
     }
 
     /// The UTF-8 bytes of `text` (rfb.md 3.7, "Characters outside ASCII").
-    convenience init(utf8 text: String) {
+    package convenience init(utf8 text: String) {
         self.init(Array(text.utf8))
     }
 
-    var count: Int { storage.withLock { $0.count } }
+    package var count: Int { storage.withLock { $0.count } }
 
     /// Calls `body` with the bytes where they lie. After `wipe()` they are
     /// all zero.
-    func withBytes<R: Sendable>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
+    package func withBytes<R: Sendable>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
         try storage.withLock { try $0.withUnsafeBytes(body) }
     }
 
     /// Overwrites the bytes in place. `memset_s` is used because the
     /// compiler may not remove it as a store nobody reads.
-    func wipe() {
+    package func wipe() {
         storage.withLock { bytes in
             bytes.withUnsafeMutableBytes { raw in
                 if let base = raw.baseAddress, raw.count > 0 {
@@ -54,13 +54,13 @@ final class SecretBytes: Sendable {
 }
 
 extension SecretBytes: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    var description: String { "SecretBytes(<redacted>)" }
-    var debugDescription: String { description }
-    var customMirror: Mirror { Mirror(self, children: [], displayStyle: .class) }
+    package var description: String { "SecretBytes(<redacted>)" }
+    package var debugDescription: String { description }
+    package var customMirror: Mirror { Mirror(self, children: [], displayStyle: .class) }
 }
 
 /// The owner's answer to a credential request, as buffers PlusRFB can wipe.
-enum CredentialBytes: Sendable {
+package enum CredentialBytes: Sendable {
     case password(SecretBytes)
     case namePassword(name: SecretBytes, password: SecretBytes)
 
@@ -84,7 +84,7 @@ enum CredentialBytes: Sendable {
     }
 
     /// Wipes every buffer of the answer.
-    func wipe() {
+    package func wipe() {
         switch self {
         case .password(let password):
             password.wipe()
@@ -96,13 +96,13 @@ enum CredentialBytes: Sendable {
 }
 
 extension CredentialBytes: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    var description: String {
+    package var description: String {
         switch self {
         case .password: return "password(<redacted>)"
         case .namePassword: return "namePassword(<redacted>)"
         }
     }
 
-    var debugDescription: String { description }
-    var customMirror: Mirror { Mirror(self, children: [], displayStyle: .enum) }
+    package var debugDescription: String { description }
+    package var customMirror: Mirror { Mirror(self, children: [], displayStyle: .enum) }
 }
