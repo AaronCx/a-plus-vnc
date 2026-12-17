@@ -107,7 +107,8 @@ struct InputEncoder {
 /// backend to send what its host expects. For a host that greets as a Mac
 /// does, Alt goes out as Meta and Super as Hyper. The only evidence for that
 /// is what an earlier client does; whether a Mac takes them for Option and
-/// Command is still to be seen on one (rfb.md 15.6, row 9).
+/// Command is still to be seen on one (rfb.md 15.6, row 9). Both clients use
+/// it (docs/protocol/ard.md 14.2).
 enum AppleKeyMap {
     static func translate(_ keysym: UInt32) -> UInt32 {
         switch keysym {
