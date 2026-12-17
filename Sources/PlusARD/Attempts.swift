@@ -95,12 +95,14 @@ final class ARDAttempts: AttemptPolicy {
             let keyChanged = mode(.encrypted, notice: "This Mac's key has changed")
             let basic = isBasic
             let quality = configuration.quality
+            let clipboard = configuration.clipboard
             let encodings = basic ? ARDNumbers.basicEncodings : ARDNumbers.standardEncodings
             let scale = CursorScale()
             var dialect = StandardDialect.make(limits: limits, rfbLimits: .standard, clipboard: configuration.clipboard,
                                                scale: scale)
             var makeSession: RFBLink.SessionFactory = {
-                StandardSession(limits: limits, rfbLimits: .standard, quality: quality, scale: scale)
+                StandardSession(limits: limits, rfbLimits: .standard, quality: quality, clipboard: clipboard,
+                                scale: scale)
             }
             if basic {
                 dialect = BasicSession.dialect(limits)

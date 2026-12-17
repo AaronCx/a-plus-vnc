@@ -296,6 +296,59 @@ final class StandardSessionTests: XCTestCase {
         XCTAssertEqual(words(session.framed(outside, context(Self.half))), ["note pointer.outside"])
     }
 
+    // MARK: The clipboard
+
+    private func message(_ bytes: [UInt8]) -> SessionItem {
+        .dialect(.extensionUnit(ExtensionUnit(kind: .message(bytes[0]), bytes: Chunk(Data(bytes), ledger: ledger).whole)))
+    }
+
+    func testWithTheClipboardOffNoWatchGoesOutAndTheMacsTextIsDropped() throws {
+        let session = session()
+        let effects = armed(session)
+        XCTAssertFalse(sends(effects).contains { $0.first == 21 })
+        XCTAssertTrue(effects.contains { if case .post(.established(let granted, _)) = $0 {
+            return !granted.contains(.clipboardReceive) } else { return false } })
+        XCTAssertEqual(words(session.framed(message(try Notes.vector("S14")), context(Self.half))), [])
+    }
+
+    func testFromTheMacTheWatchGoesBeforeTheFirstRequestAndATextIsDecoded() throws {
+        let session = StandardSession(limits: .standard, rfbLimits: .standard, quality: .balanced, clipboard: .fromMac)
+        let effects = armed(session)
+        XCTAssertEqual(sends(effects).first, try Notes.vector("S5"))
+        XCTAssertEqual(sends(effects).map { $0.first }, [21, 3, 9])
+        XCTAssertTrue(effects.contains { if case .post(.established(let granted, _)) = $0 {
+            return granted.contains(.clipboardReceive) } else { return false } })
+        let notice = session.framed(message(try Notes.vector("S13")), context(Self.half))
+        XCTAssertEqual(words(notice), ["timer \(StandardSession.Timer.clipboardNotice)"])
+        XCTAssertEqual(words(session.framed(message(try Notes.vector("S14")), context(Self.half))),
+                       ["cancel \(StandardSession.Timer.clipboardNotice)", "decode"])
+        XCTAssertEqual(words(session.timerFired(StandardSession.Timer.clipboardNotice, context(Self.half))),
+                       ["note clipboard.ask"])
+    }
+
+    func testThePhonesClipboardIsNeverSentAndTheMacsArrivesOnlyWhenAskedFor() {
+        for choice in [PlusARDConfiguration.Clipboard.off, .fromMac] {
+            let mac = FakeMac()
+            let configuration = PlusARDConfiguration(host: "example.invalid", clipboard: choice)
+            let backend = PlusARDBackend(configuration: configuration) { mac }
+            let watcher = Watcher()
+            backend.delegate = watcher
+            backend.connect()
+            watcher.wait { (watcher.isConnected && !watcher.cursors.isEmpty) || watcher.end != nil }
+            watcher.wait(seconds: choice == .fromMac ? 5 : 0.5) { !watcher.clipboard.isEmpty }
+            XCTAssertEqual(watcher.clipboard, choice == .fromMac ? ["héllo ✓"] : [], "\(choice)")
+            XCTAssertEqual(backend.capabilities.contains(.clipboardReceive), choice == .fromMac)
+            XCTAssertFalse(backend.capabilities.contains(.clipboardSend))
+            XCTAssertFalse(backend.sendClipboard("from the phone"))
+            watcher.wait(seconds: 0.2) { false }
+            // No ClientCutText, and no message of Apple's that could carry
+            // the phone's clipboard (16.2), ever went to the Mac.
+            XCTAssertFalse(mac.seen.contains { $0.first == 6 || $0.first == 31 })
+            backend.disconnect()
+            watcher.wait { watcher.end != nil }
+        }
+    }
+
     // MARK: Against the fake Mac
 
     private func connect(_ mac: FakeMac, quality: PlusARDConfiguration.Quality = .balanced)
@@ -322,8 +375,9 @@ final class StandardSessionTests: XCTestCase {
         XCTAssertEqual(watcher.modes.first?.name, "Standard")
         XCTAssertEqual(watcher.sizes.last, half)
         // The start of design 4.1, in records, in order.
-        XCTAssertEqual(Array(mac.recordMessages.map { $0.first ?? 0 }.prefix(6)), [13, 0, 2, 8, 3, 9])
-        XCTAssertEqual(mac.recordMessages[4], hex("03 00 0000 0000 0020 0018"))
+        watcher.wait { mac.seen.count >= 6 }
+        XCTAssertEqual(Array(mac.seen.map { $0.first ?? 0 }.prefix(6)), [13, 0, 2, 8, 3, 9])
+        XCTAssertEqual(mac.seen[4], hex("03 00 0000 0000 0020 0018"))
         XCTAssertEqual(mac.automaticUpdates, 1)
         // The shape came at the full size and is drawn at the half (13.4).
         watcher.wait { !watcher.cursors.isEmpty && !watcher.pointers.isEmpty }
@@ -341,8 +395,9 @@ final class StandardSessionTests: XCTestCase {
         watcher.wait { (watcher.isConnected && watcher.stats.updates >= 1 && watcher.sizes.last == main)
             || watcher.end != nil }
         XCTAssertTrue(watcher.isConnected, "\(watcher.states)")
-        XCTAssertEqual(Array(mac.recordMessages.map { $0.first ?? 0 }.prefix(6)), [13, 0, 2, 13, 3, 9])
-        XCTAssertEqual(mac.recordMessages[3], hex("0d 00 0000 00000007"))
+        watcher.wait { mac.seen.count >= 6 }
+        XCTAssertEqual(Array(mac.seen.map { $0.first ?? 0 }.prefix(6)), [13, 0, 2, 13, 3, 9])
+        XCTAssertEqual(mac.seen[3], hex("0d 00 0000 00000007"))
         XCTAssertEqual(watcher.sizes.last, main)
         backend.disconnect()
         watcher.wait { watcher.end != nil }

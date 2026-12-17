@@ -6,6 +6,16 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusARD`: the Mac's clipboard in Standard mode, only with
+  `clipboard: .fromMac` (`docs/protocol/ard.md` 16.3, 16.4). The clipboard
+  watch goes out before the first request, `.clipboardReceive` is granted
+  while connected, and message 31 is decompressed in a stream of its own
+  within rows 43 to 50; the first UTF-8 text, else the first UTF-16 text,
+  of at most 1 MiB reaches `backend(_:didReceiveClipboard:)` when it differs
+  from the last one. With `.off` no watch is sent and message 31 is read
+  only to stay in step. A notice 2 with no message 31 within 2 seconds is
+  noted. PlusARD never sends the phone's clipboard: `sendClipboard` keeps
+  its default and `.clipboardSend` is never granted.
 - `PlusRFB` and `PlusARD`: input (keys, the pointer, the wheel) is dropped
   until the attempt in hand has reported `.connected`, and again from a
   retry until its own `.connected`, as the interface promises; a retry

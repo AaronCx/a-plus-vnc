@@ -37,7 +37,8 @@ public final class PlusARDBackend: RemoteDesktopBackend {
         set { core.delegate = newValue }
     }
 
-    /// `.updateStatistics`, and never more until Standard mode.
+    /// `.updateStatistics`; `.clipboardReceive` while a Standard session is
+    /// connected with `clipboard: .fromMac`. Never `.clipboardSend`.
     public var capabilities: RemoteBackendCapabilities { core.capabilities }
 
     public var frameSink: (any RemoteFrameSink)? {
