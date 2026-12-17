@@ -36,9 +36,7 @@ final class StandardDecoderTests: XCTestCase {
     }
 
     private func decoder(scale: Double = 1, limits: ARDLimits = .standard) -> StandardDecoder {
-        let box = CursorScale()
-        box.set(scale)
-        return StandardDecoder(limits: limits, scale: box)
+        StandardDecoder(limits: limits, scale: scale)
     }
 
     private func cursors(_ result: Result<[ExtensionOutput], RFBFailure>) throws -> [CursorShape] {

@@ -192,7 +192,7 @@ final class ARDFuzzTests: XCTestCase {
         var framer = ServerMessageFramer(format: .bits32, size: RemotePixelSize(width: 64, height: 48),
                                          listed: ListedExtensions(encodings: ARDNumbers.standardEncodings),
                                          ledger: ledger, dialect: dialect)
-        let decoder = StandardDecoder(limits: .standard, scale: CursorScale())
+        let decoder = StandardDecoder(limits: .standard)
         var units: [ExtensionUnit] = []
         var out: [String] = []
         do throws(RFBFailure) {

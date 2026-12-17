@@ -298,11 +298,9 @@ final class StandardSessionTests: XCTestCase {
 
     // MARK: The cursor
 
-    func testTheShapeAndAPlaceInsideTheFramebufferGoToTheDecoderAndTheScaleIsSet() {
-        let scale = CursorScale()
-        let session = StandardSession(limits: .standard, rfbLimits: .standard, quality: .balanced, scale: scale)
-        _ = armed(session)
-        XCTAssertEqual(scale.value, 0.5)
+    func testTheShapeAPlaceInsideTheFramebufferAndTheLayoutGoToTheDecoder() {
+        let session = session()
+        XCTAssertTrue(words(armed(session)).contains("decode"), "the layout, for its host scale")
         let shape = RectHeader(x: 1, y: 1, width: 2, height: 2, encoding: 1104)
         let shapeUnit = SessionItem.dialect(.extensionUnit(ExtensionUnit(kind: .rectangle(shape),
                                                                          bytes: Chunk(Data([0, 0, 3, 232, 0, 0, 0, 0]), ledger: ledger).whole)))
@@ -313,6 +311,34 @@ final class StandardSessionTests: XCTestCase {
             kind: .rectangle(RectHeader(x: 1440, y: 10, width: 0, height: 0, encoding: 1100)),
             bytes: Chunk(Data(), ledger: ledger).whole)))
         XCTAssertEqual(words(session.framed(outside, context(Self.half))), ["note pointer.outside"])
+    }
+
+    /// A shape on the wire before a layout that changes the host scale is
+    /// drawn at the scale before it, however late the decoder reads it.
+    func testTheHostScaleReachesTheShapesInTheOrderOfTheWire() throws {
+        let session = session(.sharp)
+        _ = session.begin(context())
+        _ = session.framed(layout(host: 1), context())
+        let s8 = try Notes.vector("S8")
+        let header = RectHeader(x: 1, y: 1, width: 2, height: 2, encoding: 1104)
+        let shape = SessionItem.dialect(.extensionUnit(ExtensionUnit(kind: .rectangle(header),
+                                                                     bytes: Chunk(Data(s8[12...]), ledger: ledger).whole)))
+        // The decoding lane is behind: it reads the units only once the
+        // session has seen all three.
+        var units: [ExtensionUnit] = []
+        for effects in [session.framed(shape, context()), session.framed(layout(Self.half, host: 0.5), context(Self.half)),
+                        session.framed(shape, context(Self.half))] {
+            for case .decode(let unit) in effects { units.append(unit) }
+        }
+        XCTAssertEqual(units.count, 3)
+        let decoder = StandardDecoder(limits: .standard)
+        let widths = try units.flatMap { unit in
+            try decoder.decode(unit).get().compactMap { output -> Int? in
+                guard case .cursor(.pixels(let pixels)) = output else { return nil }
+                return pixels.width
+            }
+        }
+        XCTAssertEqual(widths, [2, 1])
     }
 
     // MARK: Displays

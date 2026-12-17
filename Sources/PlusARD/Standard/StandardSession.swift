@@ -52,7 +52,6 @@ final class StandardSession: SessionDriver {
     private let limits: ARDLimits
     private let rfbLimits: RFBLimits
     private let quality: PlusARDConfiguration.Quality
-    private let scale: CursorScale
     private let clipboard: PlusARDConfiguration.Clipboard
     private(set) var stage = Stage.firstLayout
     /// The newest layout read.
@@ -83,10 +82,9 @@ final class StandardSession: SessionDriver {
     private var unreadInARow = 0
 
     init(limits: ARDLimits, rfbLimits: RFBLimits, quality: PlusARDConfiguration.Quality,
-         clipboard: PlusARDConfiguration.Clipboard = .off, scale: CursorScale = CursorScale()) {
+         clipboard: PlusARDConfiguration.Clipboard = .off) {
         self.limits = limits
         self.clipboard = clipboard
-        self.scale = scale
         self.rfbLimits = rfbLimits
         self.quality = quality
     }
@@ -244,7 +242,7 @@ final class StandardSession: SessionDriver {
         let bytes = unit.bytes.withBytes { Array($0) }
         switch header.encoding {
         case ARDNumbers.Encoding.layout:
-            return layoutArrived(bytes, context)
+            return layoutArrived(unit, bytes, context)
         case ARDNumbers.Encoding.keyChange:
             // A second key change is not followed (8.2, row 21).
             let number = bytes.count >= 4 ? bytes[0..<4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) } : 0
@@ -292,7 +290,7 @@ final class StandardSession: SessionDriver {
         }
     }
 
-    private func layoutArrived(_ bytes: [UInt8], _ context: SessionContext) -> [SessionEffect] {
+    private func layoutArrived(_ unit: ExtensionUnit, _ bytes: [UInt8], _ context: SessionContext) -> [SessionEffect] {
         guard let read = bytes.withUnsafeBytes({ LayoutReader.read($0, limits: limits) }) else {
             return [Self.note("layout.short", "\(bytes.count) bytes")]
         }
@@ -319,8 +317,9 @@ final class StandardSession: SessionDriver {
         let same = bytes == lastLayoutBytes
         lastLayoutBytes = bytes
         layout = read
-        // The cursor is drawn smaller with the picture (13.4).
-        if let shown = read.shown { scale.set(min(1, shown.hostScale)) }
+        // The cursor is drawn smaller with the picture (13.4): the decoder
+        // takes the host scale from the layout, after the shapes before it.
+        effects.append(.decode(unit))
         switch stage {
         case .firstLayout:
             return effects + [.cancelTimer(Timer.firstLayout)] + afterFirstLayout(context)
