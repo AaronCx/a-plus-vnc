@@ -49,21 +49,28 @@ struct InputEncoder {
     /// wheel's bit, then the held buttons alone. So when the call is done no
     /// wheel button is left down, and a drag goes on. Vertical steps first.
     /// At most so many steps on each axis for one call (rfb.md 19, row 31).
+    /// The messages of `scrollMessages`, joined.
     func scroll(x: Int, y: Int, dx: Int, dy: Int) -> [UInt8] {
+        scrollMessages(x: x, y: y, dx: dx, dy: dy).flatMap { $0 }
+    }
+
+    /// The PointerEvents of `scroll`, one message each, so that a link that
+    /// wraps every message on its own can do so.
+    func scrollMessages(x: Int, y: Int, dx: Int, dy: Int) -> [[UInt8]] {
         guard let place = place(x: x, y: y) else { return [] }
-        var bytes: [UInt8] = []
+        var messages: [[UInt8]] = []
         func turn(_ steps: Int, _ above: UInt8, _ below: UInt8) {
             // The magnitude has a value for every Int.
             let count = Int(min(steps.magnitude, UInt(max(0, limits.wheelStepsPerCall))))
             let wheel = steps > 0 ? above : below
             for _ in 0..<count {
-                bytes += ClientMessage.pointerEvent(mask: heldButtons | wheel, x: place.x, y: place.y)
-                bytes += ClientMessage.pointerEvent(mask: heldButtons, x: place.x, y: place.y)
+                messages.append(ClientMessage.pointerEvent(mask: heldButtons | wheel, x: place.x, y: place.y))
+                messages.append(ClientMessage.pointerEvent(mask: heldButtons, x: place.x, y: place.y))
             }
         }
         turn(dy, RFBNumbers.PointerMask.wheelDown, RFBNumbers.PointerMask.wheelUp)
         turn(dx, RFBNumbers.PointerMask.wheelRight, RFBNumbers.PointerMask.wheelLeft)
-        return bytes
+        return messages
     }
 
     /// The position inside the framebuffer: 0 to one less than each side

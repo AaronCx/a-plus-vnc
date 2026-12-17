@@ -143,15 +143,16 @@ public final class PlusRFBBackend: RemoteDesktopBackend {
     // MARK: Input
 
     public func key(_ keysym: RemoteKeysym, down: Bool) {
-        send(input.key(keysym, down: down))
+        send([input.key(keysym, down: down)])
     }
 
     public func pointer(x: Int, y: Int, buttons: RemotePointerButtons) {
-        send(input.pointer(x: x, y: y, buttons: buttons))
+        send([input.pointer(x: x, y: y, buttons: buttons)])
     }
 
     public func scroll(x: Int, y: Int, dx: Int, dy: Int) {
-        send(input.scroll(x: x, y: y, dx: dx, dy: dy))
+        // One message each: the same bytes as `scroll`, in the same order.
+        send(input.scrollMessages(x: x, y: y, dx: dx, dy: dy))
     }
 
     /// False as well for a text of more than 1 MiB in the protocol's
@@ -162,7 +163,7 @@ public final class PlusRFBBackend: RemoteDesktopBackend {
         guard stage == .open, capabilities.contains(.clipboardSend),
               let bytes = CutText.latin1(text, limit: options.limits.clientCutTextBytes),
               let message = ClientMessage.clientCutText(latin1: bytes) else { return false }
-        send(message)
+        send([message])
         return true
     }
 
@@ -171,9 +172,10 @@ public final class PlusRFBBackend: RemoteDesktopBackend {
     @discardableResult
     public func requestDisplay(size: RemotePixelSize) -> Bool { false }
 
-    /// Dropped by the link unless the session is up.
-    private func send(_ messages: [UInt8]) {
-        guard stage == .open, !messages.isEmpty else { return }
+    /// One call's whole messages. Dropped by the link unless the session is
+    /// up.
+    private func send(_ messages: [[UInt8]]) {
+        guard stage == .open, messages.contains(where: { !$0.isEmpty }) else { return }
         link?.post { $0.send(messages) }
     }
 
