@@ -436,6 +436,29 @@ final class StandardSessionTests: XCTestCase {
         watcher.wait { watcher.end != nil }
     }
 
+    func testAStandardSessionOverALoopbackSocket() throws {
+        let mac = FakeMac()
+        let loopback = try XCTUnwrap(LoopbackMac(mac: mac))
+        defer { loopback.stop() }
+        // The public initialiser: PlusRFB's NetworkByteStream to 127.0.0.1.
+        let backend = PlusARDBackend(configuration: PlusARDConfiguration(host: "127.0.0.1", port: loopback.port))
+        let watcher = Watcher()
+        backend.delegate = watcher
+        backend.statsSink = watcher.stats
+        backend.connect()
+        let half = CGSize(width: 32, height: 24)
+        watcher.wait { (watcher.isConnected && watcher.stats.updates >= 1 && watcher.sizes.last == half)
+            || watcher.end != nil }
+        XCTAssertTrue(watcher.isConnected, "\(watcher.states)")
+        XCTAssertEqual(watcher.modes.first?.name, "Standard")
+        XCTAssertEqual(watcher.sizes.last, half)
+        watcher.wait { mac.seen.contains { $0.first == 9 } }
+        XCTAssertTrue(mac.seen.contains { $0.first == 9 })
+        backend.disconnect()
+        watcher.wait { watcher.end != nil }
+        XCTAssertEqual(watcher.end, .some(nil))
+    }
+
     func testTwoDisplaysShowTheMainOneAlone() {
         let mac = FakeMac()
         mac.displays = 2

@@ -1,4 +1,5 @@
 import Foundation
+import RemoteCore
 import Synchronization
 import XCTest
 @testable import PlusARD
@@ -6,7 +7,8 @@ import XCTest
 
 /// Seeded fuzzing of what PlusARD reads from a Mac (design 10.5): the
 /// challenge's reader, the opening fed a mutated login whole and cut at
-/// random, and the records reader fed flipped bits and random cuts. Each
+/// random, the records reader fed flipped bits and random cuts, and
+/// Standard mode's dialect, readers and decoder fed mutated vectors. Each
 /// input is named `<target>:<seed>:<case>`; a failing one prints its name,
 /// and `PLUSARD_FUZZ_ONLY=<name>` runs it alone. `PLUSARD_FUZZ_CASES` sets
 /// how many inputs each target tries (a few hundred by default).
@@ -163,6 +165,59 @@ final class ARDFuzzTests: XCTestCase {
             XCTAssertTrue(whole.0 == cut.0, name)
             XCTAssertEqual(whole.1, cut.1, name)
         }
+    }
+
+    // MARK: Standard mode
+
+    /// Every Standard message of the notes' vectors, mutated, through the
+    /// framer with the Standard dialect, each unit then through its reader
+    /// and the decoder: nothing crashes, and the same bytes give the same
+    /// outcome twice.
+    func testTheStandardDialectItsReadersAndItsDecoder() throws {
+        let update: [UInt8] = [0, 0, 0, 1]
+        var inputs: [[UInt8]] = []
+        for name in ["S7", "S8", "S9", "S10", "S11", "S12"] { inputs.append(update + (try Notes.vector(name))) }
+        for name in ["S13", "S14", "S15"] { inputs.append(try Notes.vector(name)) }
+        fuzz("standard") { random, name in
+            let original = inputs[Int(random.next() % UInt64(inputs.count))]
+            let input = Self.mutate(original, &random)
+            XCTAssertEqual(Self.readStandard(input), Self.readStandard(input), name)
+        }
+    }
+
+    /// One record of a Standard session, read whole, in words.
+    private static func readStandard(_ bytes: [UInt8]) -> [String] {
+        let ledger = ChunkLedger()
+        let dialect = StandardDialect.make(limits: .standard, rfbLimits: .standard, clipboard: .fromMac)
+        var framer = ServerMessageFramer(format: .bits32, size: RemotePixelSize(width: 64, height: 48),
+                                         listed: ListedExtensions(encodings: ARDNumbers.standardEncodings),
+                                         ledger: ledger, dialect: dialect)
+        let decoder = StandardDecoder(limits: .standard, scale: CursorScale())
+        var units: [ExtensionUnit] = []
+        var out: [String] = []
+        do throws(RFBFailure) {
+            try framer.consumeRecord(Chunk(Data(bytes), ledger: ledger).whole, emit: { item throws(RFBFailure) in
+                if case .resize(let size, _) = item { out.append("resize \(size.width)x\(size.height)") }
+            }, extra: { item throws(RFBFailure) in
+                if case .extensionUnit(let unit) = item { units.append(unit) } else { out.append("extra") }
+            })
+        } catch {
+            out.append("failed \(error)")
+        }
+        for unit in units {
+            let raw = unit.bytes.withBytes { Array($0) }
+            raw.withUnsafeBytes { raw in
+                out.append("layout \(String(describing: LayoutReader.read(raw, limits: .standard)))")
+                out.append("keys \(String(describing: ExtrasReader.keysyms(raw, kept: 16)))")
+                out.append("source \(String(describing: ExtrasReader.inputSource(raw, nameKept: 1_024)))")
+                out.append("model \(String(describing: ExtrasReader.model(raw, nameKept: 256)))")
+            }
+            switch decoder.decode(unit) {
+            case .success(let outputs): out.append("decoded \(outputs.count)")
+            case .failure(let failure): out.append("decoder failed \(failure)")
+            }
+        }
+        return out
     }
 }
 
