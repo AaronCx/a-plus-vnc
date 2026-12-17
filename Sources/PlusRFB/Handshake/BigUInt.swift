@@ -37,7 +37,7 @@ package struct BigUInt: Sendable {
     }
 
     /// A value of one limb.
-    init(_ value: UInt64) {
+    package init(_ value: UInt64) {
         limbs = [value]
     }
 
@@ -142,7 +142,11 @@ package struct BigUInt: Sendable {
     /// given back, on every path. The code is written so that the same steps
     /// run whatever the exponent is; it is not claimed to run in constant
     /// time, because the language promises no such thing (rfb.md 15.4).
-    package static func modPow(base: BigUInt, exponent: BigUInt, modulus: BigUInt,
+    ///
+    /// `radixSquared`, when given, is R^2 mod m in as many limbs as the
+    /// modulus, worked out once by `MontgomeryModulus` for every power of a
+    /// login; otherwise it is worked out here.
+    package static func modPow(base: BigUInt, exponent: BigUInt, modulus: BigUInt, radixSquared given: BigUInt? = nil,
                                shouldStop: () -> Bool) -> BigUInt? {
         guard modulus.isOdd, BigUInt(1) < modulus, base < modulus else { return nil }
         let n = modulus.limbs.count
@@ -185,7 +189,14 @@ package struct BigUInt: Sendable {
         let m = UnsafePointer(block + mod)
         let m0inv = Montgomery.negativeInverse(of: block[mod])
         let t = block + scratch
-        Montgomery.radixSquared(into: block + radixSquared, modulus: m, n: n, scratch: t)
+        if let given, given.limbs.count == n {
+            given.limbs.withUnsafeBufferPointer { limbs in
+                var index = 0
+                while index < n { block[radixSquared + index] = limbs[index]; index &+= 1 }
+            }
+        } else {
+            Montgomery.radixSquared(into: block + radixSquared, modulus: m, n: n, scratch: t)
+        }
         // Table entry 0 is 1 in Montgomery form, entry 1 the base, entry i
         // the base to the power i.
         Montgomery.multiply(block + table, UnsafePointer(block + radixSquared), UnsafePointer(block + one),
