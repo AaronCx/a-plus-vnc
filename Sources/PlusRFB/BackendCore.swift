@@ -323,6 +323,7 @@ package final class BackendCore {
         // The next attempt says again where input goes.
         acceptsInput = false
         input.pointerSpace = nil
+        input.forgetHeldButtons()
         let delivery = begin(parts)
         if let mode { delivery.post(.mode(mode)) }
         if hasConnected { delivery.post(.state(.connecting)) }

@@ -49,6 +49,13 @@ struct InputEncoder {
         return ClientMessage.pointerEvent(mask: mask, x: place.x, y: place.y)
     }
 
+    /// No button is down any more: a new connection's host never saw the
+    /// press of one held for the last, so its wheel steps carry none until
+    /// the next `pointer` call.
+    mutating func forgetHeldButtons() {
+        heldButtons = 0
+    }
+
     /// Two PointerEvents for every whole step: the held buttons with the
     /// wheel's bit, then the held buttons alone. So when the call is done no
     /// wheel button is left down, and a drag goes on. Vertical steps first.
