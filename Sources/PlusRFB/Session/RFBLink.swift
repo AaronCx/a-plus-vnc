@@ -90,12 +90,22 @@ actor RFBLink {
     private var isWakeUpPending = false
 
     // Writing.
-    /// Whole messages that wait for the send in flight to be taken.
-    private var waiting = Data()
+    /// One whole message the client sends.
+    private struct Outgoing {
+        var bytes: [UInt8]
+        /// Goes to the stream in a `send` of its own, with nothing before or
+        /// after it in the same piece.
+        var isAlone: Bool
+    }
+    /// Whole messages that wait for the send in flight to be taken, in the
+    /// order they leave.
+    private var waiting: [Outgoing] = []
+    /// The bytes of `waiting`, together.
+    private var waitingBytes = 0
     /// Bytes given to the stream and not yet reported as sent.
     private var inFlight = 0
-    /// Where in `waiting` its last message begins, when that message only
-    /// moves the pointer: the next move takes its place.
+    /// Which message of `waiting` is its last, when that message only moves
+    /// the pointer: the next move takes its place.
     private var lastMove: Int?
     /// The buttons of the last PointerEvent that was written.
     private var lastMask: UInt8 = 0
@@ -159,7 +169,8 @@ actor RFBLink {
         handshakeTimer += 1
         openTicket = nil
         unread = []
-        waiting = Data()
+        waiting = []
+        waitingBytes = 0
         lastMove = nil
         // Behind everything that was framed: updates that are whole are
         // still shown, unless the owner has closed the connection, and then
@@ -560,44 +571,53 @@ actor RFBLink {
 
     // MARK: Writing
 
-    /// The owner's input or clipboard text, as whole messages. Dropped
-    /// unless the session is up.
+    /// One call of the owner's, as whole messages: one message for a key,
+    /// a pointer event or clipboard text, or the wheel's steps one by one.
+    /// Dropped unless the session is up.
     ///
     /// On a link that cannot keep up, positions nobody will see any more are
     /// not worth sending: while a move still waits here as the last message,
-    /// the next move takes its place (rfb.md 5.7). A move is a PointerEvent
-    /// with the buttons of the one before it. A press, a release, a wheel
-    /// step and a key always go out, each in its place.
-    func send(_ messages: [UInt8]) {
-        guard phase == .running, !messages.isEmpty else { return }
-        if messages.count == RFBNumbers.MessageLength.pointerEvent,
-           messages[0] == RFBNumbers.ClientMessageType.pointerEvent {
-            let isMove = messages[1] == lastMask
-            lastMask = messages[1]
-            if isMove, let start = lastMove {
-                waiting.replaceSubrange(start..<start + messages.count, with: messages)
+    /// the next move takes its place (rfb.md 5.7). A move is a PointerEvent,
+    /// sent alone, with the buttons of the one before it. A press, a release,
+    /// a wheel step and a key always go out, each in its place.
+    func send(_ messages: [[UInt8]]) {
+        guard phase == .running, messages.contains(where: { !$0.isEmpty }) else { return }
+        if messages.count == 1, let message = messages.first,
+           message.count == RFBNumbers.MessageLength.pointerEvent,
+           message[0] == RFBNumbers.ClientMessageType.pointerEvent {
+            let isMove = message[1] == lastMask
+            lastMask = message[1]
+            if isMove, let last = lastMove {
+                waiting[last].bytes = message
             } else {
-                let start = waiting.count
-                append(messages)
-                lastMove = isMove ? start : nil
+                append(message)
+                lastMove = isMove ? waiting.count - 1 : nil
             }
         } else {
             // The wheel's events leave the buttons as they were.
-            append(messages)
+            for message in messages where !message.isEmpty { append(message) }
         }
         write()
     }
 
-    /// Adds whole messages behind everything that waits. They leave with
-    /// the next `write`.
-    private func append(_ messages: [UInt8]) {
-        waiting.append(contentsOf: messages)
+    /// One whole message, as `send` of a list that holds it alone.
+    func send(_ message: [UInt8]) {
+        send([message])
+    }
+
+    /// Adds one whole message behind everything that waits. It leaves with
+    /// the next `write`; with `alone`, in a piece that holds it and nothing
+    /// else, after everything before it has gone.
+    private func append(_ message: [UInt8], alone: Bool = false) {
+        waiting.append(Outgoing(bytes: message, isAlone: alone))
+        waitingBytes += message.count
         lastMove = nil
     }
 
     /// Gives the stream everything that waits, in one piece, unless an
     /// earlier piece is still on its way: so a burst becomes one write, and
-    /// a message is never cut by another.
+    /// a message is never cut by another. A message that goes alone ends
+    /// the piece before it and is a piece of its own.
     private func write() {
         switch phase {
         case .handshake, .running: break
@@ -605,11 +625,22 @@ actor RFBLink {
         }
         // rfb.md 19, row 29: a host that never reads must not make this
         // grow without end.
-        guard inFlight + waiting.count <= limits.outputPendingBytes else { return fail(.notReading) }
+        guard inFlight + waitingBytes <= limits.outputPendingBytes else { return fail(.notReading) }
         guard inFlight == 0, !waiting.isEmpty else { return }
-        let bytes = waiting
-        waiting = Data()
-        lastMove = nil
+        var bytes = Data()
+        var taken = 0
+        if waiting[0].isAlone {
+            bytes.append(contentsOf: waiting[0].bytes)
+            taken = 1
+        } else {
+            while taken < waiting.count, !waiting[taken].isAlone {
+                bytes.append(contentsOf: waiting[taken].bytes)
+                taken += 1
+            }
+        }
+        waiting.removeFirst(taken)
+        waitingBytes -= bytes.count
+        if let last = lastMove, last >= taken { lastMove = last - taken } else { lastMove = nil }
         inFlight = bytes.count
         stream?.send(bytes)
     }
@@ -628,5 +659,5 @@ extension RFBLink {
     var bytesAssembling: Int { framer?.assemblingBytes ?? 0 }
     var hasStoppedReading: Bool { isReadingStopped }
     /// Bytes that wait for the stream to take the ones before them.
-    var bytesWaitingToLeave: Int { waiting.count }
+    var bytesWaitingToLeave: Int { waitingBytes }
 }
