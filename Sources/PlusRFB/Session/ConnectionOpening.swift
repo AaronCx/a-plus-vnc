@@ -1,0 +1,79 @@
+import Foundation
+import RemoteCore
+
+/// Everything of a connection before its session: from the host's first
+/// byte to ServerInit. The link gives it what the host sends and carries out
+/// what it asks for; it never touches the stream itself.
+///
+/// PlusRFB's own is `PlainOpening`, the RFB handshake. Another protocol may
+/// bring one of its own, with arithmetic that runs off the reading and steps
+/// that each wait no longer than their own limit.
+///
+/// Confined to the link's queue. Every call answers with the actions to
+/// carry out, in order, or with the failure that ends the connection; a
+/// call that fails has failed for good, and every later call fails the same
+/// way. The answers are `Result`s, not typed throws, so that the requirements
+/// stay plain for every toolchain that builds the package.
+protocol ConnectionOpening: AnyObject {
+    /// The next piece of what the host sent.
+    func consume(_ piece: Data) -> Result<[OpeningAction], RFBFailure>
+    /// The owner's answer to `.askCredential`, or nil when there is none.
+    /// The opening wipes the buffers, or hands them on to a computation
+    /// that does.
+    func credentialArrived(_ credential: CredentialBytes?) -> Result<[OpeningAction], RFBFailure>
+    /// What a `.compute` came to.
+    func computed(_ result: any OpeningComputationResult) -> Result<[OpeningAction], RFBFailure>
+    /// What it means that the stream ended here.
+    func streamEnded() -> RFBFailure
+    /// What it means that the step in hand waited longer than `waitLimit`.
+    func timeIsUp() -> RFBFailure
+    /// Where the opening is, in the words a person is told when the host
+    /// goes quiet or closes there.
+    var awaiting: RFBFailure.Step { get }
+    /// Nanoseconds the step in hand may wait for the host, from the moment
+    /// the opening last sent something or was last given an answer or a
+    /// result. Nil: only the handshake's overall limit (rfb.md 19, row 34).
+    var waitLimit: UInt64? { get }
+}
+
+/// What an opening asks the link to do.
+enum OpeningAction {
+    /// Write these bytes, after everything written before.
+    case send([UInt8])
+    /// Write these bytes after everything written before, in a piece of
+    /// their own: nothing else goes to the stream in the same `send`.
+    case sendAlone([UInt8])
+    /// Ask the owner for a credential of this form. `used` bytes of the
+    /// piece were taken; the rest waits for the answer. Comes only from
+    /// `consume`.
+    case askCredential(RemoteCredentialRequest.Form, used: Int)
+    /// Arithmetic that may take long: the link runs it with the owner's stop
+    /// flag, its time not counted against the host, and gives the result to
+    /// `computed` in a turn of its own. `used` counts as for
+    /// `askCredential` when it comes from `consume`. Always the last action
+    /// of a list.
+    case compute(any OpeningComputation, used: Int)
+    /// An event for the owner, posted at once, before anything that ends
+    /// the same connection.
+    case event(BackendEvent)
+    /// The opening is over. `used` bytes of the piece were taken; the rest
+    /// belongs to the session. Comes only from `consume`.
+    case finished(OpeningResult, used: Int)
+}
+
+/// Work an opening hands the link, run on the link's queue while nothing
+/// else of the connection is.
+protocol OpeningComputation: Sendable {
+    /// The result, or a failure; nil when `shouldStop` said so. Lets go of
+    /// whatever secret the computation holds on every path.
+    func run(shouldStop: () -> Bool) -> Result<(any OpeningComputationResult)?, RFBFailure>
+}
+
+/// What an `OpeningComputation` came to. Only the opening that asked for it
+/// knows its type.
+protocol OpeningComputationResult: Sendable {}
+
+/// What the session begins with.
+struct OpeningResult {
+    var serverInit: ServerInit
+}

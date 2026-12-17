@@ -20,6 +20,11 @@ import RemoteCore
 actor RFBLink {
     /// Opens the stream, or says why there can be none.
     typealias StreamFactory = @Sendable () throws(RFBFailure) -> any RemoteByteStream
+    /// Makes the connection's opening.
+    typealias OpeningFactory = @Sendable (RFBOptions) -> any ConnectionOpening
+
+    /// The RFB handshake.
+    static let plainOpening: OpeningFactory = { PlainOpening(options: $0) }
 
     private enum Phase {
         /// Not started.
@@ -63,13 +68,16 @@ actor RFBLink {
     private var isReadingStopped = false
 
     // The handshake.
-    private var machine: HandshakeMachine
+    private let opening: any ConnectionOpening
+    /// The opening's computation has run and its result is not yet in.
+    private var isComputing = false
     /// The request for a credential that is open.
     private var openTicket: Int?
     private var lastTicket = 0
     /// What arrived while the owner is asked for a credential, or while the
-    /// account login made from the answer is computed: the rest of the
-    /// piece the challenge came in, and what came after it. The handshake
+    /// opening's computation, the account login made from the answer for
+    /// one, is under way: the rest of the piece the challenge came in, and
+    /// what came after it. The handshake
     /// reads it once the answer, or the login, is sent. A host has nothing
     /// to send then, so this is empty unless the host does not wait.
     private var unread: [ChunkSlice] = []
@@ -80,6 +88,9 @@ actor RFBLink {
     /// Names the timer that is armed. One that was called off finds another
     /// number here when it fires.
     private var handshakeTimer = 0
+    private var isHandshakeTimerRunning = false
+    /// Names the timer of the opening's step in hand, the same way.
+    private var stepTimer = 0
 
     // The session.
     private var framer: ServerMessageFramer?
@@ -111,13 +122,13 @@ actor RFBLink {
     private var lastMask: UInt8 = 0
 
     init(configuration: PlusRFBConfiguration, options: RFBOptions, delivery: Delivery,
-         makeStream: @escaping StreamFactory) {
+         makeStream: @escaping StreamFactory, makeOpening: OpeningFactory = RFBLink.plainOpening) {
         self.configuration = configuration
         self.options = options
         self.delivery = delivery
         self.makeStream = makeStream
         limits = options.limits
-        machine = HandshakeMachine(options: options)
+        opening = makeOpening(options)
         flow = FlowController(limits: options.limits)
         handshakeTimeLeft = UInt64(max(0, options.limits.handshakeSeconds)) * 1_000_000_000
     }
@@ -167,6 +178,7 @@ actor RFBLink {
         }
         phase = .closing
         handshakeTimer += 1
+        stepTimer += 1
         openTicket = nil
         unread = []
         waiting = []
@@ -203,6 +215,7 @@ actor RFBLink {
             guard phase == .connecting else { return }
             phase = .handshake
             startHandshakeTimer()
+            armStepTimer()
             readOn()
         case .bytes(let data):
             isAwaitingBytes = false
@@ -231,13 +244,13 @@ actor RFBLink {
             return .failed(.transport(.unreachable(reason)))
         case (.failed(let reason), .handshake):
             // A refusal that was already on its way is the better answer.
-            let found = machine.streamEnded()
+            let found = opening.streamEnded()
             if case .closedDuringHandshake = found { return .failed(.transport(.failed(reason))) }
             return .failed(found)
         case (.failed(let reason), _):
             return .failed(.transport(.failed(reason)))
         case (.closedByPeer, .handshake):
-            return .failed(machine.streamEnded())
+            return .failed(opening.streamEnded())
         case (.closedByPeer, .running):
             return framer?.isBetweenMessages == true ? .ended : .failed(.closedMidMessage)
         case (.closedByPeer, _):
@@ -263,10 +276,10 @@ actor RFBLink {
     private func take(_ bytes: ChunkSlice) throws(RFBFailure) {
         switch phase {
         case .handshake:
-            if openTicket != nil || machine.isComputingLogin {
+            if openTicket != nil || isComputing {
                 // The answer to the host's question is not in yet, or the
-                // login made from it has not been sent, and the handshake
-                // reads nothing before it is.
+                // computation, the login made from it, has not come back,
+                // and the handshake reads nothing before it has.
                 if !bytes.isEmpty { unread.append(bytes) }
             } else {
                 try continueHandshake(bytes)
@@ -322,26 +335,56 @@ actor RFBLink {
     // MARK: The handshake
 
     private func continueHandshake(_ bytes: ChunkSlice) throws(RFBFailure) {
-        for action in try machine.consume(bytes.bytes) {
+        try carryOut(opening.consume(bytes.bytes).get(), piece: bytes, newStep: false)
+    }
+
+    /// Does what the opening asked for, in order. `piece` is what the
+    /// actions' `used` counts refer to: the bytes just consumed, or nil
+    /// after an answer or a computation. `newStep` says that the opening
+    /// was just given something, so that its next wait for the host is a
+    /// step of its own. Returns false when the link stays still for a
+    /// computation or an answer.
+    @discardableResult
+    private func carryOut(_ actions: [OpeningAction], piece: ChunkSlice?,
+                          newStep: Bool) throws(RFBFailure) -> Bool {
+        var sent = false
+        for (index, action) in actions.enumerated() {
             switch action {
             case .send(let message):
                 append(message)
+                sent = true
+            case .sendAlone(let message):
+                // A piece of its own (docs/protocol/ard.md 5.2).
+                append(message, alone: true)
+                sent = true
             case .askCredential(let form, let used):
+                guard let piece else { throw .internalError }
                 // The time a person takes is not the host's.
                 stopHandshakeTimer()
-                let rest = bytes.sub(used..<bytes.count)
+                stepTimer += 1
+                let rest = piece.sub(used..<piece.count)
                 unread = rest.isEmpty ? [] : [rest]
                 lastTicket += 1
                 openTicket = lastTicket
                 delivery.post(.credentialNeeded(RemoteCredentialRequest(form: form), ticket: lastTicket))
-            case .finished(let serverInit, let used):
-                try begin(serverInit, rest: bytes.sub(used..<bytes.count))
-            case .computeLogin(let job):
-                // Follows only an answer of the owner's.
-                job.wipe()
-                throw .internalError
+            case .compute(let job, let used):
+                guard index == actions.count - 1 else { throw .internalError }
+                if let piece {
+                    let rest = piece.sub(used..<piece.count)
+                    unread = rest.isEmpty ? [] : [rest]
+                }
+                compute(job)
+                return false
+            case .event(let event):
+                delivery.post(event)
+            case .finished(let result, let used):
+                guard let piece else { throw .internalError }
+                stepTimer += 1
+                try begin(result.serverInit, rest: piece.sub(used..<piece.count))
             }
         }
+        if (sent || newStep) && phase == .handshake && openTicket == nil { armStepTimer() }
+        return true
     }
 
     /// The owner's answer, or nil when there is none. The buffers are wiped
@@ -353,26 +396,7 @@ actor RFBLink {
         }
         openTicket = nil
         do throws(RFBFailure) {
-            for action in try machine.credentialArrived(credential) {
-                switch action {
-                case .send(let message):
-                    append(message)
-                case .computeLogin(let job):
-                    guard let reply = try computeLogin(job) else {
-                        // The owner closed the connection meanwhile; its
-                        // stop is on its way, and this one is the same.
-                        return stop()
-                    }
-                    // Sent in a turn of its own, behind whatever the stream
-                    // reported while the login was computed: a host that
-                    // closed meanwhile never saw the login and has not
-                    // refused it (rfb.md 3.12).
-                    post { $0.loginComputed(reply) }
-                    return
-                case .askCredential, .finished:
-                    throw .internalError
-                }
-            }
+            guard try carryOut(opening.credentialArrived(credential).get(), piece: nil, newStep: true) else { return }
             try resumeHandshake()
         } catch {
             return fail(error)
@@ -381,25 +405,39 @@ actor RFBLink {
         readOn()
     }
 
-    /// The account login, computed here on the link's queue. Whatever the
-    /// stream reports meanwhile waits on the queue, and the owner's stop
-    /// flag, read once for every 4 bits of each power, ends it within
-    /// milliseconds. Nil when the owner closed the connection.
-    private func computeLogin(_ job: AppleDHLogin.Job) throws(RFBFailure) -> AppleDHLogin.Reply? {
-        let stop = delivery.stop
-        return try AppleDHLogin.reply(job, random: options.random, shouldStop: { stop.isSet })
+    /// The opening's computation, run here on the link's queue: whatever
+    /// the stream reports meanwhile waits on the queue, and the owner's stop
+    /// flag ends it within milliseconds (for the account login, it is read
+    /// once for every 4 bits of each power). Its time is not the host's: the
+    /// handshake's timer stands still from here until the result is taken.
+    /// The result is taken in a turn of its own, behind whatever the stream
+    /// reported meanwhile: a host that closed meanwhile never saw what is
+    /// sent from it and has not refused it (rfb.md 3.12). This is the login
+    /// queue of docs/protocol/ard.md 5.7 and 32, row 87.
+    private func compute(_ job: any OpeningComputation) {
+        stopHandshakeTimer()
+        stepTimer += 1
+        isComputing = true
+        let flag = delivery.stop
+        switch job.run(shouldStop: { flag.isSet }) {
+        case .failure(let failure):
+            fail(failure)
+        case .success(nil):
+            // The owner closed the connection meanwhile; its stop is on its
+            // way, and this one is the same.
+            stop()
+        case .success(let result?):
+            post { $0.computationFinished(result) }
+        }
     }
 
-    /// The computed login, sent unless the connection ended while it was
-    /// computed. It holds nothing secret: the cipher text and our public
-    /// value.
-    private func loginComputed(_ reply: AppleDHLogin.Reply) {
-        guard phase == .handshake, machine.isComputingLogin else { return }
+    /// The computation's result, taken unless the connection ended while it
+    /// ran.
+    private func computationFinished(_ result: any OpeningComputationResult) {
+        guard phase == .handshake, isComputing else { return }
+        isComputing = false
         do throws(RFBFailure) {
-            for action in try machine.loginComputed(reply) {
-                guard case .send(let message) = action else { throw .internalError }
-                append(message)
-            }
+            guard try carryOut(opening.computed(result).get(), piece: nil, newStep: true) else { return }
             try resumeHandshake()
         } catch {
             return fail(error)
@@ -408,8 +446,8 @@ actor RFBLink {
         readOn()
     }
 
-    /// The handshake goes on after the owner's answer, and after the login
-    /// computed from it.
+    /// The handshake goes on after the owner's answer, and after the
+    /// computation made from it.
     private func resumeHandshake() throws(RFBFailure) {
         // Neither the time the owner took nor the time of the arithmetic is
         // the host's (rfb.md 19, row 34).
@@ -423,6 +461,7 @@ actor RFBLink {
 
     private func startHandshakeTimer() {
         handshakeTimer += 1
+        isHandshakeTimerRunning = true
         handshakeRunsSince = options.clock()
         let timer = handshakeTimer
         queue.asyncAfter(deadline: .now() + .nanoseconds(Int(clamping: handshakeTimeLeft))) { [weak self] in
@@ -432,6 +471,8 @@ actor RFBLink {
 
     private func stopHandshakeTimer() {
         handshakeTimer += 1
+        guard isHandshakeTimerRunning else { return }
+        isHandshakeTimerRunning = false
         let now = options.clock()
         let ran = now > handshakeRunsSince ? now - handshakeRunsSince : 0
         handshakeTimeLeft = handshakeTimeLeft > ran ? handshakeTimeLeft - ran : 0
@@ -439,7 +480,23 @@ actor RFBLink {
 
     private func handshakeTimeIsUp(_ timer: Int) {
         guard timer == handshakeTimer, phase == .handshake else { return }
-        fail(.handshakeTimeout(machine.awaiting))
+        fail(.handshakeTimeout(opening.awaiting))
+    }
+
+    /// Starts the wait of the opening's next step, when the opening limits
+    /// it; calls off the one before.
+    private func armStepTimer() {
+        stepTimer += 1
+        guard let limit = opening.waitLimit else { return }
+        let timer = stepTimer
+        queue.asyncAfter(deadline: .now() + .nanoseconds(Int(clamping: limit))) { [weak self] in
+            self?.assumeIsolated { $0.stepTimeIsUp(timer) }
+        }
+    }
+
+    private func stepTimeIsUp(_ timer: Int) {
+        guard timer == stepTimer, phase == .handshake else { return }
+        fail(opening.timeIsUp())
     }
 
     /// ServerInit has arrived (rfb.md 3.11). `rest` is what came behind it
