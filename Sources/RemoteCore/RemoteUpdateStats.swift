@@ -51,10 +51,36 @@ public struct RemoteUpdateStats: Sendable, Equatable {
     }
 }
 
+/// A fact about the protocol worth showing in a developer's overlay: numbers
+/// and names, never what a person typed, saw or copied.
+public struct RemoteDiagnostic: Sendable, Equatable {
+    /// What kind of fact it is, in the backend's own short words, such as
+    /// "record.skipped". An owner may group or count by it.
+    public var code: String
+
+    /// The fact itself, for a person to read.
+    public var detail: String
+
+    public init(code: String, detail: String) {
+        self.code = code
+        self.detail = detail
+    }
+}
+
 /// Receives a backend's figures, one call per update.
 public protocol RemoteStatsSink: AnyObject, Sendable {
     /// One update was received and decoded. Called on the backend's decoding
     /// thread, before the frame sink is told the same update has ended, so
     /// the sink's own copy is not counted in `duration`.
     func backendDidFinishUpdate(_ stats: RemoteUpdateStats)
+
+    /// The backend noted a fact about the protocol. Called on one of the
+    /// backend's own threads, never the main actor, and only by a backend
+    /// with `.updateStatistics`.
+    func backendDidNote(_ diagnostic: RemoteDiagnostic)
+}
+
+public extension RemoteStatsSink {
+    /// Diagnostics are ignored unless the sink implements this.
+    func backendDidNote(_ diagnostic: RemoteDiagnostic) {}
 }

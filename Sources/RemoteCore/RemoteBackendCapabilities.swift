@@ -19,4 +19,7 @@ public struct RemoteBackendCapabilities: OptionSet, Sendable, Hashable {
     public static let displaySizeRequest = RemoteBackendCapabilities(rawValue: 1 << 2)
     /// The backend measures each update and reports it to `statsSink`.
     public static let updateStatistics = RemoteBackendCapabilities(rawValue: 1 << 3)
+    /// `chooseDisplay(_:)` reaches the host, and the host's displays arrive
+    /// as `backend(_:didUpdateDisplays:current:)`.
+    public static let displayChoice = RemoteBackendCapabilities(rawValue: 1 << 4)
 }

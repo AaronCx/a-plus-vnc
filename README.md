@@ -82,29 +82,41 @@ public type, one list item each, with its members.
 - `RemoteDesktopBackend` (protocol, main actor): one connection to one
   remote desktop. `connect()`, `disconnect()`, `key(_:down:)`,
   `pointer(x:y:buttons:)`, `scroll(x:y:dx:dy:)`, `sendClipboard(_:)`,
-  `requestDisplay(size:)`, and the properties `delegate`, `capabilities`,
-  `frameSink` and `statsSink`. `sendClipboard(_:)` and
-  `requestDisplay(size:)` have default implementations that return false.
+  `requestDisplay(size:)`, `chooseDisplay(_:)`, and the properties
+  `delegate`, `capabilities`, `frameSink` and `statsSink`.
+  `sendClipboard(_:)`, `requestDisplay(size:)` and `chooseDisplay(_:)` have
+  default implementations that return false.
 - `RemoteDesktopBackendDelegate` (protocol, main actor): the connection's
   events. `backend(_:didChangeState:)`, `backend(_:didRequest:completion:)`
   (a credential request, answered through `completion`),
   `backend(_:didChangeFramebufferSize:)`,
-  `backend(_:didUpdateCursorShape:hotspot:)`, `backend(_:didMovePointerTo:)`
-  and `backend(_:didReceiveClipboard:)`, which has a default implementation
-  that ignores the text.
+  `backend(_:didUpdateCursorShape:hotspot:)`, `backend(_:didMovePointerTo:)`,
+  `backend(_:didReceiveClipboard:)`, `backend(_:didChangeMode:)` and
+  `backend(_:didUpdateDisplays:current:)`; the last three have default
+  implementations that ignore what they are given.
 - `RemoteBackendCapabilities` (option set, its `rawValue` a `UInt32`): the
   optional things a backend can do. `init(rawValue:)`, and the options
-  `clipboardSend`, `clipboardReceive`, `displaySizeRequest` and
-  `updateStatistics`. A backend without a capability returns false from the
-  matching call and sends nothing.
+  `clipboardSend`, `clipboardReceive`, `displaySizeRequest`,
+  `updateStatistics` and `displayChoice`. A backend without a capability
+  returns false from the matching call and sends nothing.
+- `RemoteSessionMode`: what kind of session a backend runs, for a backend
+  that can run more than one. `init(name:isEncrypted:notice:)`, `name`,
+  `isEncrypted`, and `notice`, the one line about what was given up, or nil.
+- `RemoteDisplay` (`Identifiable`): one display of the host.
+  `init(id:isMain:pixelSize:)`, `id` (the host's own number, a `UInt32`),
+  `isMain` and `pixelSize`.
 
 **State, errors and credentials**
 
 - `RemoteConnectionState`: `connecting`, `connected`, `disconnecting`,
   `disconnected(RemoteBackendError?)`.
-- `RemoteBackendError` (an `Error`): `init(_:message:)`, a `category` (a
-  `RemoteBackendError.Category`: `authentication` or `connection`) and a
-  `message` a person can read, which is also its `errorDescription`.
+- `RemoteBackendError` (an `Error`):
+  `init(_:message:offersUnencryptedRetry:)`, the last false by default, a
+  `category` (a `RemoteBackendError.Category`: `authentication` or
+  `connection`), a `message` a person can read, which is also its
+  `errorDescription`, and `offersUnencryptedRetry`: the host could still be
+  reached without encryption, a step an owner may offer the person and the
+  backend never takes by itself.
 - `RemoteCredentialRequest`: what the host wants. `init(form:)`; its `form`
   (a `RemoteCredentialRequest.Form`) is `password` or `usernameAndPassword`.
   Never answer `password` with the password of an account: the answer can be
@@ -203,7 +215,12 @@ host, so that no user-interface framework is needed to describe either.
   and `framebufferSize`, all set through
   `init(rectangleEncodings:duration:readWait:callbackTime:byteCount:framebufferSize:)`.
 - `RemoteStatsSink` (protocol): receives them, one call per update, as
-  `backendDidFinishUpdate(_:)`.
+  `backendDidFinishUpdate(_:)`, and the backend's diagnostics as
+  `backendDidNote(_:)`, which has a default implementation that ignores
+  them.
+- `RemoteDiagnostic`: a fact about the protocol for a developer's overlay,
+  numbers and names and never content. `init(code:detail:)`, `code` and
+  `detail`.
 
 RemoteCore collects nothing and sends nothing anywhere: statistics go to the
 sink the app supplies and no further.
