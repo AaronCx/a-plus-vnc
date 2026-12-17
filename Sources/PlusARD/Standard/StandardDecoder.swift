@@ -1,29 +1,13 @@
 import Foundation
 import PlusRFB
 import RemoteCore
-import Synchronization
-
-/// The host scale of the display shown, for the cursor's size (design 4.6):
-/// written by the session driver when a layout says it, read on the
-/// decoding queue. It changes at the start, before the first arm, and the
-/// shapes come after that arm (13.4), so a shape is never read against a
-/// scale that is not its own in practice.
-final class CursorScale: Sendable {
-    private let bits = Atomic<UInt64>(1.0.bitPattern)
-
-    var value: Double { Double(bitPattern: bits.load(ordering: .acquiring)) }
-
-    func set(_ scale: Double) {
-        guard scale.isFinite, scale > 0 else { return }
-        bits.store(scale.bitPattern, ordering: .releasing)
-    }
-}
 
 /// Decodes on the decoding queue what a Standard session sends there, in
 /// the order of the wire with the pictures: Apple's cursor shape (1104,
-/// docs/protocol/ard.md 13.1 and 13.2), the pointer's place (1100, 13.3)
-/// and the Mac's clipboard (message 31, 16.4), which the session sends here
-/// only with `clipboard: .fromMac`.
+/// docs/protocol/ard.md 13.1 and 13.2), the pointer's place (1100, 13.3),
+/// the Mac's clipboard (message 31, 16.4), which the session sends here
+/// only with `clipboard: .fromMac`, and every layout the session took
+/// (1105, 17.1), for its host scale.
 final class StandardDecoder: DecoderExtension {
     /// A shape kept under its number (row 31).
     private struct Kept {
@@ -32,7 +16,11 @@ final class StandardDecoder: DecoderExtension {
     }
 
     private let limits: ARDLimits
-    private let scale: CursorScale
+    /// The host scale of the display shown, for the cursor's size (13.4;
+    /// design 4.6): taken from the layouts in the order of the wire, so a
+    /// shape is drawn at the scale of the layout before it, whenever the
+    /// owner's display choice or the Mac changes it.
+    private var scale: Double
     /// The shapes' zlib stream, and the pasteboard's, when one is open
     /// (12.4).
     private var stream: Inflater?
@@ -43,7 +31,8 @@ final class StandardDecoder: DecoderExtension {
     private var keptBytes = 0
     private var uses = 0
 
-    init(limits: ARDLimits, scale: CursorScale) {
+    /// `scale`: the host scale before the first layout.
+    init(limits: ARDLimits, scale: Double = 1) {
         self.limits = limits
         self.scale = scale
     }
@@ -60,6 +49,10 @@ final class StandardDecoder: DecoderExtension {
         case ARDNumbers.Encoding.cursorShape:
             let bytes = unit.bytes.withBytes { Array($0) }
             return shape(header, bytes)
+        case ARDNumbers.Encoding.layout:
+            let shown = unit.bytes.withBytes { LayoutReader.read($0, limits: limits)?.shown }
+            if let factor = shown?.hostScale, factor.isFinite, factor > 0 { scale = min(1, factor) }
+            return .success([])
         default:
             return .success([])
         }
@@ -249,7 +242,7 @@ final class StandardDecoder: DecoderExtension {
     /// 2 by 2 block averaged at one half, nearest neighbour at any other
     /// scale below 1.
     func scaled(_ pixels: CursorPixels) -> CursorPixels {
-        Self.scaled(pixels, by: scale.value)
+        Self.scaled(pixels, by: scale)
     }
 
     static func scaled(_ pixels: CursorPixels, by factor: Double) -> CursorPixels {

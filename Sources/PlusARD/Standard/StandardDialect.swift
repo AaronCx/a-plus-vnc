@@ -12,8 +12,7 @@ import RemoteCore
 /// shape: its layout is unknown (10.3, 33.9), so it meets the framer's rule
 /// for an unknown encoding, and the session driver counts it.
 enum StandardDialect {
-    static func make(limits: ARDLimits, rfbLimits: RFBLimits, clipboard: PlusARDConfiguration.Clipboard,
-                     scale: CursorScale = CursorScale()) -> FramerDialect {
+    static func make(limits: ARDLimits, rfbLimits: RFBLimits, clipboard: PlusARDConfiguration.Clipboard) -> FramerDialect {
         // The basic session's: the status notice, the zlib picture, the
         // key change, and the bounds on unknown messages.
         var dialect = BasicSession.dialect(limits)
@@ -50,9 +49,10 @@ enum StandardDialect {
             guard (try? rfbLimits.checkFramebuffer(width: size.width, height: size.height)) != nil else { return nil }
             return size
         }
-        // The cursor's shapes and the pointer's place are decoded in the
-        // order of the wire with the pictures (design 4.6).
-        dialect.makeDecoderExtension = { StandardDecoder(limits: limits, scale: scale) }
+        // The cursor's shapes, the pointer's place and the layouts' host
+        // scale are decoded in the order of the wire with the pictures
+        // (design 4.6).
+        dialect.makeDecoderExtension = { StandardDecoder(limits: limits) }
         dialect.reportsEveryDesktopSize = true
         // The surface waits for the first layout or the first picture
         // (17.1; design 4.1).

@@ -6,6 +6,9 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusARD`: the cursor's shapes are drawn at the host scale of the layout
+  before them on the wire; a shape that came before a display choice or a
+  change of scale is no longer drawn at the new scale.
 - `PlusARD`: the choice of the main display alone, made when the layout of
   all displays is too large, waits 3 seconds for a layout that fits, as the
   owner's own choice does; without one the session ends as for a layout too
