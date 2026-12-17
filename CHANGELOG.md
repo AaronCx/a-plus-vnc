@@ -6,6 +6,10 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusRFB` and `PlusARD`: a connection that closes, by `disconnect()` or
+  for a failure, wipes the secrets of its login at once (the password that
+  waits for the Mac's challenge among them), not when the backend lets go
+  of the connection; and a login that is let go of wipes that password too.
 - `PlusARD`: a connection the network breaks after the login and before
   `.connected` ends without `offersUnencryptedRetry` (design 4.12), as it
   does after `.connected`.

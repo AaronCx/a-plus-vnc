@@ -38,6 +38,7 @@ final class SessionDriverTests: XCTestCase {
         func timeIsUp() -> RFBFailure { .handshakeTimeout(.serverInit) }
         var awaiting: RFBFailure.Step { .serverInit }
         var waitLimit: UInt64? { nil }
+        func cancel() {}
     }
 
     private final class LengthRecords: RecordLayer {

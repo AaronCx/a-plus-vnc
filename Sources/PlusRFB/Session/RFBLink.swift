@@ -219,6 +219,7 @@ package actor RFBLink {
         }
         phase = .closing
         closeFlag.set()
+        opening.cancel()
         handshakeTimer += 1
         stepTimer += 1
         sessionTimers = [:]

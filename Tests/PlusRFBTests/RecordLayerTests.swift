@@ -64,6 +64,7 @@ final class RecordLayerTests: XCTestCase {
         func timeIsUp() -> RFBFailure { .handshakeTimeout(.serverInit) }
         var awaiting: RFBFailure.Step { .serverInit }
         var waitLimit: UInt64? { nil }
+        func cancel() {}
     }
 
     private static func record(_ content: [UInt8]) -> [UInt8] {
