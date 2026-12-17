@@ -98,7 +98,7 @@ source of the package reads a system pasteboard.
 | 11.2, 11.4 (automatic updates cannot be stopped; reading limits hold the Mac back) | `Sources/PlusRFB/Session/FlowController.swift`: `hostDrivesUpdates(canStop:)` |
 | 17.1 (the layout sets the framebuffer's size) | `Sources/PlusRFB/Session/FramerDialect.swift`: `framebufferSize`, `defersInitialSize`; `Sources/PlusRFB/Session/ServerMessageFramer.swift`: `ResizeCause.layout` |
 | 11.3 (every DesktopSize counts) | `Sources/PlusRFB/Session/FramerDialect.swift`: `reportsEveryDesktopSize` |
-| 5.7, 32 row 87 (arithmetic off the link, its time not counted) | `Sources/PlusRFB/Session/RFBLink.swift`: the login queue (`compute`) |
+| 5.7, 32 row 87 (arithmetic off the link, its time not counted) | `Sources/PlusRFB/Session/RFBLink.swift`: the login queue (`compute`, `loginQueue`), which runs a login's arithmetic off the link's queue, so that a close never waits for it |
 | 15.2 (pointer space) | `Sources/PlusRFB/Input/InputEncoder.swift`: `pointerSpace` |
 | 14.2 (modifier keysyms) | `Sources/PlusRFB/Input/InputEncoder.swift`: `AppleKeyMap` |
 

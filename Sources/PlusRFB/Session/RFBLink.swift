@@ -53,6 +53,10 @@ actor RFBLink {
     }
 
     nonisolated let queue = DispatchSerialQueue(label: "plusrfb.link", qos: .userInitiated)
+    /// Where the opening's computation runs, off the link's queue.
+    private nonisolated let loginQueue = DispatchQueue(label: "plusrfb.login", qos: .userInitiated)
+    /// Set when the connection closes, for the computation under way.
+    private nonisolated let closeFlag = StopFlag()
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     private let configuration: PlusRFBConfiguration
@@ -75,8 +79,11 @@ actor RFBLink {
 
     // The handshake.
     private let opening: any ConnectionOpening
-    /// The opening's computation has run and its result is not yet in.
+    /// The opening's computation has begun and its result is not yet in.
     private var isComputing = false
+    /// Names the computation under way; a result that finds another number
+    /// here is not the one awaited.
+    private var computation = 0
     /// The request for a credential that is open.
     private var openTicket: Int?
     private var lastTicket = 0
@@ -204,6 +211,7 @@ actor RFBLink {
         case .idle, .connecting, .handshake, .running: break
         }
         phase = .closing
+        closeFlag.set()
         handshakeTimer += 1
         stepTimer += 1
         sessionTimers = [:]
@@ -438,36 +446,58 @@ actor RFBLink {
         readOn()
     }
 
-    /// The opening's computation, run here on the link's queue: whatever
-    /// the stream reports meanwhile waits on the queue, and the owner's stop
-    /// flag ends it within milliseconds (for the account login, it is read
-    /// once for every 4 bits of each power). Its time is not the host's: the
-    /// handshake's timer stands still from here until the result is taken.
-    /// The result is taken in a turn of its own, behind whatever the stream
-    /// reported meanwhile: a host that closed meanwhile never saw what is
-    /// sent from it and has not refused it (rfb.md 3.12). This is the login
-    /// queue of docs/protocol/ard.md 5.7 and 32, row 87.
+    /// The opening's computation, run on the login queue and not here, so
+    /// that the link goes on while it runs: the stream's events are taken
+    /// (what the host sends waits in `unread`), and a `disconnect()` or a
+    /// host that closes ends the connection at once. The stop flag is the
+    /// owner's or the link's own close; a computation reads it where it can
+    /// (the account login once for every 4 bits of each power), but a step
+    /// that cannot be stopped, such as a stretching of a password, runs to
+    /// its end, and its result then finds the connection over and is wiped
+    /// unseen. Its time is not the host's: the handshake's timer stands still
+    /// from here until the result is taken. The result is taken in a turn of
+    /// its own on the link's queue, behind whatever the stream reported
+    /// meanwhile: a host that closed meanwhile never saw what is sent from it
+    /// and has not refused it (rfb.md 3.12). This is the login queue of
+    /// docs/protocol/ard.md 5.7 and 32, row 87.
     private func compute(_ job: any OpeningComputation) {
         stopHandshakeTimer()
         stepTimer += 1
         isComputing = true
-        let flag = delivery.stop
-        switch job.run(shouldStop: { flag.isSet }) {
+        computation += 1
+        let ticket = computation
+        let owner = delivery.stop
+        let closed = closeFlag
+        loginQueue.async {
+            let outcome = job.run(shouldStop: { owner.isSet || closed.isSet })
+            // The link lives until the outcome is taken.
+            self.post { $0.computationEnded(outcome, ticket: ticket) }
+        }
+    }
+
+    /// What the computation came to: taken unless the connection ended, or
+    /// moved on, while it ran; then a result is wiped and dropped.
+    private func computationEnded(_ outcome: Result<(any OpeningComputationResult)?, RFBFailure>, ticket: Int) {
+        guard phase == .handshake, isComputing, ticket == computation else {
+            if case .success(let result?) = outcome { result.wipe() }
+            return
+        }
+        switch outcome {
         case .failure(let failure):
+            isComputing = false
             fail(failure)
         case .success(nil):
             // The owner closed the connection meanwhile; its stop is on its
             // way, and this one is the same.
+            isComputing = false
             stop()
         case .success(let result?):
-            post { $0.computationFinished(result) }
+            computationFinished(result)
         }
     }
 
-    /// The computation's result, taken unless the connection ended while it
-    /// ran.
+    /// The computation's result.
     private func computationFinished(_ result: any OpeningComputationResult) {
-        guard phase == .handshake, isComputing else { return }
         isComputing = false
         do throws(RFBFailure) {
             guard try carryOut(opening.computed(result).get(), piece: nil, newStep: true) else { return }

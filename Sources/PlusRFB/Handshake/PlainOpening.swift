@@ -82,7 +82,7 @@ struct AccountLoginComputation: OpeningComputation {
     let job: AppleDHLogin.Job
     let random: AppleDHLogin.RandomSource
 
-    func run(shouldStop: () -> Bool) -> Result<(any OpeningComputationResult)?, RFBFailure> {
+    func run(shouldStop: @escaping @Sendable () -> Bool) -> Result<(any OpeningComputationResult)?, RFBFailure> {
         Result { () throws(RFBFailure) -> (any OpeningComputationResult)? in
             try AppleDHLogin.reply(job, random: random, shouldStop: shouldStop)
         }

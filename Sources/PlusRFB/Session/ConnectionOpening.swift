@@ -61,17 +61,27 @@ enum OpeningAction {
     case finished(OpeningResult, used: Int)
 }
 
-/// Work an opening hands the link, run on the link's queue while nothing
-/// else of the connection is.
+/// Work an opening hands the link, run on the link's login queue, off the
+/// link's own, while the link goes on taking the stream's events.
 protocol OpeningComputation: Sendable {
     /// The result, or a failure; nil when `shouldStop` said so. Lets go of
-    /// whatever secret the computation holds on every path.
-    func run(shouldStop: () -> Bool) -> Result<(any OpeningComputationResult)?, RFBFailure>
+    /// whatever secret the computation holds on every path. `shouldStop`
+    /// turns true when the owner or the link closes the connection.
+    func run(shouldStop: @escaping @Sendable () -> Bool) -> Result<(any OpeningComputationResult)?, RFBFailure>
 }
 
 /// What an `OpeningComputation` came to. Only the opening that asked for it
 /// knows its type.
-protocol OpeningComputationResult: Sendable {}
+protocol OpeningComputationResult: Sendable {
+    /// Lets go of every secret the result holds. Called on a result that
+    /// arrives after its connection has ended, which nobody reads.
+    func wipe()
+}
+
+extension OpeningComputationResult {
+    /// A result that holds no secret has nothing to let go of.
+    func wipe() {}
+}
 
 /// What the session begins with.
 struct OpeningResult {
