@@ -67,6 +67,15 @@ enum Notes {
         return table
     }
 
+    /// The 512 bytes of the prime as 5.6 prints them.
+    static func primeBytes() throws -> [UInt8] {
+        let lines = try text().components(separatedBy: "\n")
+        guard let start = lines.firstIndex(where: { $0.hasPrefix("**The prime.**") }),
+              let open = lines[start...].firstIndex(of: "```"),
+              let close = lines[(open + 1)...].firstIndex(of: "```") else { throw Missing(what: "the prime") }
+        return lines[(open + 1)..<close].flatMap { hexPairs(Substring($0)) }
+    }
+
     /// The pairs of hexadecimal digits at the start of `text`, up to the
     /// first word that is not one.
     static func hexPairs(_ text: Substring) -> [UInt8] {

@@ -1,0 +1,413 @@
+import CommonCrypto
+import Foundation
+import PlusRFB
+
+/// A Mac played by the tests, in memory: the Mac's side of
+/// docs/protocol/ard.md 3 to 9, written from the notes and sharing no
+/// protocol code with the client (it uses only `BigUInt` and
+/// `MontgomeryModulus`, which are tested on their own). Its RSA key is a
+/// throwaway one of the tests', its account "ann" with the password "xyz",
+/// 1,000 rounds, in the real 4,096-bit group, because the client compares
+/// the prime with its constant.
+///
+/// It answers what the client sends, in order: greeting, list, key reply,
+/// challenge, its proof and SecurityResult, ServerInit, a status notice and
+/// the key change, then records both ways, in which it answers every
+/// request with a Raw picture of what was asked. A fault switch makes it
+/// end, or answer wrongly, at a chosen step.
+final class FakeMac: RemoteByteStream, @unchecked Sendable {
+    enum Fault: Equatable {
+        case none
+        /// Greets with another version.
+        case greeting(String)
+        /// Offers this list of login types.
+        case list([UInt8])
+        /// Closes after the type byte and the key request.
+        case closeAfterKeyRequest
+        /// Never answers the key request.
+        case silentKeyReply
+        /// Sends a key reply the client cannot read.
+        case badKeyReply
+        /// Refuses the account in place of the challenge.
+        case refuseAccount
+        /// Asks for these many rounds.
+        case rounds(UInt64)
+        /// Never answers our proof.
+        case silentAfterProof
+        /// Sends a wrong proof of its own.
+        case wrongProof
+        /// Sends a SecurityResult of 1 after a right proof.
+        case resultNotAccepted
+        /// Sends no key change.
+        case noKeyChange
+        /// Sends a bell in the clear in place of the key change.
+        case bellInTheClear
+        /// Damages its record with this counter.
+        case badRecord(UInt32)
+        /// Sends a second key change after its first picture.
+        case secondKeyChange
+        /// Never answers a request.
+        case noPicture
+    }
+
+    static let width = 64
+    static let height = 48
+    static let salt = [UInt8](repeating: 0x5a, count: 32)
+    static let options = Array("mda=SHA-512,replay_detection,conf+int=ChaCha20-Poly1305,kdf=SALTED-SHA512-PBKDF2".utf8)
+
+    private let lock = NSLock()
+    private var queue: DispatchSerialQueue?
+    private var handler: (@Sendable (RemoteByteStreamEvent) -> Void)?
+    private var outbox: [UInt8] = []
+    private var wanted = 0
+    private var closing = false
+    private var ended = false
+    private var inbox: [UInt8] = []
+    private var stage = 0
+
+    let fault: Fault
+    let password: [UInt8]
+    let key: TestKey
+    /// Every `send` the client made, each as one piece.
+    private(set) var writes: [[UInt8]] = []
+    /// Messages the client sent inside records, in order.
+    private(set) var recordMessages: [[UInt8]] = []
+    /// What a test may read afterwards.
+    private(set) var loginsSeen = 0
+    private(set) var accountName: [UInt8]?
+
+    // The login's state.
+    private let prime = BigUInt(bigEndian: FakeMac.primeBytes)!
+    private lazy var modulus = MontgomeryModulus(prime)!
+    private var verifier = BigUInt(0)
+    private var secret = BigUInt(0)
+    private var hostPublic: [UInt8] = []
+    private var sessionKey: [UInt8] = []
+    private var startBlock: [UInt8] = []
+    private var readChain: CCCryptorRef?
+    private var writeChain: CCCryptorRef?
+    private var readCounter: UInt32 = 0
+    private var writeCounter: UInt32 = 0
+    private var pictures = 0
+
+    static var primeBytes: [UInt8] {
+        // ard.md 5.6, copied here from the notes at run time.
+        (try? Notes.primeBytes()) ?? []
+    }
+
+    init(fault: Fault = .none, password: String = "xyz", key: TestKey = .shared) {
+        self.fault = fault
+        self.password = Array(password.utf8)
+        self.key = key
+    }
+
+    deinit {
+        if let readChain { CCCryptorRelease(readChain) }
+        if let writeChain { CCCryptorRelease(writeChain) }
+    }
+
+    // MARK: RemoteByteStream
+
+    func start(queue: DispatchSerialQueue, handler: @escaping @Sendable (RemoteByteStreamEvent) -> Void) {
+        lock.lock()
+        self.queue = queue
+        self.handler = handler
+        lock.unlock()
+        queue.async { handler(.ready) }
+        lock.lock()
+        if case .greeting(let text) = fault { outbox += Array(text.utf8) } else { outbox += Array("RFB 003.889\n".utf8) }
+        flush()
+        lock.unlock()
+    }
+
+    func receive(maximumLength: Int) {
+        lock.lock()
+        wanted = maximumLength
+        flush()
+        lock.unlock()
+    }
+
+    func send(_ bytes: Data) {
+        lock.lock()
+        let piece = [UInt8](bytes)
+        writes.append(piece)
+        if let queue, let handler, !ended { queue.async { handler(.sent(piece.count)) } }
+        inbox += piece
+        while !closing, step() {}
+        flush()
+        lock.unlock()
+    }
+
+    func cancel() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !ended else { return }
+        ended = true
+        if let queue, let handler { queue.async { handler(.ended(.cancelled)) } }
+    }
+
+    /// Hands what waits to the client, one piece per receive; then the end.
+    private func flush() {
+        guard !ended, let queue, let handler else { return }
+        if wanted > 0, !outbox.isEmpty {
+            let piece = Array(outbox.prefix(wanted))
+            outbox.removeFirst(piece.count)
+            wanted = 0
+            queue.async { handler(.bytes(Data(piece))) }
+        } else if closing, outbox.isEmpty {
+            ended = true
+            queue.async { handler(.ended(.closedByPeer)) }
+        }
+    }
+
+    private func close() {
+        closing = true
+    }
+
+    // MARK: The Mac
+
+    private func take(_ count: Int) -> [UInt8]? {
+        guard inbox.count >= count else { return nil }
+        let bytes = Array(inbox.prefix(count))
+        inbox.removeFirst(count)
+        return bytes
+    }
+
+    private func u32(_ bytes: [UInt8], _ at: Int = 0) -> Int {
+        Int(bytes[at]) << 24 | Int(bytes[at + 1]) << 16 | Int(bytes[at + 2]) << 8 | Int(bytes[at + 3])
+    }
+
+    private func be32(_ value: Int) -> [UInt8] {
+        [UInt8(value >> 24 & 255), UInt8(value >> 16 & 255), UInt8(value >> 8 & 255), UInt8(value & 255)]
+    }
+
+    private func be16(_ value: Int) -> [UInt8] { [UInt8(value >> 8 & 255), UInt8(value & 255)] }
+
+    private func full(_ value: BigUInt) -> [UInt8] { value.bigEndianBytes(count: 512)! }
+
+    private func sha512(_ parts: [UInt8]...) -> [UInt8] {
+        var context = CC_SHA512_CTX()
+        CC_SHA512_Init(&context)
+        for part in parts { _ = CC_SHA512_Update(&context, part, CC_LONG(part.count)) }
+        var out = [UInt8](repeating: 0, count: 64)
+        CC_SHA512_Final(&out, &context)
+        return out
+    }
+
+    private func frame(_ payload: [UInt8]) -> [UInt8] {
+        be32(payload.count + 10) + [0, 0, 0, 2] + be16(payload.count + 4) + be32(payload.count) + payload
+    }
+
+    /// One step of the Mac: true when another may follow.
+    private func step() -> Bool {
+        switch stage {
+        case 0:
+            guard take(12) != nil else { return false }
+            if case .list(let types) = fault { outbox += [UInt8(types.count)] + types } else { outbox += [4, 30, 33, 36, 35] }
+            stage = 1
+        case 1:
+            // The type byte and the key request, in one piece.
+            guard let request = take(15) else { return false }
+            guard request[0] == 33, writes.last?.count == 15 else { close(); return false }
+            loginsSeen += 1
+            switch fault {
+            case .closeAfterKeyRequest: close(); return false
+            case .silentKeyReply: stage = 99; return false
+            case .badKeyReply: outbox += [0, 0, 0, 9, 0, 1, 0, 0, 0, 3, 1, 2, 3]; stage = 99; return false
+            default: break
+            }
+            let der = key.der
+            outbox += be32(der.count + 7) + [0, 1, 0, 0] + be16(der.count) + der + [0]
+            stage = 2
+        case 2:
+            guard inbox.count >= 4, let hello = take(4 + u32(inbox)) else { return false }
+            let block = Array(hello[14..<(14 + 256)])
+            guard let name = key.decrypt(block), name.count >= 11 else { close(); return false }
+            accountName = Array(name[8..<(name.count - 3)])
+            if fault == .refuseAccount {
+                outbox += [0, 0, 0, 6, 0, 0, 0, 2, 0, 0]
+                stage = 99
+                return false
+            }
+            challenge()
+            stage = 3
+        case 3:
+            guard inbox.count >= 4, let message = take(4 + u32(inbox)) else { return false }
+            proofArrived(message)
+            stage = fault == .silentAfterProof ? 99 : 4
+        case 4:
+            guard let init_ = take(1) else { return false }
+            guard init_ == [0xc1] else { close(); return false }
+            let field = [UInt8](repeating: 0, count: 6) + [1, 2, 3, 4, 5, 6] + [UInt8](repeating: 0, count: 10)
+                + Array("Fake".utf8)
+            let format: [UInt8] = [0x20, 0x18, 0, 1, 0, 0xff, 0, 0xff, 0, 0xff, 0x10, 0x08, 0, 0, 0, 0]
+            outbox += be16(Self.width) + be16(Self.height) + format + be32(field.count) + field
+            stage = 5
+        case 5:
+            // Step 8: the viewer description, the encryption request, the
+            // control mode and SetEncodings.
+            guard inbox.count >= 82 + 4 else { return false }
+            let count = Int(inbox[84]) << 8 | Int(inbox[85])
+            guard take(86 + 4 * count) != nil else { return false }
+            outbox += [0x14, 0, 0, 4, 0, 1, 0, 4]
+            switch fault {
+            case .noKeyChange: stage = 99; return false
+            case .bellInTheClear: outbox += [2]; stage = 99; return false
+            default: break
+            }
+            keyChange()
+            stage = 6
+        case 6:
+            guard let followUp = take(8) else { return false }
+            guard followUp == [0x12, 0, 0, 2, 0, 1, 0, 0] else { close(); return false }
+            stage = 7
+        case 7:
+            guard let message = openRecord() else { return false }
+            recordMessages.append(message)
+            answer(message)
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func challenge() {
+        // v from the password, as the Mac keeps it: g^x.
+        var stretched = [UInt8](repeating: 0, count: 128)
+        let rounds: UInt64
+        if case .rounds(let asked) = fault { rounds = asked } else { rounds = 1_000 }
+        _ = CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), password.map { CChar(bitPattern: $0) }, password.count,
+                                 Self.salt, Self.salt.count, CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA512),
+                                 UInt32(min(rounds, 1_000)), &stretched, 128)
+        let x = BigUInt(bigEndian: sha512(Self.salt, sha512([0x3a], stretched)))!
+        let g = BigUInt(5)
+        verifier = modulus.power(g, x, shouldStop: { false })!
+        let k = BigUInt(bigEndian: sha512(Self.primeBytes, full(g)))!
+        var bytes = [UInt8](repeating: 0, count: 64)
+        _ = SecRandomCopyBytes(kSecRandomDefault, 64, &bytes)
+        secret = BigUInt(bigEndian: bytes)!
+        hostPublic = full(modulus.add(modulus.multiply(k, verifier), modulus.power(g, secret, shouldStop: { false })!))
+        var roundBytes: [UInt8] = []
+        for shift in stride(from: 56, through: 0, by: -8) { roundBytes.append(UInt8(rounds >> UInt64(shift) & 255)) }
+        let payload = [0] + be16(512) + Self.primeBytes + [0, 1, 5] + [UInt8(Self.salt.count)] + Self.salt
+            + be16(512) + hostPublic + roundBytes + be16(Self.options.count) + Self.options
+        outbox += frame(payload)
+    }
+
+    private func proofArrived(_ message: [UInt8]) {
+        // The inner part after the envelope's 14 bytes and q's 4.
+        var at = 18
+        func long() -> [UInt8] {
+            let size = Int(message[at]) << 8 | Int(message[at + 1])
+            defer { at += 2 + size }
+            return Array(message[(at + 2)..<(at + 2 + size)])
+        }
+        func short() -> [UInt8] {
+            let size = Int(message[at])
+            defer { at += 1 + size }
+            return Array(message[(at + 1)..<(at + 1 + size)])
+        }
+        let clientPublic = long()
+        let proof = short()
+        let u = BigUInt(bigEndian: sha512(clientPublic, hostPublic))!
+        let a = BigUInt(bigEndian: clientPublic)!
+        let shared = modulus.power(modulus.multiply(a, modulus.power(verifier, u, shouldStop: { false })!), secret,
+                                   shouldStop: { false })!
+        let key = sha512(full(shared))
+        let mixed = zip(sha512(Self.primeBytes), sha512(full(BigUInt(5)))).map { $0 ^ $1 }
+        let expected = sha512(mixed, sha512([]), Self.salt, clientPublic, hostPublic, key)
+        if fault == .silentAfterProof { return }
+        guard proof == expected else {
+            outbox += [0, 0, 0, 6, 0, 0, 0, 2, 0, 0]
+            stage = 99
+            return
+        }
+        var macProof = sha512(clientPublic, proof, key)
+        if fault == .wrongProof { macProof[0] ^= 1 }
+        outbox += frame([64] + macProof + [16] + [UInt8](repeating: 7, count: 16) + [0, 0] + [0, 0, 0, 0])
+        outbox += fault == .resultNotAccepted ? [0, 0, 0, 1] : [0, 0, 0, 0]
+        var digest = [UInt8](repeating: 0, count: 32)
+        CC_SHA256(key, CC_LONG(key.count), &digest)
+        loginKey = Array(digest.prefix(16))
+    }
+
+    private var loginKey: [UInt8] = []
+
+    private func ecb(_ operation: Int, _ block: [UInt8]) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: 16)
+        var moved = 0
+        _ = CCCrypt(CCOperation(operation), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionECBMode), loginKey, 16,
+                    nil, block, 16, &out, 16, &moved)
+        return out
+    }
+
+    private func keyChange(number: Int = 1) {
+        sessionKey = (0..<16).map { UInt8(0x30 + $0) }
+        startBlock = (0..<16).map { UInt8(0x60 + $0) }
+        let change = [0, 0, 0, 1] + [UInt8](repeating: 0, count: 8) + [0, 0, 0x04, 0x4f] + be32(number)
+            + ecb(kCCEncrypt, sessionKey) + ecb(kCCEncrypt, startBlock)
+        outbox += change
+        CCCryptorCreate(CCOperation(kCCDecrypt), CCAlgorithm(kCCAlgorithmAES), 0, sessionKey, 16, startBlock, &readChain)
+        CCCryptorCreate(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES), 0, sessionKey, 16, startBlock, &writeChain)
+    }
+
+    private func sha1(_ parts: [UInt8]...) -> [UInt8] {
+        var context = CC_SHA1_CTX()
+        CC_SHA1_Init(&context)
+        for part in parts { _ = CC_SHA1_Update(&context, part, CC_LONG(part.count)) }
+        var out = [UInt8](repeating: 0, count: 20)
+        CC_SHA1_Final(&out, &context)
+        return out
+    }
+
+    /// One of the client's records, opened; nil until it is whole.
+    private func openRecord() -> [UInt8]? {
+        guard inbox.count >= 2 else { return nil }
+        let size = Int(inbox[0]) << 8 | Int(inbox[1])
+        guard inbox.count >= 2 + size else { return nil }
+        let sealed = Array(inbox[2..<(2 + size)])
+        inbox.removeFirst(2 + size)
+        var plain = [UInt8](repeating: 0, count: size)
+        var moved = 0
+        CCCryptorUpdate(readChain, sealed, size, &plain, size, &moved)
+        guard sha1(be32(Int(readCounter)), Array(plain[0..<(size - 20)])) == Array(plain[(size - 20)...]) else {
+            close()
+            return nil
+        }
+        readCounter += 1
+        let content = Int(plain[0]) << 8 | Int(plain[1])
+        return Array(plain[2..<(2 + content)])
+    }
+
+    /// One message of the Mac's in records of at most 32,768 bytes of
+    /// content each, as a Mac cuts them (9.5).
+    private func sendInRecords(_ message: [UInt8]) {
+        var at = 0
+        repeat {
+            let piece = Array(message[at..<min(message.count, at + 32_768)])
+            at += piece.count
+            let size = (piece.count + 22 + 15) / 16 * 16
+            var plain = be16(piece.count) + piece + [UInt8](repeating: 0xee, count: size - 22 - piece.count)
+            plain += sha1(be32(Int(writeCounter)), plain)
+            var sealed = [UInt8](repeating: 0, count: size)
+            var moved = 0
+            CCCryptorUpdate(writeChain, plain, size, &sealed, size, &moved)
+            if case .badRecord(let counter) = fault, counter == writeCounter { sealed[5] ^= 1 }
+            writeCounter += 1
+            outbox += be16(size) + sealed
+        } while at < message.count
+    }
+
+    private func answer(_ message: [UInt8]) {
+        guard message.first == 3, message.count == 10, fault != .noPicture else { return }
+        // A request: the whole screen as Raw, whatever was asked.
+        let pixels = [UInt8](repeating: 0x40, count: Self.width * Self.height * 4)
+        let update = [0, 0, 0, 1] + be16(0) + be16(0) + be16(Self.width) + be16(Self.height) + [0, 0, 0, 0] + pixels
+        sendInRecords(update)
+        pictures += 1
+        if fault == .secondKeyChange, pictures == 1 {
+            sendInRecords([0, 0, 0, 1] + [UInt8](repeating: 0, count: 8) + [0, 0, 0x04, 0x4f] + be32(2)
+                          + [UInt8](repeating: 9, count: 32))
+        }
+    }
+}
