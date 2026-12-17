@@ -173,7 +173,7 @@ final class ARDAttempts: AttemptPolicy {
             guard proved || wasConnected else { return end(failure) }
             let listed = seen.offered.map { $0.contains(ARDNumbers.LoginType.accountLogin)
                 || $0.contains(ARDNumbers.LoginType.none) } ?? true
-            return sessionEnded(failure, wasConnected: wasConnected, listOffers: listed)
+            return sessionEnded(failure, listOffers: listed)
         }
         let listOffers = seen.offered.map { $0.contains(ARDNumbers.LoginType.accountLogin)
             || $0.contains(ARDNumbers.LoginType.none) } ?? true
@@ -217,7 +217,7 @@ final class ARDAttempts: AttemptPolicy {
             if !retried { return retry() }
             return end(ARDFailure(.serverInit("after a retry"), .hostProved).rfb, offer: listOffers)
         case .noPicture, .session:
-            return sessionEnded(failure, wasConnected: wasConnected, listOffers: listOffers)
+            return sessionEnded(failure, listOffers: listOffers)
         default:
             // Rows 2, 10 to 16 and the credential: refusals, too many
             // rounds, anything after our proof without a right proof from
@@ -231,12 +231,13 @@ final class ARDAttempts: AttemptPolicy {
     /// session once, still encrypted, unless the pin says otherwise (design
     /// 4.12). The basic session is the last encrypted step, so its end is
     /// the end, with the offer: an encrypted session cannot be had here
-    /// (ard.md 29.3 step 2).
-    private func sessionEnded(_ failure: RFBFailure, wasConnected: Bool, listOffers: Bool) -> AttemptDecision {
-        if wasConnected, Self.isConnectionLoss(failure) {
+    /// (ard.md 29.3 step 2). The network's end has no offer, before
+    /// `.connected` as after it (4.12).
+    private func sessionEnded(_ failure: RFBFailure, listOffers: Bool) -> AttemptDecision {
+        if Self.isConnectionLoss(failure) {
             return .end(failure.backendError(host: configuration.host, port: configuration.port))
         }
-        if !isBasic, configuration.mode == .automatic, !Self.isConnectionLoss(failure), logins < Self.maximumLogins {
+        if !isBasic, configuration.mode == .automatic, logins < Self.maximumLogins {
             basicTaken = true
             logins += 1
             return .attempt(parts(.encrypted), mode: mode(.encrypted, notice: "Standard (basic): this Mac sent "

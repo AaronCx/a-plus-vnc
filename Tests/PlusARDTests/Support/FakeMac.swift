@@ -59,6 +59,9 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         /// After its first picture sends an unknown message in a record of
         /// 5,000 bytes, which a client cannot skip (ard.md 10.3 rule 2).
         case garbageAfterPicture
+        /// The network breaks at the session's first message, after the
+        /// login and before the first arm.
+        case networkBreaksAtTheStart
     }
 
     static let width = 64
@@ -186,13 +189,17 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             queue.async { handler(.bytes(Data(piece))) }
         } else if closing, outbox.isEmpty {
             ended = true
-            queue.async { handler(.ended(.closedByPeer)) }
+            let end: RemoteByteStreamEnd = networkBroke ? .failed("the network went away") : .closedByPeer
+            queue.async { handler(.ended(end)) }
         }
     }
 
     private func close() {
         closing = true
     }
+
+    /// The end is the network's, not a close of the Mac's.
+    private var networkBroke = false
 
     // MARK: The Mac
 
@@ -449,6 +456,9 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             sendLayout()
         case 9:
             automaticUpdates += 1
+        case 13 where fault == .networkBreaksAtTheStart:
+            networkBroke = true
+            close()
         case 13 where message.count == 8:
             // The choice of all displays brings no layout by itself (17.2).
             shownDisplay = message[1] != 0 ? nil : UInt32(u32(message, 4))
