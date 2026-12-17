@@ -10,16 +10,18 @@
 ///
 /// The messages of the extensions (SetDesktopSize, the fence,
 /// EnableContinuousUpdates) arrive with the code that may send them.
-enum ClientMessage {
+///
+/// `package`: PlusARD sends RFB's own messages too.
+package enum ClientMessage {
     /// SetPixelFormat (rfb.md 5.1): 20 bytes. Sent exactly once, before the
     /// first request.
-    static func setPixelFormat(_ format: RFBPixelFormat) -> [UInt8] {
+    package static func setPixelFormat(_ format: RFBPixelFormat) -> [UInt8] {
         [RFBNumbers.ClientMessageType.setPixelFormat, 0, 0, 0] + format.wireBytes
     }
 
     /// SetEncodings (rfb.md 5.2): 4 bytes and 4 more for each number, most
     /// preferred first. Nil for a list longer than the 16-bit count can say.
-    static func setEncodings(_ encodings: [Int32]) -> [UInt8]? {
+    package static func setEncodings(_ encodings: [Int32]) -> [UInt8]? {
         guard let count = UInt16(exactly: encodings.count) else { return nil }
         var bytes: [UInt8] = [RFBNumbers.ClientMessageType.setEncodings, 0]
         bytes.reserveCapacity(RFBNumbers.MessageLength.setEncodingsHeader + 4 * encodings.count)
