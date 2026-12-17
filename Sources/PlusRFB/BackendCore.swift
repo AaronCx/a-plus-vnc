@@ -19,6 +19,13 @@ protocol AttemptPolicy: AnyObject {
     /// The attempt in hand ended with `failure`; `wasConnected` says that
     /// the owner had heard `.connected` from this backend.
     func next(after failure: RFBFailure, wasConnected: Bool) -> AttemptDecision
+    /// The host of the attempt in hand proved itself (`.hostProved`), before
+    /// anything that ends that attempt is heard.
+    func hostProved(publicKeyDigest: [UInt8])
+}
+
+extension AttemptPolicy {
+    func hostProved(publicKeyDigest: [UInt8]) {}
 }
 
 /// What an `AttemptPolicy` decided.
@@ -208,12 +215,15 @@ final class BackendCore {
         guard stage != .over else { return }
         if case .state(let state) = event { return move(to: state) }
         if case .ended(let failure) = event { return ended(failure) }
+        // Kept also when the owner has just closed: what was proved stays
+        // proved.
+        if case .hostProved(let digest) = event { return policy?.hostProved(publicKeyDigest: digest) ?? () }
         // The owner has closed the connection: what it was about to say no
         // longer matters.
         guard stage == .open else { return }
         guard let owner else { return }
         switch event {
-        case .state, .ended:
+        case .state, .ended, .hostProved:
             break
         case .credentialNeeded(let request, let ticket):
             ask(request, ticket: ticket, owner: owner)

@@ -14,7 +14,7 @@ import RemoteCore
 /// call that fails has failed for good, and every later call fails the same
 /// way. The answers are `Result`s, not typed throws, so that the requirements
 /// stay plain for every toolchain that builds the package.
-protocol ConnectionOpening: AnyObject {
+package protocol ConnectionOpening: AnyObject {
     /// The next piece of what the host sent.
     func consume(_ piece: Data) -> Result<[OpeningAction], RFBFailure>
     /// The owner's answer to `.askCredential`, or nil when there is none.
@@ -37,7 +37,7 @@ protocol ConnectionOpening: AnyObject {
 }
 
 /// What an opening asks the link to do.
-enum OpeningAction {
+package enum OpeningAction {
     /// Write these bytes, after everything written before.
     case send([UInt8])
     /// Write these bytes after everything written before, in a piece of
@@ -59,6 +59,10 @@ enum OpeningAction {
     /// The opening is over. `used` bytes of the piece were taken; the rest
     /// belongs to the session. Comes only from `consume`.
     case finished(OpeningResult, used: Int)
+    /// The opening has failed for good: the actions before it are carried
+    /// out first, so that an event in front of it (a host's proof) reaches
+    /// the owner before the end of the connection it came on.
+    case fail(RFBFailure)
 }
 
 /// Work an opening hands the link, run on the link's login queue, off the
@@ -84,14 +88,20 @@ extension OpeningComputationResult {
 }
 
 /// What the session begins with.
-struct OpeningResult {
-    var serverInit: ServerInit
+package struct OpeningResult {
+    package var serverInit: ServerInit
     /// Nil: plain RFB from here on. Otherwise every later byte, both ways,
     /// is in this layer's records, from the byte after the opening's last.
-    var records: (any RecordLayer)? = nil
+    package var records: (any RecordLayer)? = nil
     /// What the opening announced in SetEncodings, if it sent one; nil:
     /// the session's own list.
-    var listedEncodings: [Int32]? = nil
+    package var listedEncodings: [Int32]? = nil
+
+    package init(serverInit: ServerInit, records: (any RecordLayer)? = nil, listedEncodings: [Int32]? = nil) {
+        self.serverInit = serverInit
+        self.records = records
+        self.listedEncodings = listedEncodings
+    }
 }
 
 /// A layer that wraps every message of the session in records of its own:
@@ -101,7 +111,7 @@ struct OpeningResult {
 /// Confined to the link's queue. A record is opened only once the one
 /// before it has been framed, so that whatever the framer finds in record k
 /// is acted on before record k + 1 is read.
-protocol RecordLayer: AnyObject {
+package protocol RecordLayer: AnyObject {
     /// Received bytes, cut anywhere.
     func append(_ bytes: ChunkSlice)
     /// The next record's content as a chunk of its own on `ledger`; nil

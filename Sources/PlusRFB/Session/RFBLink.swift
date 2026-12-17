@@ -415,6 +415,8 @@ actor RFBLink {
                 return false
             case .event(let event):
                 delivery.post(event)
+            case .fail(let failure):
+                throw failure
             case .finished(let result, let used):
                 // The rest of the piece is the session's, and with records
                 // the first bytes of the first record (docs/protocol/ard.md

@@ -88,7 +88,7 @@ package struct RFBPixelFormat: Sendable, Equatable {
 
     /// Reads the 16 bytes. Any values are taken as they are: a flag is true
     /// when its byte is not zero, and the padding is not examined.
-    init(reading cursor: inout ByteCursor) throws(RFBFailure) {
+    package init(reading cursor: inout ByteCursor) throws(RFBFailure) {
         bitsPerPixel = try cursor.u8()
         depth = try cursor.u8()
         bigEndian = try cursor.u8() != 0

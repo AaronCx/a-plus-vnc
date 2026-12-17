@@ -20,14 +20,14 @@ package struct RFBLimits: Sendable, Equatable {
     // MARK: The handshake
 
     /// Row 1: this many bytes of a reason string are read and kept.
-    var reasonKeptBytes = 4_096
+    package var reasonKeptBytes = 4_096
     /// Row 1: a reason whose length field is above this is not read at all.
-    var reasonLengthMaximum = 65_536
+    package var reasonLengthMaximum = 65_536
     /// Row 2: this many bytes of the desktop's name are kept; the rest is
     /// read and dropped.
-    var nameKeptBytes = 1_024
+    package var nameKeptBytes = 1_024
     /// Row 2: a name whose length field is above this is a protocol error.
-    var nameLengthMaximum = 65_536
+    package var nameLengthMaximum = 65_536
     /// Row 3: the key sizes of security type 30 that are accepted, in bytes.
     var loginKeyBytes: ClosedRange<Int> = 16...512
     /// Row 4: the most UTF-8 bytes of a name or of a password under type 30.
@@ -156,7 +156,7 @@ package struct RFBLimits: Sendable, Equatable {
     var memory: ChunkLedger?
 
     /// The table of rfb.md 19 as it stands.
-    static let standard = RFBLimits()
+    package static let standard = RFBLimits()
 
     init() {}
 
@@ -183,7 +183,7 @@ package struct RFBLimits: Sendable, Equatable {
 
     /// Row 5. Called for ServerInit and for every resize, before any surface
     /// is allocated.
-    func checkFramebuffer(width: Int, height: Int) throws(RFBFailure) {
+    package func checkFramebuffer(width: Int, height: Int) throws(RFBFailure) {
         guard width >= 1, height >= 1, width <= framebufferSide, height <= framebufferSide else {
             throw .framebufferSize(width: width, height: height)
         }
