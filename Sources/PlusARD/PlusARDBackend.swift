@@ -78,7 +78,7 @@ public final class PlusARDBackend: RemoteDesktopBackend {
     init(configuration: PlusARDConfiguration, options: RFBOptions, limits: ARDLimits,
          factory: @escaping RFBLink.StreamFactory) {
         attempts = ARDAttempts(configuration: configuration, limits: limits)
-        var allowed: RemoteBackendCapabilities = .updateStatistics
+        var allowed: RemoteBackendCapabilities = [.updateStatistics, .displayChoice]
         if configuration.clipboard == .fromMac { allowed.insert(.clipboardReceive) }
         let (parts, mode) = attempts.first()
         core = BackendCore(configuration: PlusRFBConfiguration(host: configuration.host, port: configuration.port),
@@ -109,6 +109,17 @@ public final class PlusARDBackend: RemoteDesktopBackend {
 
     public func scroll(x: Int, y: Int, dx: Int, dy: Int) {
         core.scroll(x: x, y: y, dx: dx, dy: dy)
+    }
+
+    // MARK: Displays
+
+    /// Shows one display of the Mac, or all of them together with nil
+    /// (docs/protocol/ard.md 17.2). Granted with `.displayChoice` once the
+    /// Mac has sent its layout; a Mac that does not switch within 3 seconds
+    /// is told with a mode notice, and the session keeps what it shows.
+    @discardableResult
+    public func chooseDisplay(_ id: UInt32?) -> Bool {
+        core.chooseDisplay(id)
     }
 }
 

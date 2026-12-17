@@ -212,6 +212,14 @@ package final class BackendCore {
         send(input.scrollMessages(x: x, y: y, dx: dx, dy: dy))
     }
 
+    /// False without `.displayChoice`, and before `.connected`; true when
+    /// the request went to the session, which sends it (ard.md 17.2).
+    package func chooseDisplay(_ id: UInt32?) -> Bool {
+        guard stage == .open, acceptsInput, capabilities.contains(.displayChoice), let link else { return false }
+        link.post { $0.ownerRequested(.display(id)) }
+        return true
+    }
+
     /// False as well for a text of more than 1 MiB in the protocol's
     /// Latin-1. A character Latin-1 does not have arrives as a question
     /// mark.

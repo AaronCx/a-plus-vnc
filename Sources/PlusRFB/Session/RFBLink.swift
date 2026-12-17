@@ -191,6 +191,13 @@ package actor RFBLink {
         }
     }
 
+    /// The owner's request, for the session driver to send if it can.
+    func ownerRequested(_ request: OwnerRequest) {
+        guard phase == .running else { return }
+        carryOut(session.ownerRequested(request, context))
+        write()
+    }
+
     /// The owner closes the connection. Nothing here waits: the final state
     /// follows when the stream has ended.
     func stop() {
