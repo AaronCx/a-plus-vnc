@@ -138,6 +138,41 @@ final class BackendCoreTests: XCTestCase {
         withExtendedLifetime(delegate) {}
     }
 
+    /// A drag under way when the attempt ends: the next attempt's host never
+    /// saw the press, so its wheel steps carry no button.
+    func testTheNextAttemptForgetsTheButtonsHeldInTheLast() {
+        let policy = OneRetry()
+        let handshake = ServerBytes.handshake(width: 4, height: 4)
+        let first = ScriptedStream([.send(handshake), .held, .end(.failed("gone"))])
+        let second = ScriptedStream([.send(handshake), .quiet])
+        let next = StreamQueue([first, second])
+        let core = BackendCore(configuration: PlusRFBConfiguration(host: "example.invalid", port: 5999),
+                               options: .standard, makeStream: { () throws(RFBFailure) in next.take() },
+                               policy: policy, allowed: [.updateStatistics])
+        let backend = WrappedBackend(core: core)
+        let recorder = Recorder()
+        backend.delegate = recorder
+        backend.connect()
+        wait { recorder.lines.contains("state connected") }
+        let press = ClientMessage.pointerEvent(mask: RFBNumbers.PointerMask.left, x: 1, y: 1)
+        backend.pointer(x: 1, y: 1, buttons: [.left])
+        wait { first.written.suffix(press.count).elementsEqual(press) }
+        XCTAssertEqual(Array(first.written.suffix(press.count)), press)
+        first.release()
+        wait { recorder.lines.filter { $0 == "state connected" }.count == 2 }
+        XCTAssertEqual(policy.failures, [.transport(.failed("gone"))])
+        backend.scroll(x: 1, y: 1, dx: 0, dy: 1)
+        let wheel = ClientMessage.pointerEvent(mask: RFBNumbers.PointerMask.wheelDown, x: 1, y: 1)
+        let still = ClientMessage.pointerEvent(mask: 0, x: 1, y: 1)
+        // Two PointerEvents at the end, whatever their masks.
+        let pair = wheel.count + still.count
+        wait { second.written.count >= pair && second.written.suffix(pair).first == wheel[0]
+            && second.written.suffix(still.count).first == still[0] }
+        XCTAssertEqual(Array(second.written.suffix(wheel.count + still.count)), wheel + still)
+        backend.disconnect()
+        wait { recorder.lines.last?.hasPrefix("state disconnected") == true }
+    }
+
     func testThePolicysEndIsTheOwnersError() {
         let policy = OneRetry()
         let first = ScriptedStream([.send([1]), .quiet])

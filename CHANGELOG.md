@@ -6,6 +6,9 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusRFB` and `PlusARD`: a new attempt (Standard's way back, or a
+  retry) forgets the buttons the last one held, so a wheel step after it no
+  longer presses a button the host never saw go down.
 - `PlusARD`: the way back (design 4.12). When Standard mode ends for a
   reason of `docs/protocol/ard.md` 10 to 18 (something it cannot read, a
   limit, no first picture, the watchdog) and not for the network's, the
