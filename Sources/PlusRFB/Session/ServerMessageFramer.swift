@@ -57,6 +57,8 @@ enum ResizeCause: Sendable, Equatable {
     /// An ExtendedDesktopSize rectangle (rfb.md 11.1): never answered with
     /// a full request.
     case extended
+    /// A dialect's rectangle that sets the size (docs/protocol/ard.md 17.1).
+    case layout
 }
 
 /// What the framer hands on, in the order of the wire. No case carries bare
@@ -185,6 +187,26 @@ struct ServerMessageFramer {
         case cutTextKept(left: Int, dropped: Int)
         /// Bytes that are read and not kept; then the next message.
         case dropping(left: Int)
+        /// The rest of a dialect message's head, its type byte read.
+        case messageHead(type: UInt8, head: Int, at: Int, width: Int, maximum: Int, kept: Int)
+        /// The head of a dialect rectangle.
+        case rectHead(RectHeader, width: Int, head: Int, at: Int, bound: RectangleShape.DataBound,
+                      delivery: RectangleShape.Delivery)
+        /// The data of a unit, put together in `assembly`.
+        case unitBytes(left: Int, then: UnitEnd)
+        /// The data of a dialect rectangle that is read and dropped; then
+        /// the next rectangle.
+        case rectSkip(left: Int)
+        /// The rest of the record is dropped; the next record begins a
+        /// message.
+        case recordRest
+    }
+
+    /// What follows a unit that is complete.
+    private enum UnitEnd: Equatable {
+        /// A message's unit: so many bytes are then dropped.
+        case message(UInt8, dropped: Int)
+        case rectangle(RectHeader, setsFramebufferSize: Bool)
     }
 
     private let format: RFBPixelFormat
@@ -192,6 +214,7 @@ struct ServerMessageFramer {
     private let listed: ListedExtensions
     private let limits: RFBLimits
     private let ledger: ChunkLedger
+    private let dialect: FramerDialect
 
     /// The framebuffer's size as it stands at this point of the stream.
     private(set) var size: RemotePixelSize
@@ -213,6 +236,23 @@ struct ServerMessageFramer {
     /// put together.
     private var assembly = Data()
     private var failure: RFBFailure?
+    /// A size has been announced, so a surface exists for pixels.
+    private var sizeAnnounced: Bool
+
+    // Records (docs/protocol/ard.md 10.2, 10.3).
+    /// Records taken so far.
+    private var recordNumber = 0
+    /// The record the open update's type byte stood in.
+    private var updateRecord = 0
+    /// The type of the message that began last, for the notes.
+    private var lastType: UInt8 = 0
+    /// After an update was dropped: the next record must begin with a type
+    /// the framer knows.
+    private var needsKnownType = false
+    /// Unknown messages skipped with their records: rule 4 counts them.
+    private(set) var skippedMessages = 0
+    /// Messages that ended before their record did, counted apart.
+    private(set) var misalignedMessages = 0
 
     /// - Parameters:
     ///   - format: the pixel format the client set, which every size of
@@ -220,14 +260,17 @@ struct ServerMessageFramer {
     ///   - size: the framebuffer's size from ServerInit.
     ///   - listed: what the client listed in SetEncodings.
     ///   - ledger: counts a unit the framer has to put together whole.
+    ///   - dialect: what a protocol built on RFB adds; `.plain` adds nothing.
     init(format: RFBPixelFormat, size: RemotePixelSize, listed: ListedExtensions,
-         limits: RFBLimits = .standard, ledger: ChunkLedger) {
+         limits: RFBLimits = .standard, ledger: ChunkLedger, dialect: FramerDialect = .plain) {
         self.format = format
         self.bytesPerPixel = format.bytesPerPixel
         self.size = size
         self.listed = listed
         self.limits = limits
         self.ledger = ledger
+        self.dialect = dialect
+        sizeAnnounced = !dialect.defersInitialSize
         partial.reserveCapacity(RFBNumbers.MessageLength.rectangleHeader)
     }
 
@@ -251,13 +294,15 @@ struct ServerMessageFramer {
                           emit: (FramedItem) throws(RFBFailure) -> Void) throws(RFBFailure) {
         if let failure { throw failure }
         // A format whose pixel has no size the protocol knows cannot be
-        // framed: the client never sets one.
-        guard bytesPerPixel > 0 else {
+        // framed: the client never sets one. A dialect of records is fed by
+        // `consumeRecord` only.
+        guard bytesPerPixel > 0, !dialect.recordBoundaries else {
             failure = .internalError
             throw .internalError
         }
         do {
-            try run(bytes, emit)
+            // Only a dialect of records has items of its own to hand on.
+            try run(bytes, emit, { _ throws(RFBFailure) in throw .internalError }, inRecord: false)
         } catch {
             // `run` throws `RFBFailure` and nothing else.
             failure = error
@@ -265,8 +310,32 @@ struct ServerMessageFramer {
         }
     }
 
-    private mutating func run(_ bytes: ChunkSlice,
-                              _ emit: (FramedItem) throws(RFBFailure) -> Void) throws(RFBFailure) {
+    /// Takes the content of exactly one record (docs/protocol/ard.md 9.5,
+    /// 10.2, 10.3): the framer's items through `emit`, the dialect's
+    /// through `extra`, both in the order of the wire. A message may run on
+    /// into later records; an unknown message that begins a small record is
+    /// skipped with it, and a message that ends before its record does has
+    /// the rest of the record dropped, as the table of the design says.
+    mutating func consumeRecord(_ body: ChunkSlice, emit: (FramedItem) throws(RFBFailure) -> Void,
+                                extra: (DialectItem) throws(RFBFailure) -> Void) throws(RFBFailure) {
+        if let failure { throw failure }
+        guard bytesPerPixel > 0, dialect.recordBoundaries else {
+            failure = .internalError
+            throw .internalError
+        }
+        recordNumber &+= 1
+        do {
+            try run(body, emit, extra, inRecord: true)
+            if state == .recordRest { state = .messageType }
+        } catch {
+            failure = error
+            throw error
+        }
+    }
+
+    private mutating func run(_ bytes: ChunkSlice, _ emit: (FramedItem) throws(RFBFailure) -> Void,
+                              _ extra: (DialectItem) throws(RFBFailure) -> Void,
+                              inRecord: Bool) throws(RFBFailure) {
         let total = bytes.count
         var at = 0
         /// Where, in this chunk, the bytes of the open rectangle that have
@@ -276,11 +345,22 @@ struct ServerMessageFramer {
         while at < total {
             switch state {
             case .messageType:
+                if inRecord, at > 0 {
+                    // ard.md 10.2: a message that began a record ended
+                    // before a record did. Not an error; the rest is no
+                    // message, since a record never holds two.
+                    misalignedMessages += 1
+                    try extra(.recordNote(.misaligned(type: lastType, left: total - at)))
+                    at = total
+                    break
+                }
                 let type = try byte(bytes, &at)
+                lastType = type
                 switch type {
                 case RFBNumbers.ServerMessageType.framebufferUpdate:
                     inUpdate = true
                     updateBytes = 1
+                    updateRecord = recordNumber
                     state = .updateHeader
                 case RFBNumbers.ServerMessageType.setColourMapEntries:
                     state = .colourMapHeader
@@ -289,10 +369,9 @@ struct ServerMessageFramer {
                 case RFBNumbers.ServerMessageType.serverCutText:
                     state = .cutTextHeader
                 default:
-                    // rfb.md 6.5: any other type belongs to an extension the
-                    // client did not announce, and its size is unknown.
-                    throw .protocolError("unknown message type \(type)")
+                    try dialectMessage(type, total: total, &at, extra, inRecord: inRecord)
                 }
+                needsKnownType = false
 
             case .updateHeader:
                 guard var cursor = field(3, bytes, &at) else { break }
@@ -314,7 +393,7 @@ struct ServerMessageFramer {
                                         width: Int(try cursor.u16()), height: Int(try cursor.u16()),
                                         encoding: try cursor.s32())
                 rectsLeft -= 1
-                try beginRect(header, emit)
+                try beginRect(header, emit, extra, inRecord: inRecord)
 
             case .copySource(let header):
                 guard var cursor = field(RFBNumbers.MessageLength.copyRectSource, bytes, &at) else { break }
@@ -465,6 +544,53 @@ struct ServerMessageFramer {
                 let taken = min(left, total - at)
                 at += taken
                 drop(left - taken)
+
+            case .messageHead(let type, let head, let offset, let width, let maximum, let kept):
+                guard let field = fieldData(head - 1, bytes, &at) else { break }
+                assembly = Data([type])
+                assembly.append(field)
+                let length = Self.bigEndian(assembly, at: offset, width: width)
+                guard length <= maximum else {
+                    assembly = Data()
+                    throw .protocolError("message \(type): length \(length) above \(maximum)")
+                }
+                let keep = min(length, max(0, kept))
+                try unitData(keep, then: .message(type, dropped: length - keep), emit, extra)
+
+            case .rectHead(let header, let width, let head, let offset, let bound, let delivery):
+                guard let field = fieldData(head, bytes, &at) else { break }
+                let length = Self.bigEndian(field, at: offset, width: width)
+                if case .perPixel(let factor, let slack, let side) = bound {
+                    // Each side is checked first, so the product stays far
+                    // inside an Int.
+                    guard header.width <= side, header.height <= side,
+                          length <= header.width * header.height * factor + slack else {
+                        throw .protocolError("encoding \(header.encoding), \(Self.place(header)): length \(length) above its bound")
+                    }
+                }
+                try extensionData(header, head: field, length: length, delivery, emit, extra)
+
+            case .unitBytes(let left, let then):
+                let taken = min(left, total - at)
+                assembly.append(bytes.sub(at..<at + taken).bytes)
+                advance(&at, by: taken)
+                if taken == left {
+                    try finishUnit(then, emit, extra)
+                } else {
+                    state = .unitBytes(left: left - taken, then: then)
+                }
+
+            case .rectSkip(let left):
+                let taken = min(left, total - at)
+                advance(&at, by: taken)
+                if taken == left {
+                    try afterRect(emit)
+                } else {
+                    state = .rectSkip(left: left - taken)
+                }
+
+            case .recordRest:
+                at = total
             }
         }
         // The chunk ends inside a rectangle: what it held of it is passed
@@ -474,15 +600,20 @@ struct ServerMessageFramer {
 
     // MARK: Rectangles
 
-    private mutating func beginRect(_ header: RectHeader,
-                                    _ emit: (FramedItem) throws(RFBFailure) -> Void) throws(RFBFailure) {
+    private mutating func beginRect(_ header: RectHeader, _ emit: (FramedItem) throws(RFBFailure) -> Void,
+                                    _ extra: (DialectItem) throws(RFBFailure) -> Void,
+                                    inRecord: Bool) throws(RFBFailure) {
+        if let shape = dialect.rectangles[header.encoding] {
+            return try beginExtension(header, shape, emit, extra)
+        }
         // rfb.md 2.4: a server may use only what the client listed, and
         // Raw.
         guard listed.lists(header.encoding) else {
-            throw .protocolError("unknown encoding \(header.encoding), \(Self.place(header))")
+            return try unknownEncoding(header, emit, extra, inRecord: inRecord)
         }
         switch header.encoding {
         case RFBNumbers.Encoding.raw:
+            try announceSize(emit)
             try checkInside(header, "Raw")
             // Inside the framebuffer, so at most its pixels, each of at
             // most 4 bytes: no product here can overflow.
@@ -491,10 +622,12 @@ struct ServerMessageFramer {
             try open(length, emit)
 
         case RFBNumbers.Encoding.copyRect:
+            try announceSize(emit)
             try checkInside(header, "CopyRect")
             state = .copySource(header)
 
         case RFBNumbers.Encoding.hextile:
+            try announceSize(emit)
             try checkInside(header, "Hextile")
             try emit(.rectBegin(header, .hextile))
             walk = HextileTile.Walk(width: header.width, height: header.height)
@@ -505,6 +638,7 @@ struct ServerMessageFramer {
             }
 
         case RFBNumbers.Encoding.zrle:
+            try announceSize(emit)
             try checkInside(header, "ZRLE")
             state = .zrleLength(header)
 
@@ -530,7 +664,12 @@ struct ServerMessageFramer {
                 // Row 5: before a surface is allocated for it.
                 try limits.checkFramebuffer(width: header.width, height: header.height)
                 size = RemotePixelSize(width: header.width, height: header.height)
+                sizeAnnounced = true
                 try emit(.resize(size, .desktopSize))
+            }
+            if dialect.reportsEveryDesktopSize {
+                // ard.md 11.3: the same size counts too.
+                try extra(.desktopSize(RemotePixelSize(width: header.width, height: header.height)))
             }
             try afterRect(emit)
 
@@ -541,7 +680,145 @@ struct ServerMessageFramer {
 
         default:
             // Listed, and this build has no reader for it.
+            try unknownEncoding(header, emit, extra, inRecord: inRecord)
+        }
+    }
+
+    /// An encoding the framer cannot read. In a stream it ends the
+    /// connection. In records (ard.md 10.3), in an update that began in the
+    /// record the header stands in, the rest of that record is dropped, the
+    /// update ends there and a request for everything is owed; the next
+    /// record must then begin with a type the framer knows.
+    private mutating func unknownEncoding(_ header: RectHeader, _ emit: (FramedItem) throws(RFBFailure) -> Void,
+                                          _ extra: (DialectItem) throws(RFBFailure) -> Void,
+                                          inRecord: Bool) throws(RFBFailure) {
+        guard inRecord, updateRecord == recordNumber else {
             throw .protocolError("unknown encoding \(header.encoding), \(Self.place(header))")
+        }
+        try extra(.recordNote(.unknownEncoding(header)))
+        try endUpdate(emit)
+        state = .recordRest
+        needsKnownType = true
+        try extra(.fullRequestOwed)
+    }
+
+    /// A message type beyond RFB's four.
+    private mutating func dialectMessage(_ type: UInt8, total: Int, _ at: inout Int,
+                                         _ extra: (DialectItem) throws(RFBFailure) -> Void,
+                                         inRecord: Bool) throws(RFBFailure) {
+        // Only the first byte of a record can begin a message here.
+        let beginsRecord = inRecord && at == 1
+        switch dialect.messages[type] {
+        case .lengthInHead(let head, let offset, let width, let maximum, let kept)?:
+            state = .messageHead(type: type, head: head, at: offset, width: width, maximum: maximum, kept: kept)
+        case .wholeRecord?:
+            // ard.md 10.3: it ends with the record it begins.
+            guard beginsRecord else { throw .protocolError("message \(type) does not begin a record") }
+            try extra(.extensionSkipped(kind: .message(type), bytes: total))
+            at = total
+        case nil:
+            // rfb.md 6.5: any other type belongs to an extension the client
+            // did not announce, and its size is unknown. In records, ard.md
+            // 10.3 rules 1 to 4.
+            guard beginsRecord, !needsKnownType else { throw .protocolError("unknown message type \(type)") }
+            guard total <= dialect.unknownMessageRecordMaximum else {
+                throw .protocolError("unknown message type \(type) in a record of \(total) bytes")
+            }
+            skippedMessages += 1
+            guard skippedMessages <= dialect.skippedMessageMaximum else {
+                throw .protocolError("unknown message type \(type): more than \(dialect.skippedMessageMaximum) skipped")
+            }
+            try extra(.recordNote(.skipped(type: type, size: total)))
+            at = total
+        }
+    }
+
+    /// A dialect rectangle begins. Its four numbers are not checked as a
+    /// place: they are the dialect's to read.
+    private mutating func beginExtension(_ header: RectHeader, _ shape: RectangleShape,
+                                         _ emit: (FramedItem) throws(RFBFailure) -> Void,
+                                         _ extra: (DialectItem) throws(RFBFailure) -> Void) throws(RFBFailure) {
+        switch shape {
+        case .lengthPrefixed(let width, let head, let offset, let bound, let delivery):
+            state = .rectHead(header, width: width, head: head, at: offset, bound: bound, delivery: delivery)
+        case .fixed(let length, let delivery):
+            try extensionData(header, head: Data(), length: max(0, length), delivery, emit, extra)
+        case .empty(let delivery):
+            try extensionData(header, head: Data(), length: 0, delivery, emit, extra)
+        }
+    }
+
+    /// The data of a dialect rectangle, its head read.
+    private mutating func extensionData(_ header: RectHeader, head: Data, length: Int,
+                                        _ delivery: RectangleShape.Delivery,
+                                        _ emit: (FramedItem) throws(RFBFailure) -> Void,
+                                        _ extra: (DialectItem) throws(RFBFailure) -> Void) throws(RFBFailure) {
+        switch delivery {
+        case .unit(let maximum, let setsSize) where head.count + length <= maximum:
+            assembly = head
+            try unitData(length, then: .rectangle(header, setsFramebufferSize: setsSize), emit, extra)
+        case .unit:
+            try extra(.extensionSkipped(kind: .rectangle(header), bytes: head.count + length))
+            try skipRect(length, emit)
+        case .skip(let fullRequestAfter):
+            try extra(.extensionSkipped(kind: .rectangle(header), bytes: head.count + length))
+            if fullRequestAfter { try extra(.fullRequestOwed) }
+            try skipRect(length, emit)
+        }
+    }
+
+    /// `length` more bytes of the unit in `assembly`.
+    private mutating func unitData(_ length: Int, then: UnitEnd, _ emit: (FramedItem) throws(RFBFailure) -> Void,
+                                   _ extra: (DialectItem) throws(RFBFailure) -> Void) throws(RFBFailure) {
+        if length > 0 {
+            state = .unitBytes(left: length, then: then)
+        } else {
+            try finishUnit(then, emit, extra)
+        }
+    }
+
+    private mutating func finishUnit(_ then: UnitEnd, _ emit: (FramedItem) throws(RFBFailure) -> Void,
+                                     _ extra: (DialectItem) throws(RFBFailure) -> Void) throws(RFBFailure) {
+        let unit = Chunk(assembly, ledger: ledger)
+        assembly = Data()
+        switch then {
+        case .message(let type, let dropped):
+            try extra(.extensionUnit(ExtensionUnit(kind: .message(type), bytes: unit.whole)))
+            drop(dropped)
+        case .rectangle(let header, let setsSize):
+            if setsSize { try sizeFromUnit(unit, emit) }
+            try extra(.extensionUnit(ExtensionUnit(kind: .rectangle(header), bytes: unit.whole)))
+            try afterRect(emit)
+        }
+    }
+
+    /// The size a unit names, announced when it is new, or when no size
+    /// has been announced yet (ard.md 17.1).
+    private mutating func sizeFromUnit(_ unit: Chunk, _ emit: (FramedItem) throws(RFBFailure) -> Void) throws(RFBFailure) {
+        let reader = dialect.framebufferSize
+        guard let named = unit.whole.withBytes({ reader($0) }) else { return }
+        guard named != size || !sizeAnnounced else { return }
+        // rfb.md 19, row 5: before a surface is allocated for it.
+        try limits.checkFramebuffer(width: named.width, height: named.height)
+        size = named
+        sizeAnnounced = true
+        try emit(.resize(named, .layout))
+    }
+
+    /// Before the first pixel rectangle, when the dialect defers it:
+    /// ServerInit's size (ard.md 17.1).
+    private mutating func announceSize(_ emit: (FramedItem) throws(RFBFailure) -> Void) throws(RFBFailure) {
+        guard !sizeAnnounced else { return }
+        sizeAnnounced = true
+        try emit(.resize(size, .initial))
+    }
+
+    /// `length` bytes of a dialect rectangle that are read and dropped.
+    private mutating func skipRect(_ length: Int, _ emit: (FramedItem) throws(RFBFailure) -> Void) throws(RFBFailure) {
+        if length > 0 {
+            state = .rectSkip(left: length)
+        } else {
+            try afterRect(emit)
         }
     }
 
@@ -637,6 +914,33 @@ struct ServerMessageFramer {
         let cursor = ByteCursor(Data(partial))
         partial.removeAll(keepingCapacity: true)
         return cursor
+    }
+
+    /// The next `count` bytes as they are, or nil when they have not all
+    /// arrived, as `field` keeps them.
+    private mutating func fieldData(_ count: Int, _ bytes: ChunkSlice, _ at: inout Int) -> Data? {
+        let available = bytes.count - at
+        if partial.isEmpty, available >= count {
+            let data = bytes.sub(at..<at + count).bytes
+            advance(&at, by: count)
+            return data
+        }
+        let taken = min(count - partial.count, available)
+        partial.append(contentsOf: bytes.sub(at..<at + taken).bytes)
+        advance(&at, by: taken)
+        guard partial.count == count else { return nil }
+        let data = Data(partial)
+        partial.removeAll(keepingCapacity: true)
+        return data
+    }
+
+    /// A big-endian number of `width` bytes at `offset` of `data`; 0 where
+    /// `data` is too short, which a dialect's shape never lets happen.
+    private static func bigEndian(_ data: Data, at offset: Int, width: Int) -> Int {
+        guard offset >= 0, width > 0, width <= 4, offset + width <= data.count else { return 0 }
+        var value = 0
+        for index in 0..<width { value = value << 8 | Int(data[data.startIndex + offset + index]) }
+        return value
     }
 
     /// Moves on in the chunk, and counts the bytes for the open update.
