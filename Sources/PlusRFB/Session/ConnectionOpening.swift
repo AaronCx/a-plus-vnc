@@ -34,6 +34,9 @@ package protocol ConnectionOpening: AnyObject {
     /// the opening last sent something or was last given an answer or a
     /// result. Nil: only the handshake's overall limit (rfb.md 19, row 34).
     var waitLimit: UInt64? { get }
+    /// The link is closing, for the owner or for a failure: every secret
+    /// the opening holds is wiped now, not when the link lets go of it.
+    func cancel()
 }
 
 /// What an opening asks the link to do.

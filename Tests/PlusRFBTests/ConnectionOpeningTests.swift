@@ -1,5 +1,6 @@
 import Foundation
 import RemoteCore
+import Synchronization
 import XCTest
 @testable import PlusRFB
 
@@ -40,11 +41,13 @@ final class ConnectionOpeningTests: XCTestCase {
         let limit: UInt64?
         let computesForever: Bool
         let deafSeconds: Double
+        let cancels: Cancels?
 
-        init(limit: UInt64? = nil, computesForever: Bool = false, deafSeconds: Double = 0) {
+        init(limit: UInt64? = nil, computesForever: Bool = false, deafSeconds: Double = 0, cancels: Cancels? = nil) {
             self.limit = limit
             self.computesForever = computesForever
             self.deafSeconds = deafSeconds
+            self.cancels = cancels
         }
 
         func consume(_ piece: Data) -> Result<[OpeningAction], RFBFailure> {
@@ -85,6 +88,12 @@ final class ConnectionOpeningTests: XCTestCase {
         func timeIsUp() -> RFBFailure { .protocolError("the test step waited too long") }
         var awaiting: RFBFailure.Step { stage < 2 ? .credential : .serverInit }
         var waitLimit: UInt64? { limit }
+        func cancel() { cancels?.count.withLock { $0 += 1 } }
+    }
+
+    /// How often the link cancelled an opening.
+    private final class Cancels: Sendable {
+        let count = Mutex(0)
     }
 
     private func run(_ steps: [ScriptedStream.Step], answer: RecordingDelegate.Answer = .give(.password("pw")),
@@ -145,6 +154,21 @@ final class ConnectionOpeningTests: XCTestCase {
         backend.disconnect()
         wait { delegate.end != nil }
         XCTAssertEqual(delegate.end, .some(nil))
+    }
+
+    func testTheOwnersCloseCancelsTheOpeningAtOnce() {
+        let cancels = Cancels()
+        let (_, delegate, backend) = run(
+            [.send(Array("OPEN".utf8)), .quiet], answer: .later,
+            opening: { _ in TestOpening(cancels: cancels) })
+        wait { delegate.openRequest != nil }
+        XCTAssertEqual(cancels.count.withLock { $0 }, 0)
+        backend.disconnect()
+        wait { delegate.end != nil }
+        XCTAssertEqual(delegate.end, .some(nil))
+        // While the backend, and with it the link, is still held.
+        XCTAssertEqual(cancels.count.withLock { $0 }, 1)
+        withExtendedLifetime(backend) {}
     }
 
     func testAComputationStopsWhenTheOwnerCloses() {

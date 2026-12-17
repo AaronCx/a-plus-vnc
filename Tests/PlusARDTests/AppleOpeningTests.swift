@@ -337,6 +337,26 @@ final class AppleOpeningTests: XCTestCase {
         XCTAssertEqual(closed.ardFailure?.category, .authentication)
     }
 
+    /// The password waits in the opening from the owner's answer to the
+    /// challenge: a cancel wipes it at once, and so does letting go.
+    func testACancelOrTheEndOfTheOpeningWipesThePasswordThatWaits() {
+        let upToTheHello = greeting + list + keyReply
+        let cancelled = OpeningDriver(opening())
+        cancelled.feed(upToTheHello)
+        XCTAssertEqual(cancelled.asked, 1)
+        guard case .namePassword(_, let password)? = cancelled.lastCredential else { return XCTFail("no credential") }
+        XCTAssertFalse(isWiped(password))
+        cancelled.opening.cancel()
+        XCTAssertTrue(isWiped(password))
+        guard case .failure = cancelled.opening.consume(Data(challenge)) else { return XCTFail("it went on") }
+        var released: OpeningDriver? = OpeningDriver(opening())
+        released?.feed(upToTheHello)
+        guard case .namePassword(_, let kept)? = released?.lastCredential else { return XCTFail("no credential") }
+        XCTAssertFalse(isWiped(kept))
+        released = nil
+        XCTAssertTrue(isWiped(kept))
+    }
+
     func testAFailureAfterOurProofWipesTheLoginKey() {
         let driver = OpeningDriver(opening())
         driver.feed(upToTheProof + [0, 0, 0, 1])

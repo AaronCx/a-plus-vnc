@@ -74,6 +74,10 @@ package final class PlainOpening: ConnectionOpening {
     package var awaiting: RFBFailure.Step { machine.awaiting }
 
     package var waitLimit: UInt64? { nil }
+
+    /// Nothing to wipe: the machine keeps no answer between calls, it
+    /// wipes it or hands it to the account login's computation.
+    package func cancel() {}
 }
 
 /// The account login, computed by `AppleDHLogin.reply`. Its job's buffers

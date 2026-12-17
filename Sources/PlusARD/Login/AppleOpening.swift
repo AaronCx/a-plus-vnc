@@ -80,8 +80,7 @@ final class AppleOpening: ConnectionOpening {
     }
 
     deinit {
-        expectedHostProof?.wipe()
-        loginKey?.wipe()
+        wipe()
     }
 
     // MARK: ConnectionOpening
@@ -221,6 +220,12 @@ final class AppleOpening: ConnectionOpening {
         case .serverInitFixed, .serverName, .clear, .finished: return .serverInit
         default: return .credential
         }
+    }
+
+    /// Wiped, and failed for good: nothing goes on with wiped secrets.
+    func cancel() {
+        if failure == nil { failure = .internalError }
+        wipe()
     }
 
     var waitLimit: UInt64? {

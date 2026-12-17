@@ -50,6 +50,7 @@ final class BackendCoreTests: XCTestCase {
         func timeIsUp() -> RFBFailure { .handshakeTimeout(.version) }
         var awaiting: RFBFailure.Step { .version }
         var waitLimit: UInt64? { nil }
+        func cancel() {}
     }
 
     /// One retry with RFB's parts, then the end with its own sentence.
