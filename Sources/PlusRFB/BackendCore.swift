@@ -98,6 +98,11 @@ package final class BackendCore {
     private var attempt = 0
     /// The owner has heard `.connected`.
     private var hasConnected = false
+    /// The attempt in hand has reported `.connected`: input goes to its
+    /// link from then on, and never before (the interface's promise; a
+    /// session whose start changes the framebuffer's size, as Apple's does,
+    /// docs/protocol/ard.md 17.3, would place an earlier click wrongly).
+    private var acceptsInput = false
     /// The sink of `delivery` still has this connection as its source.
     private var isAttached = false
     private var input: InputEncoder
@@ -218,10 +223,10 @@ package final class BackendCore {
         return true
     }
 
-    /// One call's whole messages. Dropped by the link unless the session is
-    /// up.
+    /// One call's whole messages. Dropped unless the attempt in hand has
+    /// reported `.connected`, and by the link unless the session is up.
     private func send(_ messages: [[UInt8]]) {
-        guard stage == .open, messages.contains(where: { !$0.isEmpty }) else { return }
+        guard stage == .open, acceptsInput, messages.contains(where: { !$0.isEmpty }) else { return }
         link?.post { $0.send(messages) }
     }
 
@@ -307,6 +312,9 @@ package final class BackendCore {
         delivery?.stop.set()
         detach()
         capabilities = allowed.intersection(.updateStatistics)
+        // The next attempt says again where input goes.
+        acceptsInput = false
+        input.pointerSpace = nil
         let delivery = begin(parts)
         if let mode { delivery.post(.mode(mode)) }
         if hasConnected { delivery.post(.state(.connecting)) }
@@ -330,8 +338,9 @@ package final class BackendCore {
             capabilities = allowed.intersection(.updateStatistics)
         case .connected:
             hasConnected = true
+            acceptsInput = true
         case .connecting, .disconnecting:
-            break
+            acceptsInput = false
         }
         guard let owner else { return }
         delegate?.backend(owner, didChangeState: state)
