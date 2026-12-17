@@ -234,3 +234,12 @@ loopback address is refused.
 ```sh
 PLUSRFB_LIVE_MAC=127.0.0.1:<port> PLUSRFB_LIVE_MAC_LOGIN=<path of the file> swift test --filter LiveMacLoginTests
 ```
+
+The same for PlusARD's login of type 33 and its basic session, with the same
+login file, through a forward to the Mac's screen sharing port. It makes one
+login, sends no key, no pointer event and no clipboard text, and prints
+steps and sizes only, in lines that begin `live-ard:`.
+
+```sh
+PLUSARD_LIVE_MAC=127.0.0.1:<port> PLUSRFB_LIVE_MAC_LOGIN=<path of the file> swift test --filter LiveARDLoginTests
+```

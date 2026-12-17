@@ -56,7 +56,9 @@ let package = Package(
         ),
         .testTarget(
             name: "PlusRFBTests",
-            dependencies: ["PlusRFB"],
+            // PlusARD for its live test of a Mac, which shares the login
+            // file's reader and the loopback rule with PlusRFB's own.
+            dependencies: ["PlusRFB", "PlusARD"],
             // Recorded connections to real servers, each with its note, and
             // copied as they are: rule 8 of CLAUDE.md.
             resources: [.copy("Captures")],
