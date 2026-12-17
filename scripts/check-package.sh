@@ -18,7 +18,9 @@
 #   5. nothing personal or machine-specific in any file;
 #   6. nothing in the tree that a host repository would ignore or reject;
 #   7. recorded connections: each has a note that describes this very file,
-#      none is large, and nothing else lies among them.
+#      none is large, and nothing else lies among them;
+#   8. the boundary between the clients: none of Apple's encoding numbers in
+#      Sources/PlusRFB, and no system pasteboard read in Sources/.
 #
 # Usage: scripts/check-package.sh   (from anywhere; it finds its own folder)
 #
@@ -301,6 +303,30 @@ while IFS= read -r file; do
 done <<<"$among_captures"
 [[ $captures_size -le $captures_limit ]] \
     || report "the recordings are $captures_size bytes together; at most $captures_limit."
+
+# 8. The boundary between the clients (CLAUDE.md, "PlusRFB files that follow
+#    ard.md"). PlusRFB serves both clients and names none of Apple's encoding
+#    numbers, spelled as an encoding number is: 1010, 1011 and 1100 to 1110,
+#    with or without the digit separator. And no source reads a system
+#    pasteboard: clipboard text comes and goes through the interface.
+apple_encoding='(^|[^0-9A-Za-z_.])1_?(010|011|10[0-9]|110)([^0-9A-Za-z_.]|$)'
+boundary=$(printf '%s\n' "$swift_files" | while IFS= read -r file; do
+    # An if, not a case: bash 3.2 misreads a case inside $( ).
+    if [[ "$file" == Sources/PlusRFB/* ]]; then
+        { grep -nE -- "$apple_encoding" "$file" || true; } | while IFS= read -r hit; do
+            echo "$file:${hit%%:*}: names one of Apple's encoding numbers, which belong in PlusARD."
+        done
+    fi
+    if [[ "$file" == Sources/* ]]; then
+        { grep -nE -- '(UI|NS)Pasteboard' "$file" || true; } | while IFS= read -r hit; do
+            echo "$file:${hit%%:*}: reads a system pasteboard; clipboard text goes through the interface."
+        done
+    fi
+done)
+while IFS= read -r line; do
+    if [[ -z "$line" ]]; then continue; fi
+    report "$line"
+done <<<"$boundary"
 
 if [[ $fail -eq 0 ]]; then
     echo "OK: PlusRemote keeps its own rules ($(printf '%s\n' "$swift_files" | grep -c . || true) Swift files)."

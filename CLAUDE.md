@@ -86,21 +86,19 @@ because Apple's protocol needs them, so a change to the section of
 request that changes one of these sections of the notes is reviewed together
 with the PlusRFB file it moves.
 
-This table is a plan: the declarations it names come with the next pull
-request that changes PlusRFB for PlusARD, each with a comment that names its
-section of `ard.md`, and `scripts/check-package.sh` is then to check that
-`Sources/PlusRFB` holds none of Apple's encoding numbers. Until then, of
-the declarations in the table only `AppleKeyMap` exists, without that
-comment.
+Each declaration the table names has a comment that names its section of
+`ard.md`. `scripts/check-package.sh` checks that `Sources/PlusRFB` holds
+none of Apple's encoding numbers (1010, 1011, 1100 to 1110) and that no
+source of the package reads a system pasteboard.
 
 | Section of `ard.md` | PlusRFB file that follows it |
 |---|---|
 | 3.2 rules 1 to 4 (where records begin), 5.2 (one piece) | `Sources/PlusRFB/Session/RFBLink.swift`: `finished`, `sendAlone` |
-| 9.5, 10.2, 10.3 (records and messages, skipping, misaligned messages) | `Sources/PlusRFB/Session/ServerMessageFramer.swift`: `consumeRecord` and its rules, `MessageShape.wholeRecord`, `Delivery.skip(fullRequestAfter:)` |
+| 9.5, 10.2, 10.3 (records and messages, skipping, misaligned messages) | `Sources/PlusRFB/Session/ServerMessageFramer.swift`: `consumeRecord` and its rules; `Sources/PlusRFB/Session/FramerDialect.swift`: `MessageShape.wholeRecord`, `Delivery.skip(fullRequestAfter:)` |
 | 11.2, 11.4 (automatic updates cannot be stopped; reading limits hold the Mac back) | `Sources/PlusRFB/Session/FlowController.swift`: `hostDrivesUpdates(canStop:)` |
-| 17.1 (the layout sets the framebuffer's size) | `Sources/PlusRFB/Session/ServerMessageFramer.swift`: `framebufferSize`, `ResizeCause.layout` |
-| 11.3 (every DesktopSize counts) | `Sources/PlusRFB/Session/ServerMessageFramer.swift`: `reportsEveryDesktopSize` |
-| 5.7, 32 row 87 (arithmetic off the link, its time not counted) | `Sources/PlusRFB/Session/RFBLink.swift`: the login queue |
+| 17.1 (the layout sets the framebuffer's size) | `Sources/PlusRFB/Session/FramerDialect.swift`: `framebufferSize`, `defersInitialSize`; `Sources/PlusRFB/Session/ServerMessageFramer.swift`: `ResizeCause.layout` |
+| 11.3 (every DesktopSize counts) | `Sources/PlusRFB/Session/FramerDialect.swift`: `reportsEveryDesktopSize` |
+| 5.7, 32 row 87 (arithmetic off the link, its time not counted) | `Sources/PlusRFB/Session/RFBLink.swift`: the login queue (`compute`) |
 | 15.2 (pointer space) | `Sources/PlusRFB/Input/InputEncoder.swift`: `pointerSpace` |
 | 14.2 (modifier keysyms) | `Sources/PlusRFB/Input/InputEncoder.swift`: `AppleKeyMap` |
 
@@ -179,7 +177,7 @@ host's own names) and says how in its own documents, never in these.
 In this folder, needing nothing outside it:
 
 ```sh
-scripts/check-package.sh      # rules 2, 3 (the import list), 4 (the tools version), 5, 6, 8 and its recordings, the layout, the clean-room list
+scripts/check-package.sh      # rules 2, 3 (the import list), 4 (the tools version), 5, 6, 8 and its recordings, the layout, the clean-room list, PlusRFB's boundary
 swift build && swift test     # rule 3, on macOS
 xcodebuild -scheme PlusRemote-Package -destination 'platform=iOS Simulator,name=<an installed iPhone>' test
 ```
