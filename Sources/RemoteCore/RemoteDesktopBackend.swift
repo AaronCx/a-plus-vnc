@@ -88,6 +88,14 @@ public protocol RemoteDesktopBackend: AnyObject {
     /// arrives as `backend(_:didChangeFramebufferSize:)`.
     @discardableResult
     func requestDisplay(size: RemotePixelSize) -> Bool
+
+    /// Asks the host to show the display it numbers `id`, or all of its
+    /// displays together with nil. Returns false, and sends nothing, when
+    /// the backend lacks `.displayChoice`. True means the request went out,
+    /// not that the host agreed: a change arrives as
+    /// `backend(_:didUpdateDisplays:current:)`.
+    @discardableResult
+    func chooseDisplay(_ id: UInt32?) -> Bool
 }
 
 public extension RemoteDesktopBackend {
@@ -98,6 +106,10 @@ public extension RemoteDesktopBackend {
     /// The answer of a backend that cannot ask for a display size.
     @discardableResult
     func requestDisplay(size: RemotePixelSize) -> Bool { false }
+
+    /// The answer of a backend that cannot choose a display.
+    @discardableResult
+    func chooseDisplay(_ id: UInt32?) -> Bool { false }
 }
 
 /// The events of one `RemoteDesktopBackend`, all on the main actor.
@@ -136,9 +148,29 @@ public protocol RemoteDesktopBackendDelegate: AnyObject {
     /// The host's clipboard now holds `text`. Sent only by a backend with
     /// `.clipboardReceive`.
     func backend(_ backend: any RemoteDesktopBackend, didReceiveClipboard text: String)
+
+    /// The session is now of the kind `mode` names. Sent only by a backend
+    /// that can run more than one kind, before `.connected` and whenever the
+    /// kind changes.
+    func backend(_ backend: any RemoteDesktopBackend, didChangeMode mode: RemoteSessionMode)
+
+    /// The host's displays are now `displays`, and the one shown is
+    /// `current`, or all of them together when it is nil. Sent only by a
+    /// backend with `.displayChoice`.
+    func backend(_ backend: any RemoteDesktopBackend, didUpdateDisplays displays: [RemoteDisplay], current: UInt32?)
 }
 
 public extension RemoteDesktopBackendDelegate {
     /// Clipboard text is ignored unless the delegate implements this.
     func backend(_ backend: any RemoteDesktopBackend, didReceiveClipboard text: String) {}
+
+    /// A change of mode is ignored unless the delegate implements this.
+    func backend(_ backend: any RemoteDesktopBackend, didChangeMode mode: RemoteSessionMode) {}
+
+    /// The host's displays are ignored unless the delegate implements this.
+    func backend(
+        _ backend: any RemoteDesktopBackend,
+        didUpdateDisplays displays: [RemoteDisplay],
+        current: UInt32?
+    ) {}
 }

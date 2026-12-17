@@ -6,6 +6,17 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `RemoteCore`: what a backend that can run more than one kind of session,
+  or show one of several displays, needs to say, all of it additive with
+  defaults, so that every existing backend, delegate and sink compiles and
+  behaves as before. `RemoteSessionMode` and the delegate's
+  `backend(_:didChangeMode:)`; `RemoteDisplay`, the delegate's
+  `backend(_:didUpdateDisplays:current:)`, the backend's
+  `chooseDisplay(_:)` (false by default) and the capability
+  `displayChoice`; `RemoteDiagnostic` and the stats sink's
+  `backendDidNote(_:)`; and `RemoteBackendError.offersUnencryptedRetry`,
+  false unless the new last parameter of its initialiser says otherwise.
+  No backend in the package uses any of it yet.
 - `RemoteCredentialRequest.Form.password` is documented as a request for a
   password made for remote access alone; an owner that holds only an account's
   password answers with nil. The message of a request that got no password is

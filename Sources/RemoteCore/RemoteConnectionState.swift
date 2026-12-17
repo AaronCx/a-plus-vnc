@@ -33,9 +33,16 @@ public struct RemoteBackendError: Error, Sendable, Equatable {
     /// show it as it is.
     public var message: String
 
-    public init(_ category: Category, message: String) {
+    /// The host could still be reached by a session that is not encrypted,
+    /// and the backend takes that step only with the person's say: an owner
+    /// may offer it. Never set with `.authentication`. How the owner then
+    /// asks for such a session is the backend's own configuration.
+    public var offersUnencryptedRetry: Bool
+
+    public init(_ category: Category, message: String, offersUnencryptedRetry: Bool = false) {
         self.category = category
         self.message = message
+        self.offersUnencryptedRetry = offersUnencryptedRetry
     }
 }
 
