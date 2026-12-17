@@ -1,0 +1,327 @@
+import Foundation
+import RemoteCore
+import XCTest
+@testable import PlusARD
+@testable import PlusRFB
+
+/// Standard mode's session driver, rule by rule (design 4.1 to 4.4, 2.6),
+/// driven by hand with a clock of the test's own; then a whole session
+/// against the fake Mac.
+@MainActor
+final class StandardSessionTests: XCTestCase {
+    private static let ms: UInt64 = 1_000_000
+    private static let second: UInt64 = 1_000_000_000
+    private static let retina = RemotePixelSize(width: 2880, height: 1800)
+    private static let half = RemotePixelSize(width: 1440, height: 900)
+
+    private func session(_ quality: PlusARDConfiguration.Quality = .balanced,
+                         limits: ARDLimits = .standard) -> StandardSession {
+        StandardSession(limits: limits, rfbLimits: .standard, quality: quality)
+    }
+
+    private func context(_ size: RemotePixelSize = retina, at now: UInt64 = 0) -> SessionContext {
+        let serverInit = ServerInit(width: 2880, height: 1800, pixelFormat: .bits32, name: "", announcedMajor: 3,
+                                    announcedMinor: 889, agreedMinor: 8)
+        return SessionContext(serverInit: serverInit, framebufferSize: size, format: .bits32,
+                              encodings: ARDNumbers.standardEncodings, now: now)
+    }
+
+    /// Effects as words a test compares.
+    private func words(_ effects: [SessionEffect]) -> [String] {
+        effects.map { effect in
+            switch effect {
+            case .send(let bytes): return "send " + bytes.map { String(format: "%02x", $0) }.joined()
+            case .timer(let timer, _): return "timer \(timer)"
+            case .cancelTimer(let timer): return "cancel \(timer)"
+            case .flow(let command): return "flow \(command)"
+            case .post(.framebufferSize(let size)): return "size \(size.width)x\(size.height)"
+            case .post(.pointerSpace(let size)): return "space \(size.width)x\(size.height)"
+            case .post(.displays(let displays, let current)): return "displays \(displays.count) \(current.map { "\($0)" } ?? "-")"
+            case .post(.established): return "established"
+            case .post(.mode(let mode)): return "mode \(mode.notice ?? "")"
+            case .post: return "post"
+            case .note(let note): return "note \(note.code)"
+            case .decode: return "decode"
+            case .fail(let failure): return "fail \(failure)"
+            case .connected: return "connected"
+            }
+        }
+    }
+
+    private func sends(_ effects: [SessionEffect]) -> [[UInt8]] {
+        effects.compactMap { if case .send(let bytes) = $0 { return bytes } else { return nil } }
+    }
+
+    private let ledger = ChunkLedger()
+
+    private func unit(_ encoding: Int32, _ bytes: [UInt8]) -> SessionItem {
+        let header = RectHeader(x: 0, y: 0, width: 0, height: 0, encoding: encoding)
+        return .dialect(.extensionUnit(ExtensionUnit(kind: .rectangle(header), bytes: Chunk(Data(bytes), ledger: ledger).whole)))
+    }
+
+    /// One Retina display (scale 2), number 1, main, in `pixels`, logical
+    /// 1440 by 900, the host scale `host` in its field.
+    private func layout(_ pixels: RemotePixelSize = retina, host: Double = 1, current: UInt32 = 0xffff_ffff) -> SessionItem {
+        func be16(_ value: Int) -> [UInt8] { [UInt8(value >> 8 & 0xff), UInt8(value & 0xff)] }
+        func be32(_ value: UInt32) -> [UInt8] { [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: value >> $0) } }
+        func f64(_ value: Double) -> [UInt8] { (0..<8).map { UInt8(truncatingIfNeeded: value.bitPattern >> (56 - 8 * $0)) } }
+        var body = be16(5) + be16(1440) + be16(900) + be16(pixels.width) + be16(pixels.height)
+        body += be32(current) + be32(4) + be16(1)
+        body += f64(2) + f64(host) + be32(1) + be16(0) + be16(0) + be16(900) + be16(1440)
+        body += be16(0) + be16(0) + be16(pixels.height) + be16(pixels.width) + be32(1) + [UInt8](repeating: 0, count: 16)
+        return unit(ARDNumbers.Encoding.layout, be16(body.count) + body)
+    }
+
+    private static let armAtHalf = [hex("03 00 0000 0000 05a0 0384"), hex("09 00 0001 00000000 0000 0000 05a0 0384")]
+
+    /// A session started and armed at the half size at time 0.
+    private func armed(_ session: StandardSession) -> [SessionEffect] {
+        _ = session.begin(context())
+        _ = session.framed(layout(), context())
+        return session.framed(layout(Self.half, host: 0.5), context(Self.half))
+    }
+
+    // MARK: The start
+
+    func testTheStartSendsTheChoiceTheFormatAndTheListAndNoRequest() throws {
+        let effects = session().begin(context())
+        let sent = sends(effects)
+        XCTAssertEqual(sent.first, try Notes.vector("S3", block: 1))
+        XCTAssertEqual(sent.map { $0.first }, [13, 0, 2])
+        XCTAssertEqual(sent[2].count, 4 + 4 * 13)
+        XCTAssertEqual(words(effects).first, "flow hostDrivesUpdates(canStop: false)")
+        XCTAssertEqual(words(effects).last, "timer \(StandardSession.Timer.firstLayout)")
+    }
+
+    func testTheHostScaleWaitsForItsAnswerAndALayoutInTheOldSizeDoesNotEndTheWait() throws {
+        let session = session()
+        _ = session.begin(context())
+        let first = session.framed(layout(), context())
+        XCTAssertEqual(sends(first), [try Notes.vector("S4")])
+        XCTAssertTrue(words(first).contains("timer \(StandardSession.Timer.hostScaleAnswer)"))
+        // The layout that answers the second SetEncodings, still 2880 by 1800.
+        XCTAssertEqual(sends(session.framed(layout(), context(at: 20 * Self.ms))), [])
+        XCTAssertNotEqual(session.stage, .armed)
+        let answer = session.framed(layout(Self.half, host: 0.5), context(Self.half, at: 40 * Self.ms))
+        XCTAssertEqual(sends(answer), Self.armAtHalf)
+        let said = words(answer)
+        XCTAssertTrue(said.contains("size 1440x900"))
+        XCTAssertTrue(said.contains("space 1440x900"))
+        XCTAssertEqual(said.suffix(3), ["established", "connected", "timer \(StandardSession.Timer.firstPicture)"])
+    }
+
+    func testADesktopSizeInANewSizeAnswersTheHostScale() {
+        let session = session()
+        _ = session.begin(context())
+        _ = session.framed(layout(), context())
+        let answer = session.framed(.dialect(.desktopSize(Self.half)), context(Self.half))
+        XCTAssertEqual(sends(answer), Self.armAtHalf)
+    }
+
+    func testSharpAsksForNoHostScale() {
+        let session = session(.sharp)
+        _ = session.begin(context())
+        let effects = session.framed(layout(), context())
+        XCTAssertEqual(sends(effects).map { $0.first }, [3, 9])
+        XCTAssertEqual(session.stage, .armed)
+    }
+
+    func testSeveralDisplaysChooseTheMainOneAndWaitForItsLayout() throws {
+        let session = session()
+        _ = session.begin(context())
+        let s7 = try Notes.vector("S7")
+        var twoShown = Array(s7[12...])
+        // All displays shown: the current display ffffffff.
+        twoShown.replaceSubrange(12..<16, with: [0xff, 0xff, 0xff, 0xff])
+        let size = RemotePixelSize(width: 2560, height: 1600)
+        let effects = session.framed(unit(1105, twoShown), context(size))
+        XCTAssertEqual(sends(effects), [try Notes.vector("S3")])
+        XCTAssertEqual(session.stage, .display(2_773_443, size))
+        // Its answer: the main display alone, scale 2, so the host scale.
+        let alone = session.framed(unit(1105, Array(s7[12...])), context(size))
+        XCTAssertEqual(sends(alone).map { $0.first }, [8])
+    }
+
+    func testWithoutALayoutTheFirstArmIsInServerInitsSizeAndNoPointerSpaceIsSet() {
+        let session = session()
+        _ = session.begin(context())
+        let effects = session.timerFired(StandardSession.Timer.firstLayout, context())
+        XCTAssertEqual(sends(effects), [hex("03 00 0000 0000 0b40 0708"), hex("09 00 0001 00000000 0000 0000 0b40 0708")])
+        XCTAssertFalse(words(effects).contains { $0.hasPrefix("space") })
+        XCTAssertTrue(words(effects).contains("connected"))
+    }
+
+    func testAHostScaleWithoutAnAnswerArmsAfterRow80sTime() {
+        let session = session()
+        _ = session.begin(context())
+        _ = session.framed(layout(), context())
+        let effects = session.timerFired(StandardSession.Timer.hostScaleAnswer, context(at: 3 * Self.second))
+        XCTAssertEqual(sends(effects).map { $0.first }, [3, 9])
+        XCTAssertTrue(words(effects).contains("note hostscale.unanswered"))
+    }
+
+    func testNoFirstPictureEndsTheSessionAndAPictureStopsTheTimer() {
+        let late = session()
+        _ = armed(late)
+        XCTAssertTrue(words(late.timerFired(StandardSession.Timer.firstPicture, context(Self.half))).first?
+            .hasPrefix("fail") ?? false)
+        let prompt = session()
+        _ = armed(prompt)
+        XCTAssertEqual(words(prompt.pictureBegan(context(Self.half))), ["cancel \(StandardSession.Timer.firstPicture)"])
+        XCTAssertEqual(words(prompt.timerFired(StandardSession.Timer.firstPicture, context(Self.half))), [])
+    }
+
+    // MARK: Arming
+
+    func testEveryLayoutAndEveryDesktopSizeAfterTheFirstArmOwesAnArmTheSameSizeIncluded() {
+        let session = session()
+        _ = armed(session)
+        _ = session.pictureBegan(context(Self.half, at: 100 * Self.ms))
+        let again = session.framed(.dialect(.desktopSize(Self.half)), context(Self.half, at: 2 * Self.second))
+        XCTAssertEqual(sends(again), Self.armAtHalf)
+        let layoutAgain = session.framed(layout(Self.half, host: 0.5), context(Self.half, at: 3 * Self.second))
+        XCTAssertEqual(sends(layoutAgain), Self.armAtHalf)
+    }
+
+    func testTheBrakeHoldsTheFifthArmInASecondAndNeverDropsIt() {
+        let session = session()
+        _ = armed(session)
+        // Three more answers in the same second pass; the next ones wait.
+        for step in 1...3 {
+            let size = RemotePixelSize(width: 1440, height: 900 - step)
+            let effects = session.framed(.dialect(.desktopSize(size)), context(size, at: UInt64(step) * Self.ms))
+            XCTAssertEqual(sends(effects).count, 2, "answer \(step)")
+        }
+        let newest = RemotePixelSize(width: 1000, height: 800)
+        let held = session.framed(.dialect(.desktopSize(Self.half)), context(Self.half, at: 10 * Self.ms))
+        XCTAssertEqual(words(held), ["timer \(StandardSession.Timer.brake)"])
+        XCTAssertEqual(sends(session.framed(.dialect(.desktopSize(newest)), context(newest, at: 20 * Self.ms))), [])
+        // A second after the first: one arm, in the newest size.
+        let late = session.timerFired(StandardSession.Timer.brake, context(newest, at: Self.second))
+        XCTAssertEqual(sends(late), [hex("03 00 0000 0000 03e8 0320"), hex("09 00 0001 00000000 0000 0000 03e8 0320")])
+        XCTAssertEqual(sends(session.timerFired(StandardSession.Timer.brake, context(newest, at: 2 * Self.second))), [])
+    }
+
+    func testTheFourthAnswerToTheSameLayoutWaitsForAPicture() {
+        let session = session()
+        _ = armed(session)
+        _ = session.pictureBegan(context(Self.half, at: 100 * Self.ms))
+        let start = 2 * Self.second
+        for step in 0..<3 {
+            let at = start + UInt64(step) * 300 * Self.ms
+            XCTAssertEqual(sends(session.framed(layout(Self.half, host: 0.5), context(Self.half, at: at))).count, 2)
+        }
+        let fourth = session.framed(layout(Self.half, host: 0.5), context(Self.half, at: start + 900 * Self.ms))
+        XCTAssertEqual(words(fourth).last, "timer \(StandardSession.Timer.brake)")
+        XCTAssertEqual(sends(fourth), [])
+        XCTAssertEqual(sends(session.pictureBegan(context(Self.half, at: start + 950 * Self.ms))), Self.armAtHalf)
+    }
+
+    func testAfterTheFirstPictureTheWatchdogSendsTheArmOnceMoreThenEnds() {
+        let session = session()
+        _ = armed(session)
+        _ = session.pictureBegan(context(Self.half, at: 100 * Self.ms))
+        let arm = session.framed(.dialect(.desktopSize(Self.half)), context(Self.half, at: 2 * Self.second))
+        XCTAssertTrue(words(arm).contains("timer \(StandardSession.Timer.watchdog)"))
+        // Arms in between do not start the count again.
+        let between = session.framed(.dialect(.desktopSize(Self.half)), context(Self.half, at: 5 * Self.second))
+        XCTAssertFalse(words(between).contains("timer \(StandardSession.Timer.watchdog)"))
+        let first = session.timerFired(StandardSession.Timer.watchdog, context(Self.half, at: 12 * Self.second))
+        XCTAssertEqual(sends(first), Self.armAtHalf)
+        let second = session.timerFired(StandardSession.Timer.watchdog, context(Self.half, at: 22 * Self.second))
+        XCTAssertTrue(words(second).first?.hasPrefix("fail") ?? false, "\(words(second))")
+    }
+
+    func testAFullRequestOwedGoesOutAfterTheFirstArmOnly() {
+        let session = session()
+        _ = session.begin(context())
+        XCTAssertEqual(sends(session.framed(.dialect(.fullRequestOwed), context())), [])
+        _ = session.framed(layout(), context())
+        _ = session.framed(layout(Self.half, host: 0.5), context(Self.half))
+        let owed = session.framed(.dialect(.fullRequestOwed), context(Self.half, at: Self.ms))
+        XCTAssertEqual(sends(owed), [Self.armAtHalf[0]])
+    }
+
+    func testThreeUnreadRectanglesInARowEndTheSessionAndAPictureBetweenResetsTheCount() {
+        let session = session()
+        _ = armed(session)
+        let tiles = RectHeader(x: 0, y: 0, width: 16, height: 16, encoding: 1011)
+        let skipped = SessionItem.dialect(.extensionSkipped(kind: .rectangle(tiles), bytes: 4))
+        let unread = SessionItem.dialect(.recordNote(.unknownEncoding(RectHeader(x: 0, y: 0, width: 4, height: 4,
+                                                                                 encoding: 1101))))
+        XCTAssertFalse(words(session.framed(skipped, context(Self.half))).contains { $0.hasPrefix("fail") })
+        XCTAssertFalse(words(session.framed(unread, context(Self.half))).contains { $0.hasPrefix("fail") })
+        _ = session.pictureBegan(context(Self.half))
+        XCTAssertFalse(words(session.framed(skipped, context(Self.half))).contains { $0.hasPrefix("fail") })
+        XCTAssertFalse(words(session.framed(skipped, context(Self.half))).contains { $0.hasPrefix("fail") })
+        XCTAssertTrue(words(session.framed(unread, context(Self.half))).contains { $0.hasPrefix("fail") })
+    }
+
+    func testAReducedPictureEndsTheSessionAtOnce() {
+        let session = session()
+        _ = armed(session)
+        let reduced = SessionItem.dialect(.recordNote(.unknownEncoding(RectHeader(x: 0, y: 0, width: 4, height: 4,
+                                                                                  encoding: 1002))))
+        XCTAssertTrue(words(session.framed(reduced, context(Self.half))).contains { $0.hasPrefix("fail") })
+    }
+
+    func testALayoutTooLargeForSeveralDisplaysAsksForTheMainOneOnceThenEnds() throws {
+        let session = session()
+        _ = session.begin(context())
+        var huge = Array(try Notes.vector("S7")[12...])
+        huge.replaceSubrange(8..<10, with: [0x40, 0x01])
+        huge.replaceSubrange(12..<16, with: [0xff, 0xff, 0xff, 0xff])
+        let first = session.framed(unit(1105, huge), context())
+        XCTAssertEqual(sends(first), [try Notes.vector("S3")])
+        XCTAssertTrue(words(first).contains { $0.hasPrefix("mode This Mac's displays together are too large") })
+        XCTAssertTrue(words(session.framed(unit(1105, huge), context())).contains { $0.hasPrefix("fail") })
+    }
+
+    // MARK: Against the fake Mac
+
+    private func connect(_ mac: FakeMac, quality: PlusARDConfiguration.Quality = .balanced)
+        -> (PlusARDBackend, Watcher) {
+        let configuration = PlusARDConfiguration(host: "example.invalid", quality: quality)
+        let backend = PlusARDBackend(configuration: configuration) { mac }
+        let watcher = Watcher()
+        backend.delegate = watcher
+        backend.statsSink = watcher.stats
+        backend.connect()
+        return (backend, watcher)
+    }
+
+    func testAStandardSessionAgainstTheFakeMacShowsAPictureAtTheHalfSize() {
+        let mac = FakeMac()
+        let (backend, watcher) = connect(mac)
+        let half = CGSize(width: 32, height: 24)
+        // The size reaches the main actor from the decoding queue, behind
+        // the statistics, which do not pass the main actor.
+        watcher.wait { (watcher.isConnected && watcher.stats.updates >= 1 && watcher.sizes.last == half)
+            || watcher.end != nil }
+        XCTAssertTrue(watcher.isConnected, "\(watcher.states)")
+        XCTAssertGreaterThanOrEqual(watcher.stats.updates, 1)
+        XCTAssertEqual(watcher.modes.first?.name, "Standard")
+        XCTAssertEqual(watcher.sizes.last, half)
+        // The start of design 4.1, in records, in order.
+        XCTAssertEqual(Array(mac.recordMessages.map { $0.first ?? 0 }.prefix(6)), [13, 0, 2, 8, 3, 9])
+        XCTAssertEqual(mac.recordMessages[4], hex("03 00 0000 0000 0020 0018"))
+        XCTAssertEqual(mac.automaticUpdates, 1)
+        backend.disconnect()
+        watcher.wait { watcher.end != nil }
+    }
+
+    func testTwoDisplaysShowTheMainOneAlone() {
+        let mac = FakeMac()
+        mac.displays = 2
+        let (backend, watcher) = connect(mac, quality: .sharp)
+        let main = CGSize(width: 64, height: 48)
+        watcher.wait { (watcher.isConnected && watcher.stats.updates >= 1 && watcher.sizes.last == main)
+            || watcher.end != nil }
+        XCTAssertTrue(watcher.isConnected, "\(watcher.states)")
+        XCTAssertEqual(Array(mac.recordMessages.map { $0.first ?? 0 }.prefix(6)), [13, 0, 2, 13, 3, 9])
+        XCTAssertEqual(mac.recordMessages[3], hex("0d 00 0000 00000007"))
+        XCTAssertEqual(watcher.sizes.last, main)
+        backend.disconnect()
+        watcher.wait { watcher.end != nil }
+    }
+}

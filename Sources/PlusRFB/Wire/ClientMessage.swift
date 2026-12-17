@@ -36,7 +36,7 @@ package enum ClientMessage {
     /// FramebufferUpdateRequest (rfb.md 5.3): 10 bytes. Not incremental: the
     /// client has lost the area and wants all of it. Incremental: it wants
     /// what changes, whenever that is.
-    static func framebufferUpdateRequest(incremental: Bool, x: UInt16, y: UInt16,
+    package static func framebufferUpdateRequest(incremental: Bool, x: UInt16, y: UInt16,
                                          width: UInt16, height: UInt16) -> [UInt8] {
         var bytes: [UInt8] = [RFBNumbers.ClientMessageType.framebufferUpdateRequest, incremental ? 1 : 0]
         bytes.reserveCapacity(RFBNumbers.MessageLength.framebufferUpdateRequest)

@@ -58,6 +58,9 @@ struct ARDFailure: HostFailureReason, Equatable {
         case secondKeyChange(number: UInt32)
         /// No picture within row 81's time of the first request.
         case noPicture
+        /// The Standard session ended for a reason of ard.md 10 to 18: a
+        /// limit, rectangles it cannot read, the watchdog (design 4.12).
+        case session(String)
         /// The system refused a step of the cryptography: the RSA key, the
         /// stretching, a cipher. Never the host's bytes.
         case system(String)
@@ -91,7 +94,7 @@ struct ARDFailure: HostFailureReason, Equatable {
             return .authentication
         case .notAMac, .emptyList, .noSRP, .closedAfterKeyRequest, .mismatch, .silence, .tooMuchWork,
              .wrongProof, .serverInit, .clearPhase, .badRecord, .counterLimit, .secondKeyChange, .noPicture,
-             .system:
+             .session, .system:
             return .connection
         }
     }
@@ -135,7 +138,7 @@ struct ARDFailure: HostFailureReason, Equatable {
                 + "the name may be at most 234 bytes, the password at most 1,024."
         case .serverInit, .clearPhase:
             return "This Mac's encrypted session could not be started."
-        case .badRecord, .counterLimit, .secondKeyChange, .noPicture:
+        case .badRecord, .counterLimit, .secondKeyChange, .noPicture, .session:
             return "This Mac's encrypted session could not be kept going."
         case .system:
             return "This device could not carry out the sign-in's encryption."
