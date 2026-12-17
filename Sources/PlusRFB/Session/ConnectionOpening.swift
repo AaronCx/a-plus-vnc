@@ -79,6 +79,9 @@ struct OpeningResult {
     /// Nil: plain RFB from here on. Otherwise every later byte, both ways,
     /// is in this layer's records, from the byte after the opening's last.
     var records: (any RecordLayer)? = nil
+    /// What the opening announced in SetEncodings, if it sent one; nil:
+    /// the session's own list.
+    var listedEncodings: [Int32]? = nil
 }
 
 /// A layer that wraps every message of the session in records of its own:
