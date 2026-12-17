@@ -105,6 +105,8 @@ package struct ARDLimits: Sendable, Equatable {
     var pasteboardNameBytes = 1_024
     var pasteboardOtherNames = 64
     var clipboardTextBytes = 1_024 * 1_024
+    /// 10.5: notice 11 with no layout within this time arms again.
+    var sessionNoticeWait: UInt64 = 2_000_000_000
     /// 16.3 step 3: a notice 2 with no message 31 within this time is noted.
     var clipboardNoticeWait: UInt64 = 2_000_000_000
     /// Row 78: answers to layouts and DesktopSizes, at most four in a

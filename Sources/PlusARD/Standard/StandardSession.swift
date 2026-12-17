@@ -35,6 +35,7 @@ final class StandardSession: SessionDriver {
         static let brake = 5
         static let watchdog = 6
         static let clipboardNotice = 7
+        static let sessionNotice = 8
     }
 
     enum Stage: Equatable {
@@ -172,6 +173,9 @@ final class StandardSession: SessionDriver {
             return [.fail(ARDFailure(.noPicture, .hostProved).rfb)]
         case Timer.brake:
             return release(context)
+        case Timer.sessionNotice where stage == .armed:
+            // 10.5: notice 11 with no layout within 2 seconds arms again.
+            return [Self.note("notice.11", "no layout followed")] + oweArm(same: false, context)
         case Timer.clipboardNotice:
             // 16.3 step 3: nothing is sent; the clipboard request has no
             // layout in the notes.
@@ -256,14 +260,24 @@ final class StandardSession: SessionDriver {
     /// The status notice (10.5) and the pasteboard (16.4). With the
     /// clipboard off, message 31 was read to stay in step and is dropped.
     private func messageArrived(_ unit: ExtensionUnit) -> [SessionEffect] {
-        guard clipboard == .fromMac, case .message(let type) = unit.kind else { return [] }
+        guard case .message(let type) = unit.kind else { return [] }
         switch type {
-        case ARDNumbers.Message.pasteboard:
+        case ARDNumbers.Message.pasteboard where clipboard == .fromMac:
             return [.cancelTimer(Timer.clipboardNotice), .decode(unit)]
         case ARDNumbers.Message.statusNotice:
             let number = unit.bytes.withBytes { raw in raw.count >= 8 ? Int(raw[6]) << 8 | Int(raw[7]) : 0 }
-            guard number == 2 else { return [] }
-            return [.timer(Timer.clipboardNotice, afterNanoseconds: limits.clipboardNoticeWait)]
+            switch number {
+            case 2 where clipboard == .fromMac:
+                return [.timer(Timer.clipboardNotice, afterNanoseconds: limits.clipboardNoticeWait)]
+            case 2, 4, 12:
+                // The clipboard, and signs of life (10.5).
+                return []
+            case 11:
+                // Another user session is in front: a layout is expected.
+                return [.timer(Timer.sessionNotice, afterNanoseconds: limits.sessionNoticeWait)]
+            default:
+                return [Self.note("notice.other", "\(number)")]
+            }
         default:
             return []
         }
@@ -300,8 +314,10 @@ final class StandardSession: SessionDriver {
         case .hostScale(let before, let asked):
             // A layout in the old size does not end the wait (step 3).
             guard size != before || read.shown?.hostScale == asked else { return effects }
-            return effects + [.cancelTimer(Timer.hostScaleAnswer)] + firstArm(context)
+            let answered = Self.note("hostscale.answered", "\(size.width)x\(size.height)")
+            return effects + [answered, .cancelTimer(Timer.hostScaleAnswer)] + firstArm(context)
         case .armed:
+            effects.append(.cancelTimer(Timer.sessionNotice))
             if choicePending {
                 choicePending = false
                 effects.append(.cancelTimer(Timer.displayAnswer))

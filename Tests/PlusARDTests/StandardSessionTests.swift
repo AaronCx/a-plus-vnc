@@ -380,6 +380,24 @@ final class StandardSessionTests: XCTestCase {
         }
     }
 
+    // MARK: Notices
+
+    func testNoticeElevenArmsAgainWhenNoLayoutFollowsAndALayoutCancelsIt() {
+        let session = session()
+        _ = armed(session)
+        _ = session.pictureBegan(context(Self.half, at: 100 * Self.ms))
+        let eleven = message([0x14, 0, 0, 4, 0, 1, 0, 11])
+        XCTAssertEqual(words(session.framed(eleven, context(Self.half))), ["timer \(StandardSession.Timer.sessionNotice)"])
+        let fired = session.timerFired(StandardSession.Timer.sessionNotice, context(Self.half, at: 3 * Self.second))
+        XCTAssertEqual(sends(fired), Self.armAtHalf)
+        _ = session.framed(eleven, context(Self.half, at: 5 * Self.second))
+        let layout = session.framed(layout(Self.half, host: 0.5), context(Self.half, at: 6 * Self.second))
+        XCTAssertTrue(words(layout).contains("cancel \(StandardSession.Timer.sessionNotice)"))
+        XCTAssertEqual(words(session.framed(message([0x14, 0, 0, 4, 0, 1, 0, 4]), context(Self.half))), [])
+        XCTAssertEqual(words(session.framed(message([0x14, 0, 0, 4, 0, 1, 0, 9]), context(Self.half))),
+                       ["note notice.other"])
+    }
+
     // MARK: Against the fake Mac
 
     private func connect(_ mac: FakeMac, quality: PlusARDConfiguration.Quality = .balanced)
