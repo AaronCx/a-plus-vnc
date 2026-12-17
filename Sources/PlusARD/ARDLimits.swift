@@ -60,5 +60,54 @@ package struct ARDLimits: Sendable, Equatable {
     /// kept.
     var noticeLengthMaximum = 65_535
 
+    // MARK: The Standard session (32.2, 32.5)
+
+    /// Rows 32 to 36: a unit of the layout, the extra keysyms, the input
+    /// source or the model, its length field included.
+    var extrasUnitMaximum = 65_537
+    /// Row 32: displays kept from one layout.
+    var displaysKept = 16
+    /// Row 33: a layout whose length says less than this is dropped.
+    var layoutLengthMinimum = 10
+    /// Row 34: the input source's name, in bytes.
+    var inputSourceNameKept = 1_024
+    /// Row 35: extra keysyms kept.
+    var keysymsKept = 16
+    /// Row 36: the host model's name, in bytes.
+    var modelNameKept = 256
+    /// Rows 27 and 28: a cursor shape's side, and its compressed bytes,
+    /// 10 a pixel and 1,024 more.
+    var cursorSide = 1_024
+    var cursorBytesPerPixel = 10
+    var cursorSlack = 1_024
+    /// Design 4.6: a cursor unit above 4 MiB, its 8 bytes of head
+    /// included, is read and dropped.
+    var cursorUnitMaximum = 4 * 1_024 * 1_024 + 8
+    /// Row 41: an unasked 1011's length, 8 bytes a pixel and 1,024 more,
+    /// sides as row 22; three in a row with no picture between end the
+    /// session.
+    var adaptiveTilesBytesPerPixel = 8
+    var adaptiveTilesSlack = 1_024
+    var adaptiveTilesSide = 16_384
+    var unreadInARow = 3
+    /// Rows 43 and 44, design 2.5: the head of message 31 and at most this
+    /// much of its compressed data are kept; a longer one is cut there
+    /// and dropped by the decoder with a note.
+    var pasteboardUnitBytes = 2 * 1_024 * 1_024
+    /// Row 78: answers to layouts and DesktopSizes, at most four in a
+    /// second; the fourth answer to the same layout with no picture
+    /// between waits for a picture or for a second after the last.
+    var armsPerSecond = 4
+    var sameLayoutAnswered = 3
+    var armSpacing: UInt64 = 1_000_000_000
+    /// Row 80: a layout after a display choice, or a layout or DesktopSize
+    /// after a host scale.
+    var displayAnswerWait: UInt64 = 3_000_000_000
+    /// Row 88: the first layout after the follow-up.
+    var firstLayoutWait: UInt64 = 1_000_000_000
+    /// 11.3: after the first picture, an arm without a picture for this
+    /// long is sent again, and after as long again the session ends.
+    var armWatchdog: UInt64 = 10_000_000_000
+
     package static let standard = ARDLimits()
 }

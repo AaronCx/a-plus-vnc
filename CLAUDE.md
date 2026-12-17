@@ -97,6 +97,7 @@ source of the package reads a system pasteboard.
 | 9.5, 10.2, 10.3 (records and messages, skipping, misaligned messages) | `Sources/PlusRFB/Session/ServerMessageFramer.swift`: `consumeRecord` and its rules; `Sources/PlusRFB/Session/FramerDialect.swift`: `MessageShape.wholeRecord`, `Delivery.skip(fullRequestAfter:)` |
 | 11.2, 11.4 (automatic updates cannot be stopped; reading limits hold the Mac back) | `Sources/PlusRFB/Session/FlowController.swift`: `hostDrivesUpdates(canStop:)` |
 | 17.1 (the layout sets the framebuffer's size) | `Sources/PlusRFB/Session/FramerDialect.swift`: `framebufferSize`, `defersInitialSize`; `Sources/PlusRFB/Session/ServerMessageFramer.swift`: `ResizeCause.layout` |
+| 32 row 27 (a rectangle whose length is 0 is within its bound, whatever its header says) | `Sources/PlusRFB/Session/FramerDialect.swift`: `DataBound.perPixel`; `Sources/PlusRFB/Session/ServerMessageFramer.swift`: the bound checked at a rectangle's head |
 | 11.3 (every DesktopSize counts) | `Sources/PlusRFB/Session/FramerDialect.swift`: `reportsEveryDesktopSize` |
 | 5.7, 32 row 87 (arithmetic off the link, its time not counted) | `Sources/PlusRFB/Session/RFBLink.swift`: the login queue (`compute`, `loginQueue`), which runs a login's arithmetic off the link's queue, so that a close never waits for it |
 | 15.2 (pointer space) | `Sources/PlusRFB/Input/InputEncoder.swift`: `pointerSpace` |

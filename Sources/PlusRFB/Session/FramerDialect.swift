@@ -21,17 +21,17 @@ package struct FramerDialect: Sendable {
     package var rectangles: [Int32: RectangleShape] = [:]
     /// For a rectangle delivered with `setsFramebufferSize`: the size in
     /// pixels its unit names, or nil (docs/protocol/ard.md 17.1).
-    var framebufferSize: @Sendable (_ unit: UnsafeRawBufferPointer) -> RemotePixelSize? = { _ in nil }
+    package var framebufferSize: @Sendable (_ unit: UnsafeRawBufferPointer) -> RemotePixelSize? = { _ in nil }
     /// True: every DesktopSize rectangle is reported as `.desktopSize`, also
     /// one that names the size the framebuffer has already; `.resize` still
     /// comes only for a new size (docs/protocol/ard.md 11.3).
-    var reportsEveryDesktopSize = false
+    package var reportsEveryDesktopSize = false
     /// True: the framer announces ServerInit's size itself, as
     /// `.resize(size, .initial)` before the first pixel rectangle, unless a
     /// rectangle that sets the size has announced one first
     /// (docs/protocol/ard.md 17.1). False: whoever made the framer
     /// announced it.
-    var defersInitialSize = false
+    package var defersInitialSize = false
     /// An unknown message type that begins a record of at most this many
     /// bytes is skipped with its record; 0 skips none.
     package var unknownMessageRecordMaximum = 0
@@ -77,7 +77,8 @@ package enum RectangleShape: Sendable, Equatable {
         /// What the length field can say.
         case field
         /// At most `factor` bytes a pixel of the rectangle and `slack`
-        /// more, with neither side above `sideMaximum`.
+        /// more, with neither side above `sideMaximum`. A length of 0 is
+        /// always within it (docs/protocol/ard.md 32, row 27).
         case perPixel(factor: Int, slack: Int, sideMaximum: Int)
     }
 
