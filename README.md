@@ -12,7 +12,7 @@ called `PlusRemote`.
 |---|---|---|
 | `RemoteCore` | The interface every backend is written against: connection state, input events, keysyms, the keyboard layer, frame surfaces, statistics. | In use by a+Terminal. |
 | `PlusRFB` | Our own RFB (VNC) client. | A whole client, written from `docs/protocol/rfb.md`. In a+Terminal's test builds, behind a switch; not in an App Store build yet. It has: no login, the VNC password, and the account login of a Mac (security type 30, with our own small integer arithmetic); Raw, CopyRect, Hextile and ZRLE; pointer shapes; changes of size; the clipboard. Still to come: Tight with JPEG, continuous updates, and asking a host for a size. |
-| `PlusARD` | Our own Apple Screen Sharing client. | Being written from `docs/protocol/ard.md`: stage A1 (the login of type 33, the encrypted records) and a basic session first. Not usable yet, and no public API yet. |
+| `PlusARD` | Our own Apple Screen Sharing client. | Being written from `docs/protocol/ard.md`. Stage A1 is built: the login of type 33, Apple's encrypted records and the basic session, a still picture refreshed by requests, with the attempt policy around them. Not in any app build. Still to come: Standard mode (moving pictures, the cursor, displays, the Mac's clipboard). |
 
 ## Using it
 
@@ -249,6 +249,44 @@ In the module `PlusRFB`:
   password alone (`password`) for the VNC password, a name and a password
   (`usernameAndPassword`) for the account login of a Mac. A host that offers
   the account login is never answered with the VNC password.
+
+**The Apple Screen Sharing client**
+
+In the module `PlusARD`:
+
+- `PlusARDBackend` (class, main actor): a `RemoteDesktopBackend` that speaks
+  Apple's Screen Sharing to a Mac, written from `docs/protocol/ard.md`. One
+  object is one connection. `init(configuration:)`, the interface's members
+  `connect()`, `disconnect()`, `key(_:down:)`, `pointer(x:y:buttons:)`,
+  `scroll(x:y:dx:dy:)`, `delegate`, `capabilities` (`updateStatistics`, and
+  `clipboardReceive` only with `clipboard: .fromMac`; never
+  `clipboardSend`), `frameSink` and `statsSink`; not `sendClipboard(_:)`,
+  `requestDisplay(size:)` or `chooseDisplay(_:)`, whose defaults return
+  false. Two members beyond the interface: `hostRecord`, the configuration's
+  record as it now stands, updated the moment the Mac's proof is right, and
+  `onHostRecordChange`, called on the main actor with each new record before
+  any event that ends the attempt it came from; set it before `connect()`
+  and keep the record with the host. It signs in with login type 33 and asks
+  the delegate for `usernameAndPassword`: answer at once, or with nil. One
+  `connect()` makes at most three logins, each announced first with
+  `backend(_:didChangeMode:)` and with no `.disconnected` between them; an
+  end whose `RemoteBackendError.offersUnencryptedRetry` is true may be
+  offered to the person as a connection with `mode: .vnc`. Until Standard
+  mode is built its session is the basic one: a still picture refreshed by
+  requests.
+- `PlusARDConfiguration`: how to reach one Mac and what this app has learnt
+  about it. `init(host:port:quality:clipboard:mode:hostRecord:unencryptedFallback:)`
+  with port 5900, `balanced`, `off`, `automatic`, an empty record and
+  `ifNeverProved` as defaults, and the same seven properties.
+  `PlusARDConfiguration.Quality` is `sharp`, `balanced` or `fast`;
+  `PlusARDConfiguration.Clipboard` is `off` or `fromMac`;
+  `PlusARDConfiguration.Mode` is `automatic`, `standard`, `standardBasic` or
+  `vnc` (plain VNC, not encrypted: the person's choice);
+  `PlusARDConfiguration.UnencryptedFallback` is `ifNeverProved` or `never`;
+  each has a `String` `rawValue` and `allCases`.
+  `PlusARDConfiguration.HostRecord` (`Codable`) holds no secret:
+  `hasProvedAccount` and `publicKeyDigest` (SHA-256 of the Mac's RSA key),
+  with `init(hasProvedAccount:publicKeyDigest:)`.
 
 ## Where the protocol knowledge comes from
 

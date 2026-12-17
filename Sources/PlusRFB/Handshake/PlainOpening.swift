@@ -4,16 +4,16 @@ import Foundation
 /// actions passed on as the opening's. It never sends a piece alone, posts
 /// no event and has no step limit of its own; its one computation is the
 /// account login (rfb.md 15.3).
-final class PlainOpening: ConnectionOpening {
+package final class PlainOpening: ConnectionOpening {
     private var machine: HandshakeMachine
     private let random: AppleDHLogin.RandomSource
 
-    init(options: RFBOptions) {
+    package init(options: RFBOptions) {
         machine = HandshakeMachine(options: options)
         random = options.random
     }
 
-    func consume(_ piece: Data) -> Result<[OpeningAction], RFBFailure> {
+    package func consume(_ piece: Data) -> Result<[OpeningAction], RFBFailure> {
         Result { () throws(RFBFailure) -> [OpeningAction] in
             var actions: [OpeningAction] = []
             for action in try machine.consume(piece) {
@@ -34,7 +34,7 @@ final class PlainOpening: ConnectionOpening {
         }
     }
 
-    func credentialArrived(_ credential: CredentialBytes?) -> Result<[OpeningAction], RFBFailure> {
+    package func credentialArrived(_ credential: CredentialBytes?) -> Result<[OpeningAction], RFBFailure> {
         Result { () throws(RFBFailure) -> [OpeningAction] in
             var actions: [OpeningAction] = []
             for action in try machine.credentialArrived(credential) {
@@ -51,7 +51,7 @@ final class PlainOpening: ConnectionOpening {
         }
     }
 
-    func computed(_ result: any OpeningComputationResult) -> Result<[OpeningAction], RFBFailure> {
+    package func computed(_ result: any OpeningComputationResult) -> Result<[OpeningAction], RFBFailure> {
         Result { () throws(RFBFailure) -> [OpeningAction] in
             guard let reply = result as? AppleDHLogin.Reply else { throw .internalError }
             var actions: [OpeningAction] = []
@@ -63,17 +63,17 @@ final class PlainOpening: ConnectionOpening {
         }
     }
 
-    func streamEnded() -> RFBFailure {
+    package func streamEnded() -> RFBFailure {
         machine.streamEnded()
     }
 
-    func timeIsUp() -> RFBFailure {
+    package func timeIsUp() -> RFBFailure {
         .handshakeTimeout(machine.awaiting)
     }
 
-    var awaiting: RFBFailure.Step { machine.awaiting }
+    package var awaiting: RFBFailure.Step { machine.awaiting }
 
-    var waitLimit: UInt64? { nil }
+    package var waitLimit: UInt64? { nil }
 }
 
 /// The account login, computed by `AppleDHLogin.reply`. Its job's buffers

@@ -4,10 +4,22 @@ import RemoteCore
 
 /// What one attempt at a connection is made of besides the stream: its
 /// opening, the framer's dialect and the session driver.
-struct LinkParts: Sendable {
-    var makeOpening: RFBLink.OpeningFactory = RFBLink.plainOpening
-    var dialect: FramerDialect = .plain
-    var makeSession: RFBLink.SessionFactory = RFBLink.plainSession
+package struct LinkParts: Sendable {
+    package var makeOpening: RFBLink.OpeningFactory = RFBLink.plainOpening
+    package var dialect: FramerDialect = .plain
+    package var makeSession: RFBLink.SessionFactory = RFBLink.plainSession
+    /// The password of the owner's answer is copied in its composed form
+    /// (Unicode's canonical composition), for a protocol that stretches its
+    /// bytes (docs/protocol/ard.md 5.7).
+    package var composesPassword = false
+
+    package init(makeOpening: @escaping RFBLink.OpeningFactory = RFBLink.plainOpening, dialect: FramerDialect = .plain,
+                 makeSession: @escaping RFBLink.SessionFactory = RFBLink.plainSession, composesPassword: Bool = false) {
+        self.makeOpening = makeOpening
+        self.dialect = dialect
+        self.makeSession = makeSession
+        self.composesPassword = composesPassword
+    }
 
     /// RFB's.
     static let plain = LinkParts()
@@ -15,7 +27,7 @@ struct LinkParts: Sendable {
 
 /// Decides, when an attempt has failed, whether another one is made.
 @MainActor
-protocol AttemptPolicy: AnyObject {
+package protocol AttemptPolicy: AnyObject {
     /// The attempt in hand ended with `failure`; `wasConnected` says that
     /// the owner had heard `.connected` from this backend.
     func next(after failure: RFBFailure, wasConnected: Bool) -> AttemptDecision
@@ -25,11 +37,11 @@ protocol AttemptPolicy: AnyObject {
 }
 
 extension AttemptPolicy {
-    func hostProved(publicKeyDigest: [UInt8]) {}
+    package func hostProved(publicKeyDigest: [UInt8]) {}
 }
 
 /// What an `AttemptPolicy` decided.
-enum AttemptDecision {
+package enum AttemptDecision {
     /// A new connection with these parts. `mode` is told to the owner
     /// before it begins.
     case attempt(LinkParts, mode: RemoteSessionMode?)
@@ -48,7 +60,7 @@ enum AttemptDecision {
 /// owner hears no `.disconnected` between attempts; an attempt after
 /// `.connected` is reported as `.connecting`, then `.connected` again.
 @MainActor
-final class BackendCore {
+package final class BackendCore {
     private enum Stage {
         /// `connect()` has not been called.
         case new
@@ -60,11 +72,11 @@ final class BackendCore {
     }
 
     /// The backend the owner holds, named in every delegate call.
-    weak var owner: (any RemoteDesktopBackend)?
-    weak var delegate: (any RemoteDesktopBackendDelegate)?
-    private(set) var capabilities: RemoteBackendCapabilities
-    var frameSink: (any RemoteFrameSink)?
-    var statsSink: (any RemoteStatsSink)?
+    package weak var owner: (any RemoteDesktopBackend)?
+    package weak var delegate: (any RemoteDesktopBackendDelegate)?
+    package private(set) var capabilities: RemoteBackendCapabilities
+    package var frameSink: (any RemoteFrameSink)?
+    package var statsSink: (any RemoteStatsSink)?
 
     private let configuration: PlusRFBConfiguration
     private let options: RFBOptions
@@ -72,6 +84,10 @@ final class BackendCore {
     private let firstParts: LinkParts
     private let policy: (any AttemptPolicy)?
     private let allowed: RemoteBackendCapabilities
+    /// Told to the owner before the first attempt begins.
+    private let firstMode: RemoteSessionMode?
+    /// What the attempt in hand was made of.
+    private var parts: LinkParts
 
     private var stage = Stage.new
     /// What the attempt in hand was begun with. Nil before `connect()`.
@@ -86,12 +102,15 @@ final class BackendCore {
     private var isAttached = false
     private var input: InputEncoder
 
-    init(configuration: PlusRFBConfiguration, options: RFBOptions, makeStream: @escaping RFBLink.StreamFactory,
-         parts: LinkParts = .plain, policy: (any AttemptPolicy)? = nil, allowed: RemoteBackendCapabilities) {
+    package init(configuration: PlusRFBConfiguration, options: RFBOptions, makeStream: @escaping RFBLink.StreamFactory,
+                 parts: LinkParts = .plain, policy: (any AttemptPolicy)? = nil, allowed: RemoteBackendCapabilities,
+                 firstMode: RemoteSessionMode? = nil) {
+        self.firstMode = firstMode
         self.configuration = configuration
         self.options = options
         self.makeStream = makeStream
         firstParts = parts
+        self.parts = parts
         self.policy = policy
         self.allowed = allowed
         capabilities = allowed.intersection(.updateStatistics)
@@ -106,10 +125,11 @@ final class BackendCore {
 
     // MARK: The connection
 
-    func connect() {
+    package func connect() {
         guard stage == .new else { return }
         stage = .open
         let delivery = begin(firstParts)
+        if let firstMode { delivery.post(.mode(firstMode)) }
         delivery.post(.state(.connecting))
         link?.post { $0.start() }
     }
@@ -118,6 +138,7 @@ final class BackendCore {
     /// attached to its source.
     private func begin(_ parts: LinkParts) -> Delivery {
         attempt += 1
+        self.parts = parts
         let delivery = makeDelivery()
         if let sink = delivery.frameSink {
             sink.attach(source: delivery.source)
@@ -128,7 +149,7 @@ final class BackendCore {
         return delivery
     }
 
-    func disconnect() {
+    package func disconnect() {
         switch stage {
         case .new:
             // Nothing to close. The final state is reported all the same,
@@ -173,15 +194,15 @@ final class BackendCore {
 
     // MARK: Input
 
-    func key(_ keysym: RemoteKeysym, down: Bool) {
+    package func key(_ keysym: RemoteKeysym, down: Bool) {
         send([input.key(keysym, down: down)])
     }
 
-    func pointer(x: Int, y: Int, buttons: RemotePointerButtons) {
+    package func pointer(x: Int, y: Int, buttons: RemotePointerButtons) {
         send([input.pointer(x: x, y: y, buttons: buttons)])
     }
 
-    func scroll(x: Int, y: Int, dx: Int, dy: Int) {
+    package func scroll(x: Int, y: Int, dx: Int, dy: Int) {
         // One message each: the same bytes as `scroll`, in the same order.
         send(input.scrollMessages(x: x, y: y, dx: dx, dy: dy))
     }
@@ -189,7 +210,7 @@ final class BackendCore {
     /// False as well for a text of more than 1 MiB in the protocol's
     /// Latin-1. A character Latin-1 does not have arrives as a question
     /// mark.
-    func sendClipboard(_ text: String) -> Bool {
+    package func sendClipboard(_ text: String) -> Bool {
         guard stage == .open, capabilities.contains(.clipboardSend),
               let bytes = CutText.latin1(text, limit: options.limits.clientCutTextBytes),
               let message = ClientMessage.clientCutText(latin1: bytes) else { return false }
@@ -316,6 +337,17 @@ final class BackendCore {
         delegate?.backend(owner, didChangeState: state)
     }
 
+    /// The credential with its password in Unicode's canonical composition.
+    /// It makes one more string, which nobody can wipe.
+    private static func composed(_ credential: RemoteCredential) -> RemoteCredential {
+        switch credential {
+        case .password(let password):
+            return .password(password.precomposedStringWithCanonicalMapping)
+        case .usernamePassword(let username, let password):
+            return .usernamePassword(username: username, password: password.precomposedStringWithCanonicalMapping)
+        }
+    }
+
     /// Asks the owner, and passes the answer to the link as buffers that can
     /// be wiped. Only the first answer counts: the link has closed the ticket
     /// when a second one arrives, and wipes it. With nobody to ask there is
@@ -325,11 +357,12 @@ final class BackendCore {
             link?.post { $0.credentialArrived(nil, ticket: ticket) }
             return
         }
+        let composes = parts.composesPassword
         delegate.backend(owner, didRequest: request) { [weak link] credential in
             // The connection may be over by now; the owner can keep this
             // closure for as long as it likes.
             guard let link else { return }
-            let bytes = credential.map { CredentialBytes($0) }
+            let bytes = credential.map { CredentialBytes(composes ? Self.composed($0) : $0) }
             link.post { $0.credentialArrived(bytes, ticket: ticket) }
         }
     }

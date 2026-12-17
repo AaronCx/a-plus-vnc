@@ -18,19 +18,19 @@ import RemoteCore
 /// It ends once. Whatever ends it, the first reason counts, and `.ended`
 /// is posted with it when the stream has said that it is over; the backend
 /// turns that into the final state, or into another attempt.
-actor RFBLink {
+package actor RFBLink {
     /// Opens the stream, or says why there can be none.
-    typealias StreamFactory = @Sendable () throws(RFBFailure) -> any RemoteByteStream
+    package typealias StreamFactory = @Sendable () throws(RFBFailure) -> any RemoteByteStream
     /// Makes the connection's opening.
-    typealias OpeningFactory = @Sendable (RFBOptions) -> any ConnectionOpening
+    package typealias OpeningFactory = @Sendable (RFBOptions) -> any ConnectionOpening
 
     /// Makes the connection's session driver.
-    typealias SessionFactory = @Sendable () -> any SessionDriver
+    package typealias SessionFactory = @Sendable () -> any SessionDriver
 
     /// The RFB handshake.
-    static let plainOpening: OpeningFactory = { PlainOpening(options: $0) }
+    package static let plainOpening: OpeningFactory = { PlainOpening(options: $0) }
     /// RFB's session.
-    static let plainSession: SessionFactory = { PlainSession() }
+    package static let plainSession: SessionFactory = { PlainSession() }
 
     private enum Phase {
         /// Not started.
@@ -57,7 +57,7 @@ actor RFBLink {
     private nonisolated let loginQueue = DispatchQueue(label: "plusrfb.login", qos: .userInitiated)
     /// Set when the connection closes, for the computation under way.
     private nonisolated let closeFlag = StopFlag()
-    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+    package nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     private let configuration: PlusRFBConfiguration
     private let options: RFBOptions

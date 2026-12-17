@@ -12,7 +12,7 @@ import RemoteCore
 ///
 /// Confined to the link's queue. Every call answers with effects, which the
 /// link carries out in order.
-protocol SessionDriver: AnyObject {
+package protocol SessionDriver: AnyObject {
     /// The session begins: ServerInit has arrived, and the framer and the
     /// decoder exist.
     func begin(_ context: SessionContext) -> [SessionEffect]
@@ -26,7 +26,7 @@ protocol SessionDriver: AnyObject {
 }
 
 /// What a session driver asks the link to do.
-enum SessionEffect {
+package enum SessionEffect {
     /// Write this message, after everything written before.
     case send([UInt8])
     /// Call `timerFired` with this number after so long; arming a number
@@ -47,7 +47,7 @@ enum SessionEffect {
 }
 
 /// What a session driver tells the flow controller.
-enum FlowCommand {
+package enum FlowCommand {
     /// The start's request for everything, alone.
     case started
     /// The host sends updates by itself from here on (docs/protocol/ard.md
@@ -59,7 +59,7 @@ enum FlowCommand {
 }
 
 /// An item a session driver is shown.
-enum SessionItem {
+package enum SessionItem {
     /// `.resize` or `.cutText`.
     case framed(FramedItem)
     case dialect(DialectItem)
@@ -67,16 +67,16 @@ enum SessionItem {
 
 /// What a session driver may know of the connection. It holds no
 /// reference to the link.
-struct SessionContext {
-    let serverInit: ServerInit
+package struct SessionContext {
+    package let serverInit: ServerInit
     /// The framebuffer's size as requests name it now.
-    let framebufferSize: RemotePixelSize
+    package let framebufferSize: RemotePixelSize
     /// The pixel format the client uses.
-    let format: RFBPixelFormat
+    package let format: RFBPixelFormat
     /// What SetEncodings lists, or listed already.
-    let encodings: [Int32]
+    package let encodings: [Int32]
     /// The link's clock, in nanoseconds.
-    let now: UInt64
+    package let now: UInt64
 }
 
 /// RFB's session (docs/protocol/rfb.md 3.11, 8.2): SetPixelFormat and

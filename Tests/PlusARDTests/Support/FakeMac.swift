@@ -206,7 +206,9 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             if case .list(let types) = fault { outbox += [UInt8(types.count)] + types } else { outbox += [4, 30, 33, 36, 35] }
             stage = 1
         case 1:
-            // The type byte and the key request, in one piece.
+            // The type byte and the key request, in one piece. Any other
+            // login is closed at once: this Mac plays type 33 only.
+            if let first = inbox.first, first != 33 { close(); return false }
             guard let request = take(15) else { return false }
             guard request[0] == 33, writes.last?.count == 15 else { close(); return false }
             loginsSeen += 1

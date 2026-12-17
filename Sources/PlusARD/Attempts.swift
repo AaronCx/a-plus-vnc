@@ -1,0 +1,270 @@
+import Foundation
+import PlusRFB
+import RemoteCore
+import Synchronization
+
+/// What an attempt's opening saw of the Mac's list, for the policy to
+/// decide by afterwards (design 3.2: an offer only when the last list had
+/// type 30 or 1, or no list was read).
+final class ListSeen: Sendable {
+    private let types = Mutex<[UInt8]?>(nil)
+
+    var offered: [UInt8]? { types.withLock { $0 } }
+
+    func saw(_ list: [UInt8]) { types.withLock { $0 = list } }
+}
+
+/// PlusARD's attempt policy (design 3.2 and 4.12): which login comes first,
+/// what follows each way an attempt can end, the retry offer, and the host
+/// record. Until Standard mode exists (6d) every encrypted attempt is the
+/// basic session.
+///
+/// Its rules, each a row of the design's table: a refusal is never tried
+/// again under another login; plain VNC starts by itself only on a host
+/// that has never proved itself and only before our proof has gone out; a
+/// proved host gets a sentence and, where `ard.md` 29.2 allows it, the
+/// offer; nothing is offered after our proof went out without a right
+/// proof from the Mac, with an authentication failure, or after too many
+/// rounds; one backend makes at most three logins, at most one of them not
+/// type 33.
+@MainActor
+final class ARDAttempts: AttemptPolicy {
+    enum Kind: Equatable {
+        case encrypted
+        /// Plain VNC in PlusRFB, with this security order.
+        case plain([UInt8])
+    }
+
+    static let maximumLogins = 3
+
+    let configuration: PlusARDConfiguration
+    private(set) var hostRecord: PlusARDConfiguration.HostRecord
+    var onHostRecordChange: (@MainActor (PlusARDConfiguration.HostRecord) -> Void)?
+    private let limits: ARDLimits
+    private(set) var current: Kind
+    private(set) var logins = 1
+    private var retried = false
+    private var plainTaken = false
+    /// A right proof came in this backend's life.
+    private var provedHere = false
+    /// ... and in the attempt in hand.
+    private var provedThisAttempt = false
+    private var seen = ListSeen()
+
+    init(configuration: PlusARDConfiguration, limits: ARDLimits) {
+        self.configuration = configuration
+        hostRecord = configuration.hostRecord
+        self.limits = limits
+        current = configuration.mode == .vnc ? .plain([ARDNumbers.LoginType.none, ARDNumbers.LoginType.accountLogin])
+            : .encrypted
+        if case .plain = current { plainTaken = true }
+    }
+
+    var isProved: Bool { hostRecord.hasProvedAccount || provedHere }
+
+    /// The new host's column of the table applies: the host has never
+    /// proved itself, and the setting does not make every step the
+    /// person's (`.never`).
+    private var newHostColumn: Bool {
+        !isProved && configuration.unencryptedFallback == .ifNeverProved
+    }
+
+    /// Plain VNC may start by itself: the new host's column, and no pin to
+    /// an encrypted session.
+    private var mayFallBack: Bool {
+        newHostColumn && configuration.mode == .automatic
+    }
+
+    // MARK: The parts of an attempt
+
+    /// The first attempt's parts and its mode line.
+    func first() -> (LinkParts, RemoteSessionMode) {
+        (parts(current), mode(current, notice: nil))
+    }
+
+    private func parts(_ kind: Kind) -> LinkParts {
+        switch kind {
+        case .encrypted:
+            seen = ListSeen()
+            let seen = self.seen
+            let limits = self.limits
+            return LinkParts(makeOpening: { options in
+                let random = options.random
+                return AppleOpening(settings: AppleOpening.Settings(
+                    limits: limits, rfbLimits: options.limits, encodings: ARDNumbers.basicEncodings, random: random,
+                    makeRecords: { keys in AppleRecords(keys: keys, limits: limits, random: random) },
+                    listSeen: seen))
+            }, dialect: BasicSession.dialect(limits), makeSession: { BasicSession(limits: limits) },
+            composesPassword: true)
+        case .plain(let order):
+            return LinkParts(makeOpening: { options in
+                var options = options
+                options.securityOrder = order
+                return PlainOpening(options: options)
+            })
+        }
+    }
+
+    private func mode(_ kind: Kind, notice: String?) -> RemoteSessionMode {
+        switch kind {
+        case .encrypted:
+            return RemoteSessionMode(name: "Standard (basic)", isEncrypted: true, notice: notice)
+        case .plain:
+            return RemoteSessionMode(name: "VNC", isEncrypted: false, notice: notice)
+        }
+    }
+
+    // MARK: AttemptPolicy
+
+    func hostProved(publicKeyDigest: [UInt8]) {
+        provedHere = true
+        provedThisAttempt = true
+        let record = PlusARDConfiguration.HostRecord(hasProvedAccount: true, publicKeyDigest: publicKeyDigest)
+        guard record != hostRecord else { return }
+        hostRecord = record
+        onHostRecordChange?(record)
+    }
+
+    func next(after failure: RFBFailure, wasConnected: Bool) -> AttemptDecision {
+        let proved = provedThisAttempt
+        provedThisAttempt = false
+        let host = configuration.host
+        let port = configuration.port
+        func end(_ error: RemoteBackendError) -> AttemptDecision { .end(error) }
+        func end(_ failure: RFBFailure, offer: Bool = false) -> AttemptDecision {
+            let error = failure.backendError(host: host, port: port)
+            // Never with an authentication failure.
+            return .end(RemoteBackendError(error.category, message: error.message,
+                                           offersUnencryptedRetry: offer && error.category != .authentication))
+        }
+        func end(_ sentence: String, offer: Bool) -> AttemptDecision {
+            .end(RemoteBackendError(.connection, message: sentence, offersUnencryptedRetry: offer))
+        }
+        // A plain VNC attempt ends the backend with its own sentence.
+        guard case .encrypted = current else { return end(failure) }
+        guard let ard = ARDFailure(failure) else {
+            // Not one of the opening's or the records': the network, the
+            // overall limit, or the session's framer.
+            guard proved || wasConnected else { return end(failure) }
+            return sessionEnded(failure, wasConnected: wasConnected)
+        }
+        let listOffers = seen.offered.map { $0.contains(ARDNumbers.LoginType.accountLogin)
+            || $0.contains(ARDNumbers.LoginType.none) } ?? true
+        switch ard.kind {
+        case .notAMac:
+            // Row 1.
+            if mayFallBack { return plain([ARDNumbers.LoginType.none, ARDNumbers.LoginType.accountLogin],
+                                          notice: "VNC, not encrypted: this computer did not answer as a Mac does") }
+            return end(isProved ? ARDFailure.notAMacAnyMore : ard.message(host: host, port: port), offer: true)
+        case .noSRP(let offered):
+            // Rows 4 to 6.
+            let thirty = offered.contains(ARDNumbers.LoginType.accountLogin)
+            let none = offered.contains(ARDNumbers.LoginType.none)
+            guard thirty || none else { return end(failure) }
+            if mayFallBack { return plainAfterList(offered) }
+            return end(isProved ? ARDFailure.betterSignInBefore : ard.message(host: host, port: port), offer: true)
+        case .closedAfterKeyRequest where ard.progress < .proofSent:
+            // Row 7: once more; after that as row 8.
+            if !retried { return retry() }
+            return mismatchBeforeProof(ard, listOffers: listOffers)
+        case .silence where ard.progress < .proofSent:
+            // Row 9.
+            if newHostColumn, !retried { return retry() }
+            if mayFallBack, let list = seen.offered, list.contains(where: { $0 == 30 || $0 == 1 }) {
+                return plainAfterList(list)
+            }
+            return end(failure, offer: listOffers)
+        case .mismatch where ard.progress < .proofSent, .system where ard.progress < .proofSent:
+            // Row 8.
+            return mismatchBeforeProof(ard, listOffers: listOffers)
+        case .serverInit:
+            // Row 17.
+            return end(failure, offer: true)
+        case .clearPhase:
+            // Row 18.
+            if !retried { return retry() }
+            return end(ARDFailure(.serverInit("after a retry"), .hostProved).rfb, offer: true)
+        case .badRecord, .counterLimit, .secondKeyChange:
+            // Rows 19 and 22.
+            if wasConnected { return end(failure) }
+            if !retried { return retry() }
+            return end(ARDFailure(.serverInit("after a retry"), .hostProved).rfb, offer: true)
+        case .noPicture:
+            return sessionEnded(failure, wasConnected: wasConnected)
+        default:
+            // Rows 2, 10 to 16 and the credential: refusals, too many
+            // rounds, anything after our proof without a right proof from
+            // the Mac. No other login, no offer.
+            return end(failure)
+        }
+    }
+
+    /// Rows 20 and 21: the session itself ended. The basic session is the
+    /// last encrypted step, so this is the end, with the offer: an
+    /// encrypted session cannot be had here (ard.md 29.3 step 2).
+    private func sessionEnded(_ failure: RFBFailure, wasConnected: Bool) -> AttemptDecision {
+        if wasConnected, Self.isConnectionLoss(failure) {
+            return .end(failure.backendError(host: configuration.host, port: configuration.port))
+        }
+        return .end(RemoteBackendError(.connection, message: "This Mac's encrypted session could not be kept going.",
+                                       offersUnencryptedRetry: true))
+    }
+
+    /// Row 22: the connection closed, a bad record, a second key change, the
+    /// counter's limit.
+    private static func isConnectionLoss(_ failure: RFBFailure) -> Bool {
+        switch failure {
+        case .transport, .closedMidMessage, .notReading: return true
+        case .host(let host):
+            guard let ard = host.reason as? ARDFailure else { return false }
+            switch ard.kind {
+            case .badRecord, .counterLimit, .secondKeyChange: return true
+            default: return false
+            }
+        default: return false
+        }
+    }
+
+    /// Row 8: plain VNC by itself on a new host when the list had 30 or 1,
+    /// else the end, with the offer on a proved host when the list had them.
+    private func mismatchBeforeProof(_ ard: ARDFailure, listOffers: Bool) -> AttemptDecision {
+        if mayFallBack, let list = seen.offered, list.contains(where: { $0 == 30 || $0 == 1 }) {
+            return plainAfterList(list)
+        }
+        let sentence = "This Mac answered in a way this app does not understand."
+        return .end(RemoteBackendError(.connection, message: sentence, offersUnencryptedRetry: listOffers))
+    }
+
+    /// Plain VNC with type 30 when the list had it, else type 1.
+    private func plainAfterList(_ list: [UInt8]) -> AttemptDecision {
+        if list.contains(ARDNumbers.LoginType.accountLogin) {
+            return plain([ARDNumbers.LoginType.none, ARDNumbers.LoginType.accountLogin], notice: "VNC, not "
+                + "encrypted: this Mac did not offer its encrypted sign-in; the password went to a computer that "
+                + "has not proved who it is")
+        }
+        return plain([ARDNumbers.LoginType.none], notice: "VNC, not encrypted: this computer asked for no password")
+    }
+
+    private func plain(_ order: [UInt8], notice: String) -> AttemptDecision {
+        // At most one login that is not type 33, and three in all.
+        guard !plainTaken, logins < Self.maximumLogins else {
+            return .end(RemoteBackendError(.connection, message: "This Mac could not be reached with an encrypted session.",
+                                           offersUnencryptedRetry: false))
+        }
+        plainTaken = true
+        logins += 1
+        current = .plain(order)
+        return .attempt(parts(current), mode: mode(current, notice: notice))
+    }
+
+    private func retry() -> AttemptDecision {
+        guard logins < Self.maximumLogins else {
+            return .end(RemoteBackendError(.connection, message: "This Mac's encrypted session could not be started.",
+                                           offersUnencryptedRetry: false))
+        }
+        retried = true
+        logins += 1
+        return .attempt(parts(.encrypted), mode: mode(.encrypted, notice: "Standard: connecting again, the first "
+                        + "try did not start"))
+    }
+}

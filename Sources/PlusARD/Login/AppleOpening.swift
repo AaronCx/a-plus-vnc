@@ -31,6 +31,9 @@ final class AppleOpening: ConnectionOpening {
         /// Makes the record layer from the key change's keys, and wipes
         /// them. Nil: the system refused a cipher.
         var makeRecords: (SessionKeys) -> (any RecordLayer)?
+        /// Told the Mac's list of login types when it is read, for the
+        /// attempt policy.
+        var listSeen: ListSeen? = nil
     }
 
     private enum Stage: Equatable {
@@ -279,6 +282,7 @@ final class AppleOpening: ConnectionOpening {
             stage = count[0] == 0 ? .reasonLength : .types(Int(count[0]))
         case .types(let count):
             guard let types = take(count) else { return false }
+            settings.listSeen?.saw(types)
             // 4.4: type 33 or nothing; the policy decides what then.
             guard types.contains(ARDNumbers.LoginType.srp) else { throw fail(.noSRP(offered: types)) }
             actions.append(.sendAlone(LoginMessages.typeAndKeyRequest))
