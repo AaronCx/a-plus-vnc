@@ -13,7 +13,7 @@
 /// green in bits 8 to 15, red in bits 16 to 23, and 255 in bits 24 to 31.
 /// In memory that is blue, green, red, 255. The fourth byte is always 255,
 /// whatever arrived (rfb.md 4.4).
-struct RFBPixelFormat: Sendable, Equatable {
+package struct RFBPixelFormat: Sendable, Equatable {
     /// How many bits one pixel takes on the wire: 8, 16 or 32.
     var bitsPerPixel: UInt8
     /// How many of them carry information.

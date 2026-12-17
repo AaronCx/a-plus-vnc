@@ -26,7 +26,8 @@ let package = Package(
         .library(name: "RemoteCore", targets: ["RemoteCore"]),
         // Our own RFB (VNC) client, written from docs/protocol/rfb.md.
         .library(name: "PlusRFB", targets: ["PlusRFB"]),
-        // Our own Apple Screen Sharing client. Placeholder; not started.
+        // Our own Apple Screen Sharing client, written from
+        // docs/protocol/ard.md. Being written.
         .library(name: "PlusARD", targets: ["PlusARD"]),
     ],
     dependencies: [],

@@ -9,9 +9,12 @@ import RemoteCore
 /// `detail` names what failed and where, in numbers the client parsed. A
 /// string that came from the host (a reason) is cut to its limit and cleaned
 /// by whoever decoded it, before it is put in a case (rfb.md 2.2, 19 row 1).
-enum RFBFailure: Error, Sendable, Equatable {
+///
+/// `package`: a client built on the link (PlusARD) reports its own failures
+/// through `.host`, and reads them back to decide what to try next.
+package enum RFBFailure: Error, Sendable, Equatable {
     /// Why the transport gave no connection, or lost it.
-    enum Transport: Sendable, Equatable {
+    package enum Transport: Sendable, Equatable {
         /// Nothing is listening at the address.
         case refused
         /// No route to the host, or the attempt timed out. The text is the
@@ -23,7 +26,7 @@ enum RFBFailure: Error, Sendable, Equatable {
 
     /// Where in the handshake the host went quiet or closed. Coarse on
     /// purpose: it is what a person is told.
-    enum Step: Sendable, Equatable {
+    package enum Step: Sendable, Equatable {
         /// The version messages (rfb.md 3.2).
         case version
         /// The security types and the choice among them (rfb.md 3.4, 3.5).
@@ -76,12 +79,18 @@ enum RFBFailure: Error, Sendable, Equatable {
     /// Two parts of the client disagreed. Never the host's fault, and a bug
     /// if it is ever seen.
     case internalError
+    /// A failure that a protocol built on the link describes in its own
+    /// terms: its category, its sentence and how far the login got are its
+    /// own.
+    case host(HostFailure)
 
     /// The one distinction an owner acts on. A failure is an authentication
     /// failure only when the name or the password is what is wrong: an owner
     /// puts "check the username and password" in front of those.
-    var category: RemoteBackendError.Category {
+    package var category: RemoteBackendError.Category {
         switch self {
+        case .host(let failure):
+            return failure.reason.category
         case .credentialMissing, .credentialWrongKind, .credentialUnusable, .loginRejected:
             return .authentication
         case .transport, .badPort, .notRFB, .unsupportedVersion, .refused, .noUsableSecurity,
@@ -94,8 +103,10 @@ enum RFBFailure: Error, Sendable, Equatable {
 
     /// The sentence a person reads. `host` and `port` are the
     /// configuration's.
-    func message(host: String, port: Int) -> String {
+    package func message(host: String, port: Int) -> String {
         switch self {
+        case .host(let failure):
+            return failure.reason.message(host: host, port: port)
         case .transport(.refused):
             return "Nothing is listening at \(host), port \(port)."
         case .transport(.unreachable(let reason)), .transport(.failed(let reason)):
@@ -156,7 +167,7 @@ enum RFBFailure: Error, Sendable, Equatable {
     }
 
     /// What the owner is handed: the category and the sentence.
-    func backendError(host: String, port: Int) -> RemoteBackendError {
+    package func backendError(host: String, port: Int) -> RemoteBackendError {
         RemoteBackendError(category, message: message(host: host, port: port))
     }
 
@@ -182,6 +193,49 @@ enum RFBFailure: Error, Sendable, Equatable {
         guard let last = text.last else { return text }
         return ".!?".contains(last) ? text : text + "."
     }
+}
+
+/// How far a login got when its connection failed: what the host can have
+/// learnt from it, and so what may be tried next.
+package enum LoginProgress: Sendable, Equatable, Comparable {
+    /// Nothing of the login has been sent.
+    case nothingSent
+    /// Something has been sent, but nothing computed from the password.
+    case nothingDerivedSent
+    /// The client's proof of the password has been sent, and no right proof
+    /// of the host's has been read.
+    case proofSent
+    /// The host's proof was right: it knows the account.
+    case hostProved
+}
+
+/// What a protocol built on the link says about one of its failures. Only
+/// numbers and sentences: never bytes of the stream, never a secret.
+package protocol HostFailureReason: Sendable, CustomStringConvertible {
+    /// Whether the name or the password is what is wrong.
+    var category: RemoteBackendError.Category { get }
+    /// How far the login had got.
+    var progress: LoginProgress { get }
+    /// The sentence a person reads. `host` and `port` are the
+    /// configuration's.
+    func message(host: String, port: Int) -> String
+    /// The same failure.
+    func isSame(as other: any HostFailureReason) -> Bool
+}
+
+/// A `HostFailureReason` in `RFBFailure.host`.
+package struct HostFailure: Sendable, Equatable, CustomStringConvertible {
+    package let reason: any HostFailureReason
+
+    package init(_ reason: any HostFailureReason) {
+        self.reason = reason
+    }
+
+    package static func == (one: HostFailure, other: HostFailure) -> Bool {
+        one.reason.isSame(as: other.reason)
+    }
+
+    package var description: String { reason.description }
 }
 
 private extension String {
