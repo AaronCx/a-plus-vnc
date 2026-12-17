@@ -6,6 +6,16 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusARD`: the way back (design 4.12). When Standard mode ends for a
+  reason of `docs/protocol/ard.md` 10 to 18 (something it cannot read, a
+  limit, no first picture, the watchdog) and not for the network's, the
+  backend makes one more login of type 33 for the basic session, still
+  encrypted, announced with the mode "Standard (basic)" and the notice
+  "Standard (basic): this Mac sent something this app could not read"; at
+  most once per backend, never with `mode: .standard`, and its end has the
+  offer. A notice 11 with no layout within 2 seconds arms again (10.5);
+  unknown notices, the host scale's answer and every unread rectangle with
+  its header are noted for the overlay.
 - `PlusARD`: `PlusARDBackend.chooseDisplay(_:)` and `.displayChoice`
   (`docs/protocol/ard.md` 17.2; design 4.3). The capability is granted once
   the Mac has sent its display layout; the layout's displays reach

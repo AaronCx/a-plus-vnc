@@ -56,6 +56,9 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         case secondKeyChange
         /// Never answers a request.
         case noPicture
+        /// After its first picture sends an unknown message in a record of
+        /// 5,000 bytes, which a client cannot skip (ard.md 10.3 rule 2).
+        case garbageAfterPicture
     }
 
     static let width = 64
@@ -506,6 +509,9 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             // watch is on or not (16.3, 16.4).
             sendInRecords([0x14, 0, 0, 4, 0, 1, 0, 2])
             sendInRecords((try? Notes.vector("S14")) ?? [])
+        }
+        if fault == .garbageAfterPicture, pictures == 1 {
+            sendInRecords([0xee] + [UInt8](repeating: 0, count: 4_999))
         }
         if fault == .secondKeyChange, pictures == 1 {
             sendInRecords([0, 0, 0, 1] + [UInt8](repeating: 0, count: 8) + [0, 0, 0x04, 0x4f] + be32(2)

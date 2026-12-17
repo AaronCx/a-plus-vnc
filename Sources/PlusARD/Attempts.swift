@@ -60,8 +60,12 @@ final class ARDAttempts: AttemptPolicy {
         if case .plain = current { plainTaken = true }
     }
 
+    /// The basic session was taken as the way back (design 4.12), at most
+    /// once per backend.
+    private var basicTaken = false
+
     /// An encrypted attempt runs the basic session.
-    private var isBasic: Bool { configuration.mode == .standardBasic }
+    private var isBasic: Bool { configuration.mode == .standardBasic || basicTaken }
 
     var isProved: Bool { hostRecord.hasProvedAccount || provedHere }
 
@@ -220,12 +224,21 @@ final class ARDAttempts: AttemptPolicy {
         }
     }
 
-    /// Rows 20 and 21: the session itself ended. The basic session is the
-    /// last encrypted step, so this is the end, with the offer: an
-    /// encrypted session cannot be had here (ard.md 29.3 step 2).
+    /// Rows 20 and 21: the session itself ended. Standard's own end, for a
+    /// reason of ard.md 10 to 18 and not the network's, takes the basic
+    /// session once, still encrypted, unless the pin says otherwise (design
+    /// 4.12). The basic session is the last encrypted step, so its end is
+    /// the end, with the offer: an encrypted session cannot be had here
+    /// (ard.md 29.3 step 2).
     private func sessionEnded(_ failure: RFBFailure, wasConnected: Bool, listOffers: Bool) -> AttemptDecision {
         if wasConnected, Self.isConnectionLoss(failure) {
             return .end(failure.backendError(host: configuration.host, port: configuration.port))
+        }
+        if !isBasic, configuration.mode == .automatic, !Self.isConnectionLoss(failure), logins < Self.maximumLogins {
+            basicTaken = true
+            logins += 1
+            return .attempt(parts(.encrypted), mode: mode(.encrypted, notice: "Standard (basic): this Mac sent "
+                            + "something this app could not read"))
         }
         return .end(RemoteBackendError(.connection, message: "This Mac's encrypted session could not be kept going.",
                                        offersUnencryptedRetry: listOffers))

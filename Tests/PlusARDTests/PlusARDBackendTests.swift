@@ -219,11 +219,36 @@ final class PlusARDBackendTests: XCTestCase {
         XCTAssertTrue(macs.all[0].recordMessages.allSatisfy { $0.first == 0 || $0.first == 3 })
     }
 
-    func testNoPictureEndsWithTheOffer() {
+    private let basicNotice = "Standard (basic): this Mac sent something this app could not read"
+
+    func testNoPictureTakesTheBasicSessionOnceAndItsEndHasTheOffer() {
         let (macs, watcher, _, _) = run([.noPicture])
-        XCTAssertEqual(macs.all.count, 1)
+        XCTAssertEqual(macs.all.count, 2)
+        XCTAssertEqual(watcher.modes.map { $0.name }, ["Standard", "Standard (basic)"])
+        XCTAssertEqual(watcher.modes.last?.notice, basicNotice)
         XCTAssertEqual(watcher.end??.message, "This Mac's encrypted session could not be kept going.")
         XCTAssertEqual(watcher.end??.offersUnencryptedRetry, true)
+    }
+
+    func testTheStandardPinNeverTakesTheBasicSession() {
+        let (macs, watcher, _, _) = run([.noPicture], mode: .standard)
+        XCTAssertEqual(macs.all.count, 1)
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, true)
+    }
+
+    func testAfterConnectedWhatCannotBeReadTakesTheBasicSessionStillEncrypted() {
+        let connectedTwice: (Watcher) -> Bool = { $0.states.filter { $0 == .connected }.count >= 2 }
+        let (macs, watcher, backend, _) = run([.garbageAfterPicture, .none], until: connectedTwice)
+        XCTAssertTrue(connectedTwice(watcher), "\(watcher.states)")
+        XCTAssertEqual(macs.all.count, 2)
+        XCTAssertEqual(watcher.modes.last?.name, "Standard (basic)")
+        XCTAssertEqual(watcher.modes.last?.isEncrypted, true)
+        XCTAssertEqual(watcher.modes.last?.notice, basicNotice)
+        // The basic session's list went in step 8 of the second login.
+        XCTAssertFalse(macs.all[1].seen.contains { $0.first == 9 })
+        backend.disconnect()
+        watcher.wait { watcher.end != nil }
+        XCTAssertEqual(watcher.end, .some(nil))
     }
 
     // MARK: Pins

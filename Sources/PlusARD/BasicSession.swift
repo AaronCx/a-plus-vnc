@@ -99,7 +99,9 @@ final class BasicSession: SessionDriver {
         case .misaligned(let type, let left):
             return RemoteDiagnostic(code: "record.misaligned", detail: "message \(type), \(left) bytes left")
         case .unknownEncoding(let header):
-            return RemoteDiagnostic(code: "record.encoding", detail: "encoding \(header.encoding)")
+            // Every 1101 with its header, since none has been read (4.11).
+            let place = "\(header.x), \(header.y), \(header.width) by \(header.height)"
+            return RemoteDiagnostic(code: "record.encoding", detail: "encoding \(header.encoding) at \(place)")
         }
     }
 }
