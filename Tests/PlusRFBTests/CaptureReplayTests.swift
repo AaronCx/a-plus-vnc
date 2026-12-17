@@ -200,7 +200,10 @@ final class CaptureReplayTests: XCTestCase {
             options.highestVersion = minor
             for chunking in Self.chunkings(capture) {
                 let run = EngineRun([.send(capture.server)], chunking: chunking, options: options).connected()
-                XCTAssertTrue(run.wait { run.delegate.states.contains(.connected) || run.delegate.hasEnded }, "\(name), \(chunking)")
+                // The link tells its owner before it writes what follows.
+                XCTAssertTrue(run.wait {
+                    (run.delegate.states.contains(.connected) && run.stream.written.count >= writes + 4) || run.delegate.hasEnded
+                }, "\(name), \(chunking)")
                 XCTAssertEqual(run.delegate.events, [.state(.connecting), .size(width: 800, height: 600), .state(.connected)],
                                "\(name), \(chunking)")
                 // All that the recorder wrote, and behind it the pixel
