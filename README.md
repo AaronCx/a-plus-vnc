@@ -12,7 +12,7 @@ called `PlusRemote`.
 |---|---|---|
 | `RemoteCore` | The interface every backend is written against: connection state, input events, keysyms, the keyboard layer, frame surfaces, statistics. | In use by a+Terminal. |
 | `PlusRFB` | Our own RFB (VNC) client. | A whole client, written from `docs/protocol/rfb.md`. In a+Terminal's test builds, behind a switch; not in an App Store build yet. It has: no login, the VNC password, and the account login of a Mac (security type 30, with our own small integer arithmetic); Raw, CopyRect, Hextile and ZRLE; pointer shapes; changes of size; the clipboard. Still to come: Tight with JPEG, continuous updates, and asking a host for a size. |
-| `PlusARD` | Our own Apple Screen Sharing client. | Being written from `docs/protocol/ard.md`. Stage A1 is built: the login of type 33, Apple's encrypted records and the basic session, a still picture refreshed by requests, with the attempt policy around them. Stage A2 is being built: Standard mode's start, moving pictures, the cursor, input and the Mac's clipboard. Not in any app build. Still to come: the choice of displays, the way back to the basic session. |
+| `PlusARD` | Our own Apple Screen Sharing client. | Being written from `docs/protocol/ard.md`. Stage A1 is built: the login of type 33, Apple's encrypted records and the basic session, a still picture refreshed by requests, with the attempt policy around them. Stage A2 is being built: Standard mode's start, moving pictures, the cursor, input, the Mac's clipboard and the choice of displays. Not in any app build. Still to come: the way back to the basic session. |
 
 ## Using it
 
@@ -258,11 +258,13 @@ In the module `PlusARD`:
   Apple's Screen Sharing to a Mac, written from `docs/protocol/ard.md`. One
   object is one connection. `init(configuration:)`, the interface's members
   `connect()`, `disconnect()`, `key(_:down:)`, `pointer(x:y:buttons:)`,
-  `scroll(x:y:dx:dy:)`, `delegate`, `capabilities` (`updateStatistics`, and
-  `clipboardReceive` only with `clipboard: .fromMac`; never
-  `clipboardSend`), `frameSink` and `statsSink`; not `sendClipboard(_:)`,
-  `requestDisplay(size:)` or `chooseDisplay(_:)`, whose defaults return
-  false. Two members beyond the interface: `hostRecord`, the configuration's
+  `scroll(x:y:dx:dy:)`, `chooseDisplay(_:)` (one display by the Mac's
+  number, or all with nil; a Mac that does not switch within 3 seconds is
+  told with a mode notice), `delegate`, `capabilities` (`updateStatistics`;
+  `clipboardReceive` only with `clipboard: .fromMac`; `displayChoice` once
+  the Mac has sent its display layout; never `clipboardSend`), `frameSink`
+  and `statsSink`; not `sendClipboard(_:)` or `requestDisplay(size:)`,
+  whose defaults return false. Two members beyond the interface: `hostRecord`, the configuration's
   record as it now stands, updated the moment the Mac's proof is right, and
   `onHostRecordChange`, called on the main actor with each new record before
   any event that ends the attempt it came from; set it before `connect()`

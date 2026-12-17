@@ -23,6 +23,20 @@ package protocol SessionDriver: AnyObject {
     func pictureBegan(_ context: SessionContext) -> [SessionEffect]
     /// A timer that an effect armed has fired.
     func timerFired(_ timer: Int, _ context: SessionContext) -> [SessionEffect]
+    /// The owner asked for something only the session knows how to send.
+    func ownerRequested(_ request: OwnerRequest, _ context: SessionContext) -> [SessionEffect]
+}
+
+extension SessionDriver {
+    /// A session that offers nothing to ask for sends nothing.
+    package func ownerRequested(_ request: OwnerRequest, _ context: SessionContext) -> [SessionEffect] { [] }
+}
+
+/// What an owner can ask of a session through the backend.
+package enum OwnerRequest: Sendable, Equatable {
+    /// Show the display with this number, or all displays with nil
+    /// (`RemoteDesktopBackend.chooseDisplay`; docs/protocol/ard.md 17.2).
+    case display(UInt32?)
 }
 
 /// What a session driver asks the link to do.

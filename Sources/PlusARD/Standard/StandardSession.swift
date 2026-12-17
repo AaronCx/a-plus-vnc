@@ -58,6 +58,10 @@ final class StandardSession: SessionDriver {
     private var lastLayoutBytes: [UInt8]?
     private var lastSizeTold: RemotePixelSize?
     private var mainAloneAsked = false
+    /// The owner's display choice waits for its layout (row 80).
+    private var choicePending = false
+    /// What `.established` granted last.
+    private var granted: RemoteBackendCapabilities = []
     private(set) var hadPicture = false
     // What the owner was told last.
     private var toldSpace: RemotePixelSize?
@@ -152,6 +156,12 @@ final class StandardSession: SessionDriver {
         switch timer {
         case Timer.firstLayout where stage == .firstLayout:
             return [Self.note("layout.none", "no layout within row 88's time")] + afterFirstLayout(context)
+        case Timer.displayAnswer where stage == .armed && choicePending:
+            // Design 4.3: the session keeps what it shows.
+            choicePending = false
+            let notice = "The Mac did not switch displays"
+            return [Self.note("display.unanswered", notice),
+                    .post(.mode(RemoteSessionMode(name: "Standard", isEncrypted: true, notice: notice)))]
         case Timer.displayAnswer:
             guard case .display = stage else { return [] }
             return [Self.note("display.unanswered", "the Mac did not switch displays")] + hostScaleStep(context)
@@ -207,9 +217,8 @@ final class StandardSession: SessionDriver {
         effects += sendHeld(context)
         effects.append(.post(.framebufferSize(context.framebufferSize)))
         effects += told()
-        effects += [
-            .post(.established(clipboard == .fromMac ? [.updateStatistics, .clipboardReceive] : [.updateStatistics],
-                               isAppleHost: true)), .connected,
+        effects += grant() + [
+            .connected,
             .timer(Timer.firstPicture, afterNanoseconds: limits.firstPictureWait),
         ]
         return effects
@@ -293,8 +302,38 @@ final class StandardSession: SessionDriver {
             guard size != before || read.shown?.hostScale == asked else { return effects }
             return effects + [.cancelTimer(Timer.hostScaleAnswer)] + firstArm(context)
         case .armed:
-            return effects + told() + oweArm(same: same, context)
+            if choicePending {
+                choicePending = false
+                effects.append(.cancelTimer(Timer.displayAnswer))
+            }
+            return effects + told() + grant() + oweArm(same: same, context)
         }
+    }
+
+    /// What the session grants (design 6.3): statistics; the Mac's
+    /// clipboard when asked for; the display choice once a layout has come.
+    /// Again whenever that changes.
+    private func grant() -> [SessionEffect] {
+        var capabilities: RemoteBackendCapabilities = [.updateStatistics]
+        if clipboard == .fromMac { capabilities.insert(.clipboardReceive) }
+        if layout != nil { capabilities.insert(.displayChoice) }
+        guard capabilities != granted else { return [] }
+        granted = capabilities
+        return [.post(.established(capabilities, isAppleHost: true))]
+    }
+
+    // MARK: The owner's display choice (17.2; design 4.3)
+
+    func ownerRequested(_ request: OwnerRequest, _ context: SessionContext) -> [SessionEffect] {
+        guard case .display(let id) = request, stage == .armed, let layout else { return [] }
+        // A choice that changes nothing sends nothing.
+        guard id != layout.current else { return [] }
+        if let id, !layout.displays.contains(where: { $0.id == id }) {
+            return [Self.note("display.unknown", "\(id)")]
+        }
+        choicePending = true
+        let message = id.map { StandardMessages.displayChoice($0) } ?? StandardMessages.allDisplays
+        return [.send(message), .timer(Timer.displayAnswer, afterNanoseconds: limits.displayAnswerWait)]
     }
 
     private func sizeTold(_ size: RemotePixelSize, _ context: SessionContext) -> [SessionEffect] {

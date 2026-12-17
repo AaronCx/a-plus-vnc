@@ -47,6 +47,12 @@ final class Watcher: RemoteDesktopBackendDelegate {
     }
 
     private(set) var clipboard: [String] = []
+    /// Each list of displays and the one shown.
+    private(set) var displays: [([RemoteDisplay], UInt32?)] = []
+
+    func backend(_ backend: any RemoteDesktopBackend, didUpdateDisplays displays: [RemoteDisplay], current: UInt32?) {
+        self.displays.append((displays, current))
+    }
 
     func backend(_ backend: any RemoteDesktopBackend, didReceiveClipboard text: String) {
         clipboard.append(text)

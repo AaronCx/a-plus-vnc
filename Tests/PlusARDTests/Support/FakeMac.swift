@@ -462,14 +462,16 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     /// scale one half.
     private func sendLayout() {
         guard sendsLayouts else { return }
+        // Every display is listed; the sizes up front are those of what is
+        // shown, and the current display names it (17.1).
         let ids = (0..<displays).map { 7 + $0 }
-        let chosen = shownDisplay.map { [Int($0)] } ?? ids
+        let shown = shownDisplay.map { _ in 1 } ?? ids.count
         let factor = scaleAsked < 1 ? 1 : 2
         let (width, height) = (32 * factor, 24 * factor)
         let format: [UInt8] = [0x20, 0x20, 0, 1, 0, 0xff, 0, 0xff, 0, 0xff, 0x10, 0x08, 0, 0, 0, 0]
-        var body = be16(5) + be16(32 * chosen.count) + be16(24) + be16(width * chosen.count) + be16(height)
-        body += [0xff, 0xff, 0xff, 0xff] + [2, 0, 0, 0] + be16(1)
-        for (index, id) in chosen.enumerated() {
+        var body = be16(5) + be16(32 * shown) + be16(24) + be16(width * shown) + be16(height)
+        body += (shownDisplay.map { be32(Int($0)) } ?? [0xff, 0xff, 0xff, 0xff]) + [2, 0, 0, 0] + be16(1)
+        for (index, id) in ids.enumerated() {
             body += f64(2) + f64(scaleAsked) + be32(id)
             body += be16(0) + be16(32 * index) + be16(24) + be16(32)
             body += be16(0) + be16(width * index) + be16(height) + be16(width)

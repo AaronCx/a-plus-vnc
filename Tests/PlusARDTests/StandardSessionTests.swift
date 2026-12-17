@@ -296,6 +296,37 @@ final class StandardSessionTests: XCTestCase {
         XCTAssertEqual(words(session.framed(outside, context(Self.half))), ["note pointer.outside"])
     }
 
+    // MARK: Displays
+
+    private func granted(_ effects: [SessionEffect]) -> RemoteBackendCapabilities? {
+        for effect in effects { if case .post(.established(let granted, _)) = effect { return granted } }
+        return nil
+    }
+
+    func testTheDisplayChoiceIsGrantedWithALayoutAndAChoiceWaitsForItsLayout() {
+        let session = session()
+        XCTAssertEqual(granted(armed(session))?.contains(.displayChoice), true)
+        XCTAssertEqual(sends(session.ownerRequested(.display(nil), context(Self.half))), [], "all displays already")
+        XCTAssertEqual(words(session.ownerRequested(.display(99), context(Self.half))), ["note display.unknown"])
+        let choice = session.ownerRequested(.display(1), context(Self.half))
+        XCTAssertEqual(sends(choice), [hex("0d 00 0000 00000001")])
+        XCTAssertEqual(words(choice).last, "timer \(StandardSession.Timer.displayAnswer)")
+        let late = session.timerFired(StandardSession.Timer.displayAnswer, context(Self.half, at: 3 * Self.second))
+        XCTAssertEqual(words(late).last, "mode The Mac did not switch displays")
+        _ = session.ownerRequested(.display(1), context(Self.half, at: 4 * Self.second))
+        let answer = session.framed(layout(Self.half, host: 0.5, current: 1), context(Self.half, at: 4 * Self.second))
+        XCTAssertTrue(words(answer).contains("cancel \(StandardSession.Timer.displayAnswer)"))
+        XCTAssertTrue(words(answer).contains("displays 1 1"))
+    }
+
+    func testWithoutALayoutThereIsNothingToChoose() {
+        let session = session()
+        _ = session.begin(context())
+        XCTAssertEqual(granted(session.timerFired(StandardSession.Timer.firstLayout, context())),
+                       [.updateStatistics])
+        XCTAssertEqual(sends(session.ownerRequested(.display(1), context())), [])
+    }
+
     // MARK: The clipboard
 
     private func message(_ bytes: [UInt8]) -> SessionItem {
@@ -399,6 +430,14 @@ final class StandardSessionTests: XCTestCase {
         XCTAssertEqual(Array(mac.seen.map { $0.first ?? 0 }.prefix(6)), [13, 0, 2, 13, 3, 9])
         XCTAssertEqual(mac.seen[3], hex("0d 00 0000 00000007"))
         XCTAssertEqual(watcher.sizes.last, main)
+        // The owner sees both displays, the main one shown, and may choose.
+        XCTAssertEqual(watcher.displays.last?.0.map { $0.id }, [7, 8])
+        XCTAssertEqual(watcher.displays.last?.1, 7)
+        XCTAssertTrue(backend.capabilities.contains(.displayChoice))
+        XCTAssertTrue(backend.chooseDisplay(8))
+        watcher.wait { watcher.displays.last?.1 == 8 }
+        XCTAssertTrue(mac.seen.contains(hex("0d 00 0000 00000008")))
+        XCTAssertEqual(watcher.displays.last?.1, 8)
         backend.disconnect()
         watcher.wait { watcher.end != nil }
     }

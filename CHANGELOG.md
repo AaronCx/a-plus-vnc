@@ -6,6 +6,15 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusARD`: `PlusARDBackend.chooseDisplay(_:)` and `.displayChoice`
+  (`docs/protocol/ard.md` 17.2; design 4.3). The capability is granted once
+  the Mac has sent its display layout; the layout's displays reach
+  `backend(_:didUpdateDisplays:current:)`. A choice that changes something
+  sends the display choice and waits 3 seconds for its layout, else the
+  mode's notice says "The Mac did not switch displays" and the session
+  keeps what it shows. `PlusRFB`: the session driver may answer an owner's
+  request (`OwnerRequest`); PlusRFB's own sessions answer none, so
+  `PlusRFBBackend` still returns false.
 - `PlusARD`: the Mac's clipboard in Standard mode, only with
   `clipboard: .fromMac` (`docs/protocol/ard.md` 16.3, 16.4). The clipboard
   watch goes out before the first request, `.clipboardReceive` is granted
