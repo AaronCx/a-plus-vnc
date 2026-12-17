@@ -42,7 +42,10 @@ let package = Package(
         ),
         .target(
             name: "PlusARD",
-            dependencies: ["RemoteCore"],
+            // Built on PlusRFB's link, framer and decoders, which it reaches
+            // through `package` declarations (CLAUDE.md, "PlusRFB files that
+            // follow ard.md").
+            dependencies: ["RemoteCore", "PlusRFB"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
         .testTarget(
@@ -60,7 +63,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PlusARDTests",
-            dependencies: ["PlusARD"],
+            dependencies: ["PlusARD", "PlusRFB"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
     ]
