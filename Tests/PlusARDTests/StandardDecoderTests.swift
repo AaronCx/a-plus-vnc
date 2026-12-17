@@ -121,6 +121,53 @@ final class StandardDecoderTests: XCTestCase {
         XCTAssertEqual(try cursors(decoder.decode(unit(back, [0, 0, 0, 3, 0, 0, 0, 0]))).count, 1)
     }
 
+    // MARK: The clipboard
+
+    private func pasteboard(_ bytes: [UInt8]) -> ExtensionUnit {
+        ExtensionUnit(kind: .message(31), bytes: Chunk(Data(bytes), ledger: ledger).whole)
+    }
+
+    private func texts(_ result: Result<[ExtensionOutput], RFBFailure>) throws -> [String] {
+        try result.get().compactMap { if case .clipboard(let text) = $0 { return text } else { return nil } }
+    }
+
+    func testVectorS14GivesTheTextOfTheSecondItemOnceAndS15NoItems() throws {
+        let decoder = decoder()
+        let s14 = try Notes.vector("S14")
+        XCTAssertEqual(try texts(decoder.decode(pasteboard(s14))), ["héllo ✓"])
+        XCTAssertEqual(try texts(decoder.decode(pasteboard(s14))), [], "the same text again")
+        let empty = decoder.decode(pasteboard(try Notes.vector("S15")))
+        XCTAssertEqual(try texts(empty), [])
+    }
+
+    func testWhatIsTooLargeIsDroppedAndTheSessionGoesOn() throws {
+        var large = try Notes.vector("S14")
+        large.replaceSubrange(8..<12, with: [1, 0, 0, 1])
+        XCTAssertTrue(try notes(decoder().decode(pasteboard(large))).contains("clipboard.dropped 16777217 bytes once decompressed"))
+        var cut = try Notes.vector("S14")
+        cut.replaceSubrange(12..<16, with: [0, 0x20, 0, 0])
+        XCTAssertTrue(try notes(decoder().decode(pasteboard(cut))).contains("clipboard.dropped 2097152 compressed bytes"))
+        var limits = ARDLimits.standard
+        limits.clipboardTextBytes = 9
+        let long = decoder(limits: limits).decode(pasteboard(try Notes.vector("S14")))
+        XCTAssertEqual(try texts(long), [])
+        XCTAssertTrue(try notes(long).contains("clipboard.dropped a text of 10 bytes"))
+    }
+
+    func testTheListsBoundsDropTheClipboardAndUTF16IsTheSecondChoice() {
+        func be32(_ value: Int) -> [UInt8] { [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: value >> $0) } }
+        let name = PasteboardReader.utf16Type
+        let item = be32(name.count) + name + be32(0) + be32(0) + be32(4) + [0, 0x68, 0, 0x69]
+        XCTAssertEqual(try PasteboardReader.text(be32(1) + item, limits: .standard).get(), "hi")
+        var limits = ARDLimits.standard
+        limits.pasteboardOtherNames = 0
+        let named = be32(name.count) + name + be32(0) + be32(1) + be32(1) + [0x6b] + be32(0) + be32(0)
+        XCTAssertEqual(PasteboardReader.text(be32(1) + named, limits: limits),
+                       .failure(PasteboardDropped(detail: "item 0: 1 other names")))
+        XCTAssertEqual(PasteboardReader.text(be32(1) + be32(500), limits: .standard),
+                       .failure(PasteboardDropped(detail: "item 0: its name")))
+    }
+
     func testThePointersPlaceIsItsHeader() throws {
         let place = RectHeader(x: 180, y: 389, width: 0, height: 0, encoding: 1100)
         let outputs = try decoder().decode(unit(place, [])).get()

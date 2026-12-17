@@ -500,6 +500,10 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             let shape = be16(1) + be16(1) + be16(2) + be16(2) + be32(1104) + be32(1000) + be32(data.count) + data
             let place = be16(5) + be16(6) + be16(0) + be16(0) + be32(1100)
             sendInRecords([0, 0, 0, 2] + shape + place)
+            // A notice 2 and the Mac's clipboard, vector S14, whether the
+            // watch is on or not (16.3, 16.4).
+            sendInRecords([0x14, 0, 0, 4, 0, 1, 0, 2])
+            sendInRecords((try? Notes.vector("S14")) ?? [])
         }
         if fault == .secondKeyChange, pictures == 1 {
             sendInRecords([0, 0, 0, 1] + [UInt8](repeating: 0, count: 8) + [0, 0, 0x04, 0x4f] + be32(2)

@@ -46,6 +46,12 @@ final class Watcher: RemoteDesktopBackendDelegate {
         cursors.append([shape?.width ?? 0, shape?.height ?? 0, Int(hotspot.x), Int(hotspot.y)])
     }
 
+    private(set) var clipboard: [String] = []
+
+    func backend(_ backend: any RemoteDesktopBackend, didReceiveClipboard text: String) {
+        clipboard.append(text)
+    }
+
     func backend(_ backend: any RemoteDesktopBackend, didMovePointerTo position: CGPoint) {
         pointers.append(position)
     }

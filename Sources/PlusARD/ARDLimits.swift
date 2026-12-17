@@ -97,6 +97,16 @@ package struct ARDLimits: Sendable, Equatable {
     /// much of its compressed data are kept; a longer one is cut there
     /// and dropped by the decoder with a note.
     var pasteboardUnitBytes = 2 * 1_024 * 1_024
+    /// Row 44: the size after decompression of message 31.
+    var pasteboardUncompressedMaximum = 16 * 1_024 * 1_024
+    /// Rows 46 to 49: items read, one name, other names of an item, the
+    /// text handed on.
+    var pasteboardItems = 64
+    var pasteboardNameBytes = 1_024
+    var pasteboardOtherNames = 64
+    var clipboardTextBytes = 1_024 * 1_024
+    /// 16.3 step 3: a notice 2 with no message 31 within this time is noted.
+    var clipboardNoticeWait: UInt64 = 2_000_000_000
     /// Row 78: answers to layouts and DesktopSizes, at most four in a
     /// second; the fourth answer to the same layout with no picture
     /// between waits for a picture or for a second after the last.

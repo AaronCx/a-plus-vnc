@@ -12,7 +12,7 @@ called `PlusRemote`.
 |---|---|---|
 | `RemoteCore` | The interface every backend is written against: connection state, input events, keysyms, the keyboard layer, frame surfaces, statistics. | In use by a+Terminal. |
 | `PlusRFB` | Our own RFB (VNC) client. | A whole client, written from `docs/protocol/rfb.md`. In a+Terminal's test builds, behind a switch; not in an App Store build yet. It has: no login, the VNC password, and the account login of a Mac (security type 30, with our own small integer arithmetic); Raw, CopyRect, Hextile and ZRLE; pointer shapes; changes of size; the clipboard. Still to come: Tight with JPEG, continuous updates, and asking a host for a size. |
-| `PlusARD` | Our own Apple Screen Sharing client. | Being written from `docs/protocol/ard.md`. Stage A1 is built: the login of type 33, Apple's encrypted records and the basic session, a still picture refreshed by requests, with the attempt policy around them. Stage A2 is being built: Standard mode's start, moving pictures and the cursor. Not in any app build. Still to come: displays, the Mac's clipboard, the way back to the basic session. |
+| `PlusARD` | Our own Apple Screen Sharing client. | Being written from `docs/protocol/ard.md`. Stage A1 is built: the login of type 33, Apple's encrypted records and the basic session, a still picture refreshed by requests, with the attempt policy around them. Stage A2 is being built: Standard mode's start, moving pictures, the cursor, input and the Mac's clipboard. Not in any app build. Still to come: the choice of displays, the way back to the basic session. |
 
 ## Using it
 

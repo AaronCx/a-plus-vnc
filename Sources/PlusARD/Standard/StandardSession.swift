@@ -34,6 +34,7 @@ final class StandardSession: SessionDriver {
         static let firstPicture = 4
         static let brake = 5
         static let watchdog = 6
+        static let clipboardNotice = 7
     }
 
     enum Stage: Equatable {
@@ -50,6 +51,7 @@ final class StandardSession: SessionDriver {
     private let rfbLimits: RFBLimits
     private let quality: PlusARDConfiguration.Quality
     private let scale: CursorScale
+    private let clipboard: PlusARDConfiguration.Clipboard
     private(set) var stage = Stage.firstLayout
     /// The newest layout read.
     private(set) var layout: DisplayLayout?
@@ -72,8 +74,9 @@ final class StandardSession: SessionDriver {
     private var unreadInARow = 0
 
     init(limits: ARDLimits, rfbLimits: RFBLimits, quality: PlusARDConfiguration.Quality,
-         scale: CursorScale = CursorScale()) {
+         clipboard: PlusARDConfiguration.Clipboard = .off, scale: CursorScale = CursorScale()) {
         self.limits = limits
+        self.clipboard = clipboard
         self.scale = scale
         self.rfbLimits = rfbLimits
         self.quality = quality
@@ -159,6 +162,10 @@ final class StandardSession: SessionDriver {
             return [.fail(ARDFailure(.noPicture, .hostProved).rfb)]
         case Timer.brake:
             return release(context)
+        case Timer.clipboardNotice:
+            // 16.3 step 3: nothing is sent; the clipboard request has no
+            // layout in the notes.
+            return [Self.note("clipboard.ask", "notice 2 without a message 31: this Mac wants to be asked")]
         case Timer.watchdog where watching:
             guard !watchResent else { return [failure("no picture after an arm, sent twice")] }
             // Once more, and the count goes on (11.3).
@@ -194,11 +201,15 @@ final class StandardSession: SessionDriver {
         stage = .armed
         heldArm = true
         heldRequest = false
-        var effects = sendHeld(context)
+        // The clipboard watch before the first request (16.3), and only
+        // when the owner asked for the Mac's clipboard (design 4.9).
+        var effects: [SessionEffect] = clipboard == .fromMac ? [.send(StandardMessages.clipboardWatch)] : []
+        effects += sendHeld(context)
         effects.append(.post(.framebufferSize(context.framebufferSize)))
         effects += told()
         effects += [
-            .post(.established([.updateStatistics], isAppleHost: true)), .connected,
+            .post(.established(clipboard == .fromMac ? [.updateStatistics, .clipboardReceive] : [.updateStatistics],
+                               isAppleHost: true)), .connected,
             .timer(Timer.firstPicture, afterNanoseconds: limits.firstPictureWait),
         ]
         return effects
@@ -207,7 +218,7 @@ final class StandardSession: SessionDriver {
     // MARK: What the Mac says
 
     private func unitArrived(_ unit: ExtensionUnit, _ context: SessionContext) -> [SessionEffect] {
-        guard case .rectangle(let header) = unit.kind else { return [] }
+        guard case .rectangle(let header) = unit.kind else { return messageArrived(unit) }
         let bytes = unit.bytes.withBytes { Array($0) }
         switch header.encoding {
         case ARDNumbers.Encoding.layout:
@@ -228,6 +239,22 @@ final class StandardSession: SessionDriver {
                 return [Self.note("pointer.outside", "\(header.x), \(header.y)")]
             }
             return [.decode(unit)]
+        default:
+            return []
+        }
+    }
+
+    /// The status notice (10.5) and the pasteboard (16.4). With the
+    /// clipboard off, message 31 was read to stay in step and is dropped.
+    private func messageArrived(_ unit: ExtensionUnit) -> [SessionEffect] {
+        guard clipboard == .fromMac, case .message(let type) = unit.kind else { return [] }
+        switch type {
+        case ARDNumbers.Message.pasteboard:
+            return [.cancelTimer(Timer.clipboardNotice), .decode(unit)]
+        case ARDNumbers.Message.statusNotice:
+            let number = unit.bytes.withBytes { raw in raw.count >= 8 ? Int(raw[6]) << 8 | Int(raw[7]) : 0 }
+            guard number == 2 else { return [] }
+            return [.timer(Timer.clipboardNotice, afterNanoseconds: limits.clipboardNoticeWait)]
         default:
             return []
         }

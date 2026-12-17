@@ -21,8 +21,9 @@ final class CursorScale: Sendable {
 
 /// Decodes on the decoding queue what a Standard session sends there, in
 /// the order of the wire with the pictures: Apple's cursor shape (1104,
-/// docs/protocol/ard.md 13.1 and 13.2) and the pointer's place (1100,
-/// 13.3).
+/// docs/protocol/ard.md 13.1 and 13.2), the pointer's place (1100, 13.3)
+/// and the Mac's clipboard (message 31, 16.4), which the session sends here
+/// only with `clipboard: .fromMac`.
 final class StandardDecoder: DecoderExtension {
     /// A shape kept under its number (row 31).
     private struct Kept {
@@ -32,8 +33,12 @@ final class StandardDecoder: DecoderExtension {
 
     private let limits: ARDLimits
     private let scale: CursorScale
-    /// The shapes' zlib stream, when one is open (12.4).
+    /// The shapes' zlib stream, and the pasteboard's, when one is open
+    /// (12.4).
     private var stream: Inflater?
+    private var pasteboardStream: Inflater?
+    /// The last text handed on: the same text is not handed on again.
+    private var lastText: String?
     private var kept: [UInt32: Kept] = [:]
     private var keptBytes = 0
     private var uses = 0
@@ -44,7 +49,10 @@ final class StandardDecoder: DecoderExtension {
     }
 
     func decode(_ unit: ExtensionUnit) -> Result<[ExtensionOutput], RFBFailure> {
-        guard case .rectangle(let header) = unit.kind else { return .success([]) }
+        guard case .rectangle(let header) = unit.kind else {
+            guard case .message(ARDNumbers.Message.pasteboard) = unit.kind else { return .success([]) }
+            return pasteboard(unit.bytes.withBytes { Array($0) })
+        }
         switch header.encoding {
         case ARDNumbers.Encoding.pointerPlace:
             // The session driver sends only a place inside the framebuffer.
@@ -80,7 +88,7 @@ final class StandardDecoder: DecoderExtension {
         guard width > 0, height > 0 else { return .success([.cursor(.empty)]) }
         var outputs: [ExtensionOutput] = []
         let inflated: [UInt8]
-        switch inflate(data, expected: 5 * width * height, outputs: &outputs) {
+        switch Self.inflate(data, expected: 5 * width * height, stream: &stream, name: "cursor", outputs: &outputs) {
         case .failure(let failure): return .failure(failure)
         case .success(nil): return .success(outputs)
         case .success(let image?): inflated = image
@@ -97,18 +105,18 @@ final class StandardDecoder: DecoderExtension {
     /// The shape's data through the right stream (12.4): a new one when a
     /// new decompressor accepts its first two bytes, else the one before.
     /// Nil: the shape is dropped with a note, the session goes on (row 29).
-    private func inflate(_ data: [UInt8], expected: Int,
-                         outputs: inout [ExtensionOutput]) -> Result<[UInt8]?, RFBFailure> {
-        guard data.count >= 2 else { return .failure(.protocolError("cursor shape: damaged data")) }
+    private static func inflate(_ data: [UInt8], expected: Int, stream: inout Inflater?, name: String,
+                                outputs: inout [ExtensionOutput]) -> Result<[UInt8]?, RFBFailure> {
+        guard data.count >= 2 else { return .failure(.protocolError("\(name): damaged data")) }
         var start = 0
-        if let fresh = Inflater(named: "cursor shape"), Self.accepts(fresh, data) {
+        if let fresh = Inflater(named: name), Self.accepts(fresh, data) {
             stream = fresh
             start = 2
-            outputs.append(.note(RemoteDiagnostic(code: "cursor.stream", detail: "began")))
+            outputs.append(.note(RemoteDiagnostic(code: "\(name).stream", detail: "began")))
         } else if stream == nil {
-            return .failure(.protocolError("cursor shape: damaged data, no stream to continue"))
+            return .failure(.protocolError("\(name): damaged data, no stream to continue"))
         } else {
-            outputs.append(.note(RemoteDiagnostic(code: "cursor.stream", detail: "continued")))
+            outputs.append(.note(RemoteDiagnostic(code: "\(name).stream", detail: "continued")))
         }
         guard let inflater = stream else { return .failure(.internalError) }
         var image = [UInt8](repeating: 0, count: expected + 1)
@@ -134,11 +142,57 @@ final class StandardDecoder: DecoderExtension {
         if failed || inflater.finished { stream = nil }
         guard !failed, produced == expected else {
             let detail = failed ? "damaged data" : "\(produced) bytes for \(expected)"
-            outputs.append(.note(RemoteDiagnostic(code: "cursor.dropped", detail: detail)))
+            outputs.append(.note(RemoteDiagnostic(code: "\(name).dropped", detail: detail)))
             return .success(nil)
         }
         image.removeLast()
         return .success(image)
+    }
+
+    // MARK: The clipboard
+
+    /// Message 31 (16.4; rows 43 to 50): never ends the session for what is
+    /// inside its list; the text is handed on when it differs from the last.
+    private func pasteboard(_ bytes: [UInt8]) -> Result<[ExtensionOutput], RFBFailure> {
+        guard bytes.count >= 16 else { return .failure(.protocolError("pasteboard: \(bytes.count) bytes")) }
+        let size = Self.u32(bytes, 8)
+        let compressed = Self.u32(bytes, 12)
+        var outputs: [ExtensionOutput] = []
+        if bytes[2] != 0 { outputs.append(Self.note("clipboard.promise", "\(bytes[2])")) }
+        // Cut by the dialect at 2 MiB, or too large once decompressed: read
+        // and dropped (row 44, design 2.5).
+        guard bytes.count - 16 == compressed else {
+            return .success(outputs + [Self.note("clipboard.dropped", "\(compressed) compressed bytes")])
+        }
+        guard size <= limits.pasteboardUncompressedMaximum else {
+            return .success(outputs + [Self.note("clipboard.dropped", "\(size) bytes once decompressed")])
+        }
+        guard compressed > 0 else { return .success(outputs) }
+        let list: [UInt8]
+        switch Self.inflate(Array(bytes[16...]), expected: size, stream: &pasteboardStream, name: "clipboard",
+                            outputs: &outputs) {
+        case .failure(let failure): return .failure(failure)
+        case .success(nil): return .success(outputs)
+        case .success(let inflated?): list = inflated
+        }
+        switch PasteboardReader.text(list, limits: limits) {
+        case .failure(let reason):
+            return .success(outputs + [Self.note("clipboard.dropped", reason.detail)])
+        case .success(nil):
+            return .success(outputs)
+        case .success(let text?):
+            guard text != lastText else { return .success(outputs) }
+            lastText = text
+            return .success(outputs + [.clipboard(text)])
+        }
+    }
+
+    private static func note(_ code: String, _ detail: String) -> ExtensionOutput {
+        .note(RemoteDiagnostic(code: code, detail: detail))
+    }
+
+    private static func u32(_ bytes: [UInt8], _ at: Int) -> Int {
+        bytes[at..<at + 4].reduce(0) { $0 << 8 | Int($1) }
     }
 
     /// A new decompressor takes these two bytes as the start of a stream.
