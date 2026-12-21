@@ -24,6 +24,8 @@ import PlusRFB
 final class FakeMac: RemoteByteStream, @unchecked Sendable {
     enum Fault: Equatable {
         case none
+        /// Closes before its greeting.
+        case closesUnheard
         /// Greets with another version.
         case greeting(String)
         /// Offers this list of login types.
@@ -157,7 +159,11 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         lock.unlock()
         queue.async { handler(.ready) }
         lock.lock()
-        if case .greeting(let text) = fault { outbox += Array(text.utf8) } else { outbox += Array("RFB 003.889\n".utf8) }
+        switch fault {
+        case .closesUnheard: close()
+        case .greeting(let text): outbox += Array(text.utf8)
+        default: outbox += Array("RFB 003.889\n".utf8)
+        }
         flush()
         lock.unlock()
     }

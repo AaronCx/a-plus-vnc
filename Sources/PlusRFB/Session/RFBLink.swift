@@ -74,6 +74,8 @@ package actor RFBLink {
     // Reading.
     /// The stream has been asked for a piece and has not answered.
     private var isAwaitingBytes = false
+    /// The host has sent something, whatever it was.
+    private var hasReceived = false
     /// Reading stopped because too much waits for the decoder.
     private var isReadingStopped = false
 
@@ -264,6 +266,7 @@ package actor RFBLink {
             readOn()
         case .bytes(let data):
             isAwaitingBytes = false
+            hasReceived = true
             received(data)
             // What has just been read is held only by what still needs it,
             // so the marks are compared with that.
@@ -294,6 +297,8 @@ package actor RFBLink {
             return .failed(found)
         case (.failed(let reason), _):
             return .failed(.transport(.failed(reason)))
+        case (.closedByPeer, .handshake) where !hasReceived:
+            return .failed(.closedBeforeGreeting)
         case (.closedByPeer, .handshake):
             return .failed(opening.streamEnded())
         case (.closedByPeer, .running):
@@ -301,7 +306,7 @@ package actor RFBLink {
             return between ? .ended : .failed(.closedMidMessage)
         case (.closedByPeer, _):
             // Closed before the stream was ever ready.
-            return .failed(.closedDuringHandshake(.version))
+            return .failed(.closedBeforeGreeting)
         }
     }
 

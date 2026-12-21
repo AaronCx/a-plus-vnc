@@ -5019,6 +5019,7 @@ The steps are those of section 3.1.
 | 12 | no display layout within 1 second of the follow-up | goes on with the size of ServerInit and sends no host scale (section 3.1, step 15) |
 | 15 | no layout and no DesktopSize within 3 seconds of the host scale | arms with the size it has; the overlay says that the Mac did not change the size |
 | 17 | no picture within 10 seconds of the first request | the way back of section 29.3 (section 32, row 81) |
+| 1 | the connection closes before the first byte of the greeting | the same attempt again, for about 13 seconds, on a new host and on one that once accepted 33 alike (section 33.10); then a failure, with no other login and no offer |
 | any | the connection closes | a failure of the attempt, with the step it happened in |
 
 (stated) [write-up, section 12, for closing on an empty list, on no usable
@@ -5905,6 +5906,49 @@ account in an owner-only file, sends the start above with each list and
 counts what comes; it keeps the picture in memory only, reads ZRLE with 3 and
 with 4 bytes, and compares the Raw pictures in both orders by arithmetic.
 [inferred]
+
+### 33.10 Right after a session of ours: no greeting for some seconds
+
+On 2026-12-17, with the second Mac of section 33.1, awake, and our own client.
+Twice: one Standard session that ended by our disconnect, a second connection
+of the client's at once, and then a probe that connects, reads up to 12 bytes
+for at most 5 seconds and closes. Everything went through an SSH forward to
+the Mac's own port.
+
+| When, by the probe's clock | First time | Second time |
+|---|---|---|
+| before the session | the greeting | not probed |
+| the client's second connection | ended without a picture | the same |
+| 0 s after it | closed without a byte | the same |
+| 3 s after that | closed without a byte | the same |
+| 9 s after that | the greeting | the greeting |
+| later, twice | the greeting | the greeting |
+
+The process of the Mac's Screen Sharing service was the same one before, while
+the door was closed and at the first greeting after it. [own observation,
+2026-12-17, macOS 27.3]
+
+**What it shows.** For at least 3 and at most 9 seconds after such a session
+the Mac gives no greeting, and then it does again. A client that connects
+again at once, as after a change of quality or for the way back of section
+29.3, meets this. [inferred]
+
+**What it does not show.** The forward takes every connection itself and
+closes it when the Mac's port cannot be had, so this does not tell a Mac that
+takes the connection and closes it from one that refuses it. It does not show
+whether a connection made meanwhile makes the time longer, whether a session
+of plain VNC is followed by the same, or whether the way the last connection
+was ended matters: until then our client had only the system's cancel (rfb.md
+19, row 36). [needs our own observation]
+
+**What our client does.** A Mac that closes before its first byte has been
+sent nothing, and nothing of the account is at risk. The same attempt is made
+again after 1, 2, 4 and 6 seconds (rfb.md 19, row 37), which puts the tries 0,
+1, 3, 7 and 13 seconds after the first. The last wait alone is as long as the
+gap between the last closed door and the first greeting in the table. It
+counts as no login and uses up none of the retries of section 29.2. A
+connection that is refused is not tried again: that is what a Mac with
+Screen Sharing switched off does. [our choice]
 
 ## 34. Test vectors
 

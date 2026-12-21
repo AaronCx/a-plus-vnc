@@ -97,6 +97,8 @@ final class RFBFailureTests: XCTestCase {
     }
 
     func testTheFourStepsOfTheHandshake() {
+        assertFailure(.closedBeforeGreeting, .connection,
+                      "\(host) closed the connection each time before it answered. Try again in a moment.")
         assertFailure(.closedDuringHandshake(.version), .connection,
                       "The host closed the connection while agreeing a version.")
         assertFailure(.closedDuringHandshake(.security), .connection,
@@ -140,7 +142,8 @@ final class RFBFailureTests: XCTestCase {
             .unsupportedVersion(major: 3, minor: 0), .refused(reason: nil), .noUsableSecurity(offered: []),
             .credentialMissing(.password), .credentialMissing(.usernameAndPassword), .credentialWrongKind,
             .credentialUnusable, .loginRejected(reason: nil, tooMany: false), .securityFailed(reason: nil), .loginParameters(keySize: 0),
-            .closedDuringHandshake(.version), .handshakeTimeout(.serverInit), .framebufferSize(width: 0, height: 0),
+            .closedBeforeGreeting, .closedDuringHandshake(.version), .handshakeTimeout(.serverInit),
+            .framebufferSize(width: 0, height: 0),
             .outOfMemory(width: 1, height: 1), .protocolError(""), .closedMidMessage, .notReading, .internalError,
         ]
         let authentication = all.filter { $0.category == .authentication }

@@ -24,8 +24,14 @@ import RemoteCore
 ///   are copied into a buffer of the client's own, used once and wiped. The
 ///   strings of the answer stay the owner's.
 ///
-/// Its machinery is a `BackendCore` with RFB's parts, no second attempt
-/// and every capability allowed.
+/// - A host that closes before its first byte is tried again for a few
+///   seconds, with a mode notice that says so (docs/protocol/rfb.md 19, row
+///   37): a Mac does this for a while after a session has ended. Nothing
+///   was sent to it by then. It is the only case in which this client
+///   reports a mode.
+///
+/// Its machinery is a `BackendCore` with RFB's parts, no other attempt and
+/// every capability allowed.
 @MainActor
 public final class PlusRFBBackend: RemoteDesktopBackend {
     private let core: BackendCore

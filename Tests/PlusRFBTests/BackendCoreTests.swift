@@ -174,10 +174,152 @@ final class BackendCoreTests: XCTestCase {
         wait { recorder.lines.last?.hasPrefix("state disconnected") == true }
     }
 
+    // MARK: A host that closes before its first byte (rfb.md 19, row 37)
+
+    /// Every stream asked for, with the time it was asked for.
+    private final class CountingQueue: @unchecked Sendable {
+        private let lock = NSLock()
+        private var streams: [ScriptedStream]
+        private var times: [Date] = []
+        init(_ streams: [ScriptedStream]) { self.streams = streams }
+        var asked: [Date] {
+            lock.lock()
+            defer { lock.unlock() }
+            return times
+        }
+        func take() throws(RFBFailure) -> ScriptedStream {
+            lock.lock()
+            defer { lock.unlock() }
+            times.append(Date())
+            guard !streams.isEmpty else { throw .internalError }
+            return streams.removeFirst()
+        }
+    }
+
+    private func plainBackend(_ streams: [ScriptedStream], waits: [Int], policy: OneRetry? = nil)
+        -> (WrappedBackend, Recorder, CountingQueue, RecordingSink) {
+        let queue = CountingQueue(streams)
+        var options = RFBOptions.standard
+        options.limits.greetingWaits = waits
+        let core = BackendCore(configuration: PlusRFBConfiguration(host: "example.invalid", port: 5999), options: options,
+                               makeStream: { () throws(RFBFailure) in try queue.take() }, policy: policy,
+                               allowed: RemoteBackendCapabilities(rawValue: .max))
+        let backend = WrappedBackend(core: core)
+        let recorder = Recorder()
+        let sink = RecordingSink()
+        backend.delegate = recorder
+        backend.frameSink = sink
+        return (backend, recorder, queue, sink)
+    }
+
+    private static let closed = ScriptedStream.Step.end(.closedByPeer)
+    private let tryingAgain = "mode VNC VNC: the host closed the connection before it answered; trying again"
+
+    func testAHostThatClosesBeforeItsFirstByteIsTriedAgain() {
+        let last = ScriptedStream([.send(ServerBytes.handshake(width: 4, height: 4)), .quiet])
+        let policy = OneRetry()
+        let (backend, recorder, queue, _) = plainBackend(
+            [ScriptedStream([Self.closed]), ScriptedStream([Self.closed]), last], waits: [30, 60, 90], policy: policy)
+        backend.connect()
+        wait { recorder.lines.contains("state connected") || recorder.lines.contains { $0.hasPrefix("state disconnected") } }
+        // Said while it waits, and taken back before the session is up.
+        XCTAssertEqual(recorder.lines, ["state connecting", tryingAgain, tryingAgain, "mode VNC ", "state connected"])
+        XCTAssertEqual(policy.failures, [], "the policy does not hear of it")
+        let asked = queue.asked
+        XCTAssertEqual(asked.count, 3)
+        XCTAssertGreaterThanOrEqual(asked[1].timeIntervalSince(asked[0]), 0.030)
+        XCTAssertGreaterThanOrEqual(asked[2].timeIntervalSince(asked[1]), 0.060)
+        backend.disconnect()
+        wait { recorder.lines.last == "state disconnected(nil)" }
+        XCTAssertEqual(recorder.lines.suffix(2), ["state disconnecting", "state disconnected(nil)"])
+    }
+
+    func testTheTriesEndWithASentenceOfTheirOwn() {
+        let (backend, recorder, queue, sink) = plainBackend((0..<4).map { _ in ScriptedStream([Self.closed]) },
+                                                            waits: [1, 1, 1])
+        backend.connect()
+        wait { recorder.lines.contains { $0.hasPrefix("state disconnected") } }
+        XCTAssertEqual(queue.asked.count, 4)
+        let error = RemoteBackendError(.connection, message: "example.invalid closed the connection each time before "
+                                       + "it answered. Try again in a moment.")
+        XCTAssertEqual(recorder.lines, ["state connecting", tryingAgain, tryingAgain, tryingAgain,
+                                        "state \(RemoteConnectionState.disconnected(error))"])
+        XCTAssertNil(backend.core.link)
+        backend.disconnect()
+        XCTAssertEqual(sink.recorded, [.attach, .detach, .attach, .detach, .attach, .detach, .attach, .detach])
+    }
+
+    /// Part of a greeting is an answer, and so is any other end.
+    func testOnlyAHostThatSaidNothingIsTriedAgain() {
+        for steps: [ScriptedStream.Step] in [[.send(Array("RFB 0".utf8)), Self.closed], [.end(.refused("Connection refused"))],
+                                             [.end(.failed("Network is down"))],
+                                             [.send(Array("RFB 003.008\n".utf8)), Self.closed]] {
+            let (backend, recorder, queue, _) = plainBackend([ScriptedStream(steps)], waits: [1, 1])
+            backend.connect()
+            wait { recorder.lines.contains { $0.hasPrefix("state disconnected") } }
+            XCTAssertEqual(queue.asked.count, 1, "\(steps)")
+            XCTAssertEqual(recorder.lines.filter { $0.hasPrefix("mode") }, [])
+        }
+    }
+
+    func testTheOwnerEndsTheWaitAtOnce() {
+        let (backend, recorder, queue, sink) = plainBackend([ScriptedStream([Self.closed])], waits: [60_000])
+        backend.connect()
+        wait { recorder.lines.contains(tryingAgain) }
+        let began = Date()
+        backend.disconnect()
+        // Never inside the call.
+        XCTAssertEqual(recorder.lines, ["state connecting", tryingAgain])
+        backend.disconnect()
+        wait { recorder.lines.last == "state disconnected(nil)" }
+        XCTAssertLessThan(Date().timeIntervalSince(began), 5)
+        XCTAssertEqual(recorder.lines, ["state connecting", tryingAgain, "state disconnecting", "state disconnected(nil)"])
+        XCTAssertEqual(queue.asked.count, 1)
+        XCTAssertEqual(sink.recorded, [.attach, .detach])
+    }
+
+    /// Neither an owner that closes nor one that lets go is followed by
+    /// another connection.
+    func testNoTryFollowsTheOwnersEnd() {
+        for letsGo in [false, true] {
+            var (backend, recorder, queue, _): (WrappedBackend?, Recorder, CountingQueue, RecordingSink) = plainBackend(
+                [ScriptedStream([Self.closed])], waits: [40])
+            backend?.connect()
+            wait { recorder.lines.contains(tryingAgain) }
+            if letsGo { backend = nil } else { backend?.disconnect() }
+            let deadline = Date().addingTimeInterval(0.2)
+            wait { Date() > deadline }
+            XCTAssertEqual(queue.asked.count, 1, "lets go: \(letsGo)")
+            XCTAssertEqual(recorder.lines.last, letsGo ? tryingAgain : "state disconnected(nil)")
+        }
+    }
+
+    /// An attempt of the policy's meets the same closed door, as the way
+    /// back after a session does, and has the waits to itself.
+    func testEachAttemptOfThePolicyHasItsOwnTries() {
+        let handshake = ServerBytes.handshake(width: 4, height: 4)
+        let first = ScriptedStream([.send(handshake), .held, .end(.failed("gone"))])
+        let last = ScriptedStream([.send(handshake), .quiet])
+        let policy = OneRetry()
+        let (backend, recorder, _, _) = plainBackend(
+            [ScriptedStream([Self.closed]), first, ScriptedStream([Self.closed]), last], waits: [1], policy: policy)
+        backend.connect()
+        wait { recorder.lines.contains("state connected") }
+        first.release()
+        wait { recorder.lines.filter { $0 == "state connected" }.count == 2 }
+        // The attempt's own notice comes back once the host has answered.
+        XCTAssertEqual(recorder.lines, ["state connecting", tryingAgain, "mode VNC ", "state connected",
+                                        "mode VNC retried", "state connecting", tryingAgain, "mode VNC retried",
+                                        "state connected"])
+        XCTAssertEqual(policy.failures, [.transport(.failed("gone"))])
+        backend.disconnect()
+        wait { recorder.lines.last == "state disconnected(nil)" }
+    }
+
     func testThePolicysEndIsTheOwnersError() {
         let policy = OneRetry()
         let first = ScriptedStream([.send([1]), .quiet])
-        let second = ScriptedStream([.end(.closedByPeer)])
+        let second = ScriptedStream([.send([1]), .end(.closedByPeer)])
         let (backend, delegate, _) = backend(streams: [first, second], policy: policy, allowed: [.updateStatistics])
         backend.connect()
         wait { delegate.end != nil }
