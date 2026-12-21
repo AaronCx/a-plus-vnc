@@ -219,6 +219,29 @@ final class DialectFramerTests: XCTestCase {
         XCTAssertEqual(framer.misalignedMessages, 0)
     }
 
+    /// Found by the fuzz target `framer-records` (1:12369, 1:65824,
+    /// 1:72932): a cut text runs on over records and is put together up to
+    /// its own limit, never a unit's, whatever length it names.
+    func testACutTextOverSeveralRecordsIsPutTogetherUpToItsOwnLimit() throws {
+        var limits = RFBLimits.standard
+        limits.cutTextKeptBytes = 2_000
+        framer = ServerMessageFramer(format: .bits32, size: RemotePixelSize(width: 8, height: 8),
+                                     listed: ListedExtensions(encodings: []), limits: limits,
+                                     ledger: ledger, dialect: Self.dialect())
+        // The largest length the message can name: 2,147,483,647.
+        XCTAssertEqual(try record([3, 0, 0, 0, 0x7f, 0xff, 0xff, 0xff]).get(), [])
+        let piece = Array(repeating: UInt8(0x61), count: 700)
+        XCTAssertEqual(try record(piece).get(), [])
+        XCTAssertEqual(try record(piece).get(), [])
+        XCTAssertEqual(framer.assemblingBytes, 1_400, "above the dialect's largest unit, 1,004 bytes")
+        XCTAssertEqual(try record(piece).get(),
+                       [.framed(.cutText(Array(repeating: 0x61, count: 2_000), truncated: true))])
+        for _ in 0..<20 {
+            XCTAssertEqual(try record(piece).get(), [])
+            XCTAssertEqual(framer.assemblingBytes, 0, "the rest is dropped as it comes")
+        }
+    }
+
     func testEachKindOfFramerIsFedOneWayOnly() {
         let body = Chunk(Data([2]), ledger: ledger).whole
         var records = framer

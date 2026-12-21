@@ -12,12 +12,26 @@ import XCTest
 /// What every case has to show: no crash; a clean result, the records
 /// taken or refused with a failure that blames the host, never
 /// `.internalError`; the same items and the same result when the same
-/// records are framed again; no unit above its shape's bound; and every
-/// skip and misaligned message counted.
+/// records are framed again; after no record more bytes put together than
+/// the largest thing the framer may put together; and every skip and
+/// misaligned message counted.
 final class RecordFuzzTests: FuzzTestCase {
     private static let layout: Int32 = 0x7001
     private static let skipped: Int32 = 0x7002
     private static let fixed: Int32 = 0x7003
+    /// The most the framer may put together: message 0x50's data below and
+    /// its head of 4 bytes.
+    private static let mostPutTogether = 600 + 4
+
+    /// A ServerCutText is put together in the same place as a unit, up to a
+    /// limit of its own (rfb.md 19, row 21: 1 MiB, which no input here could
+    /// reach). Here it is the units' number, so that one check holds both
+    /// and short inputs get past it.
+    private static var limits: RFBLimits {
+        var limits = RFBLimits.standard
+        limits.cutTextKeptBytes = mostPutTogether
+        return limits
+    }
 
     private static func dialect() -> FramerDialect {
         var dialect = FramerDialect()
@@ -86,14 +100,17 @@ final class RecordFuzzTests: FuzzTestCase {
         }
     }
 
-    /// The framer's run over `records`: what came out, as text, and the
-    /// failure if there was one.
-    private static func frame(_ records: [[UInt8]]) -> (out: [String], failure: RFBFailure?, framer: ServerMessageFramer) {
+    /// The framer's run over `records`: what came out, as text, the failure
+    /// if there was one, and the most bytes it had put together of one unit
+    /// or text after any record.
+    private static func frame(_ records: [[UInt8]])
+        -> (out: [String], failure: RFBFailure?, framer: ServerMessageFramer, mostAssembling: Int) {
         let ledger = ChunkLedger()
         var framer = ServerMessageFramer(format: .bits32, size: RemotePixelSize(width: 8, height: 8),
                                          listed: ListedExtensions(encodings: [RFBNumbers.PseudoEncoding.desktopSize]),
-                                         ledger: ledger, dialect: dialect())
+                                         limits: limits, ledger: ledger, dialect: dialect())
         var out: [String] = []
+        var mostAssembling = 0
         for content in records {
             let body = Chunk(Data(content), ledger: ledger).whole
             do throws(RFBFailure) {
@@ -106,10 +123,11 @@ final class RecordFuzzTests: FuzzTestCase {
                                              }
                                          })
             } catch {
-                return (out, error, framer)
+                return (out, error, framer, max(mostAssembling, framer.assemblingBytes))
             }
+            mostAssembling = max(mostAssembling, framer.assemblingBytes)
         }
-        return (out, nil, framer)
+        return (out, nil, framer, mostAssembling)
     }
 
     func testTheFramerInRecords() throws {
@@ -157,9 +175,8 @@ final class RecordFuzzTests: FuzzTestCase {
             } else {
                 one.wasAccepted = true
             }
-            let framer = first.framer
-            one.check(framer.skippedMessages <= 4 + 1, "more skips than the dialect allows")
-            one.check(framer.assemblingBytes <= 600 + 4, "a unit above its bound")
+            one.check(first.framer.skippedMessages <= 4 + 1, "more skips than the dialect allows")
+            one.check(first.mostAssembling <= Self.mostPutTogether, "\(first.mostAssembling) bytes put together")
         }
     }
 }
