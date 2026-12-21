@@ -11,9 +11,9 @@ import XCTest
 @MainActor
 final class StandardInputTests: XCTestCase {
     private func connect(_ mac: FakeMac, quality: PlusARDConfiguration.Quality = .balanced,
-                         limits: ARDLimits = .standard) -> (PlusARDBackend, Watcher) {
+                         limits: ARDLimits = .patient) -> (PlusARDBackend, Watcher) {
         let configuration = PlusARDConfiguration(host: "example.invalid", quality: quality)
-        let backend = PlusARDBackend(configuration: configuration, limits: limits) { mac }
+        let backend = PlusARDBackend(configuration: configuration, options: .patient, limits: limits) { mac }
         let watcher = Watcher()
         backend.delegate = watcher
         backend.connect()
@@ -75,7 +75,7 @@ final class StandardInputTests: XCTestCase {
     func testNothingIsSentBeforeConnectedWhileTheStartWaits() {
         let mac = FakeMac()
         mac.answersHostScale = false
-        var limits = ARDLimits.standard
+        var limits = ARDLimits.patient
         limits.displayAnswerWait = 1_500_000_000
         let (backend, watcher) = connect(mac, limits: limits)
         // The host scale is out and unanswered: the start waits (step 3).
