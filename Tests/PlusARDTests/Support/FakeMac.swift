@@ -82,20 +82,31 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     let fault: Fault
     let password: [UInt8]
     let key: TestKey
-    /// Every `send` the client made, each as one piece.
-    private(set) var writes: [[UInt8]] = []
-    /// Messages the client sent inside records, in order, one a record.
-    private(set) var recordMessages: [[UInt8]] = []
 
-    /// `recordMessages`, read under the lock while the client runs.
-    var seen: [[UInt8]] {
+    /// What the client did, for a test to read. The client's queue writes it
+    /// for as long as the connection lives, also after the test has seen
+    /// what it waited for, so every reader goes through the lock.
+    private struct Record {
+        var writes: [[UInt8]] = []
+        var messages: [[UInt8]] = []
+        var accountName: [UInt8]?
+        var automaticUpdates = 0
+    }
+    /// Only with the lock held.
+    private var record = Record()
+
+    private func recorded<Value>(_ member: KeyPath<Record, Value>) -> Value {
         lock.lock()
         defer { lock.unlock() }
-        return recordMessages
+        return record[keyPath: member]
     }
-    /// What a test may read afterwards.
-    private(set) var loginsSeen = 0
-    private(set) var accountName: [UInt8]?
+
+    /// Every `send` the client made, each as one piece.
+    var writes: [[UInt8]] { recorded(\.writes) }
+    /// Messages the client sent inside records, in order, one a record.
+    var seen: [[UInt8]] { recorded(\.messages) }
+    var accountName: [UInt8]? { recorded(\.accountName) }
+    var automaticUpdates: Int { recorded(\.automaticUpdates) }
 
     // The login's state.
     private let prime = BigUInt(bigEndian: FakeMac.primeBytes)!
@@ -120,8 +131,6 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     var sendsLayouts = true
     /// Answers no host scale.
     var answersHostScale = true
-    private(set) var layoutsSent = 0
-    private(set) var automaticUpdates = 0
 
     static var primeBytes: [UInt8] {
         // ard.md 5.6, copied here from the notes at run time.
@@ -163,7 +172,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     func send(_ bytes: Data) {
         lock.lock()
         let piece = [UInt8](bytes)
-        writes.append(piece)
+        record.writes.append(piece)
         if let queue, let handler, !ended { queue.async { handler(.sent(piece.count)) } }
         inbox += piece
         while !closing, step() {}
@@ -247,8 +256,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             // login is closed at once: this Mac plays type 33 only.
             if let first = inbox.first, first != 33 { close(); return false }
             guard let request = take(15) else { return false }
-            guard request[0] == 33, writes.last?.count == 15 else { close(); return false }
-            loginsSeen += 1
+            guard request[0] == 33, record.writes.last?.count == 15 else { close(); return false }
             switch fault {
             case .closeAfterKeyRequest: close(); return false
             case .silentKeyReply: stage = 99; return false
@@ -262,7 +270,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             guard inbox.count >= 4, let hello = take(4 + u32(inbox)) else { return false }
             let block = Array(hello[14..<(14 + 256)])
             guard let name = key.decrypt(block), name.count >= 11 else { close(); return false }
-            accountName = Array(name[8..<(name.count - 3)])
+            record.accountName = Array(name[8..<(name.count - 3)])
             if fault == .refuseAccount {
                 outbox += [0, 0, 0, 6, 0, 0, 0, 2, 0, 0]
                 stage = 99
@@ -304,7 +312,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             if clearList.contains(1101) { sendLayout() }
         case 7:
             guard let message = openRecord() else { return false }
-            recordMessages.append(message)
+            record.messages.append(message)
             answer(message)
         default:
             return false
@@ -455,7 +463,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             scaleAsked = Double(bitPattern: bits)
             sendLayout()
         case 9:
-            automaticUpdates += 1
+            record.automaticUpdates += 1
         case 13 where fault == .networkBreaksAtTheStart:
             networkBroke = true
             close()
@@ -492,7 +500,6 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         }
         let header = [UInt8](repeating: 0, count: 8) + be32(1105)
         sendInRecords([0, 0, 0, 1] + header + be16(body.count) + body)
-        layoutsSent += 1
     }
 
     private func f64(_ value: Double) -> [UInt8] {
