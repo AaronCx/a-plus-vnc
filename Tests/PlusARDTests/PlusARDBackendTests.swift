@@ -86,7 +86,7 @@ final class PlusARDBackendTests: XCTestCase {
         XCTAssertFalse(backend.sendClipboard("text"))
         // The list of the basic session went in step 8, and the format and
         // a request went in records.
-        let messages = macs.all[0].recordMessages
+        let messages = macs.all[0].seen
         XCTAssertEqual(messages.first?.first, 0)
         XCTAssertTrue(messages.contains { $0.first == 3 })
         backend.disconnect()
@@ -224,7 +224,7 @@ final class PlusARDBackendTests: XCTestCase {
         XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
         XCTAssertTrue(watcher.stats.notes.contains { $0.code == "keychange.second" })
         // Nothing but the format and requests ever went to the Mac.
-        XCTAssertTrue(macs.all[0].recordMessages.allSatisfy { $0.first == 0 || $0.first == 3 })
+        XCTAssertTrue(macs.all[0].seen.allSatisfy { $0.first == 0 || $0.first == 3 })
     }
 
     private let basicNotice = "Standard (basic): this Mac sent something this app could not read"

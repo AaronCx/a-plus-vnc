@@ -36,7 +36,7 @@ final class FakeMacTests: XCTestCase {
         XCTAssertTrue(mac.writes.contains { $0.count == 15 && $0.first == 33 })
         // Our records reached the Mac with the right digests: the format,
         // the list and a request.
-        XCTAssertTrue(mac.recordMessages.contains { $0.first == 3 })
+        XCTAssertTrue(mac.seen.contains { $0.first == 3 })
         client.disconnect()
         watcher.wait { watcher.end != nil }
         XCTAssertEqual(watcher.end, .some(nil))
