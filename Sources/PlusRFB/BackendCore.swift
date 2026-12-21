@@ -222,15 +222,24 @@ package final class BackendCore {
 
     // MARK: Input
 
+    /// Input counts only while the attempt in hand has reported
+    /// `.connected`. What comes at another time is not even encoded: the
+    /// encoder keeps the buttons of the last call, and the host has not seen
+    /// a press that was dropped.
+    private var takesInput: Bool { stage == .open && acceptsInput }
+
     package func key(_ keysym: RemoteKeysym, down: Bool) {
+        guard takesInput else { return }
         send([input.key(keysym, down: down)])
     }
 
     package func pointer(x: Int, y: Int, buttons: RemotePointerButtons) {
+        guard takesInput else { return }
         send([input.pointer(x: x, y: y, buttons: buttons)])
     }
 
     package func scroll(x: Int, y: Int, dx: Int, dy: Int) {
+        guard takesInput else { return }
         // One message each: the same bytes as `scroll`, in the same order.
         send(input.scrollMessages(x: x, y: y, dx: dx, dy: dy))
     }
@@ -238,7 +247,7 @@ package final class BackendCore {
     /// False without `.displayChoice`, and before `.connected`; true when
     /// the request went to the session, which sends it (ard.md 17.2).
     package func chooseDisplay(_ id: UInt32?) -> Bool {
-        guard stage == .open, acceptsInput, capabilities.contains(.displayChoice), let link else { return false }
+        guard takesInput, capabilities.contains(.displayChoice), let link else { return false }
         link.post { $0.ownerRequested(.display(id)) }
         return true
     }
@@ -257,7 +266,7 @@ package final class BackendCore {
     /// One call's whole messages. Dropped unless the attempt in hand has
     /// reported `.connected`, and by the link unless the session is up.
     private func send(_ messages: [[UInt8]]) {
-        guard stage == .open, acceptsInput, messages.contains(where: { !$0.isEmpty }) else { return }
+        guard takesInput, messages.contains(where: { !$0.isEmpty }) else { return }
         link?.post { $0.send(messages) }
     }
 

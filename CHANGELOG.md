@@ -6,6 +6,9 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusRFB` and `PlusARD`: a press made while a new attempt is under way,
+  which is dropped, is no longer remembered as held: a wheel step after the
+  attempt's `.connected` pressed a button the host never saw go down.
 - `PlusRFB` and `PlusARD`: a host that closes before its first byte is tried
   again after 1, 2, 4 and 6 seconds (`docs/protocol/rfb.md` 19, row 37;
   `docs/protocol/ard.md` 33.10). It counts as no login and uses up no retry
