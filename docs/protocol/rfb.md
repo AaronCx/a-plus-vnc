@@ -5178,8 +5178,14 @@ What the client itself never exceeds:
 | 33 | time to connect | 15 seconds |
 | 34 | time from the transport being ready to ServerInit | 20 seconds, not counting the time the owner takes to supply a credential nor the login's arithmetic |
 | 35 | an idle connection | no limit of the protocol's: an incremental request may rightly go unanswered for ever (section 5.3). TCP keep-alive is on with three figures set, because the system's own would leave a dead path unnoticed for about ten minutes: the first probe after 30 seconds without traffic, then one every 5 seconds, and the connection fails after 3 unanswered probes, about 45 seconds after the path went silent |
+| 36 | our own close | our side is closed behind everything already sent, and what the host still sends is read and dropped until it closes its side, 1 second at most; then the connection is cut. The owner hears the end at once |
 
-[our choice, every row. For row 35: Apple SDK interface of Network,
+[our choice, every row. For row 36: scratch check, 2026-12-21, macOS 27.2.1,
+our own client and a host of the test's own on the loopback address: with the
+system's cancel alone the last bytes sent before it never arrived, and a host
+that was sending while the client had stopped reading got "connection reset"
+in place of the end of the stream; closed this way it read every byte and then
+the end. For row 35: Apple SDK interface of Network,
 `NWProtocolTCP.Options`, for the three settings; scratch check, 2026-12-13,
 macOS 27.2, for the system's own figures, 75 seconds between probes and 8
 probes, which with a first probe after 30 seconds come to 630 seconds. iOS's

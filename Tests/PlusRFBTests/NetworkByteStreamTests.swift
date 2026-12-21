@@ -79,6 +79,79 @@ private final class LoopbackServer: Sendable {
     }
 }
 
+/// A host on loopback that sends all the time, as a Mac with automatic
+/// updates does, and reads. Plain sockets, not the system's network stack:
+/// that one reports a reset as an end like any other, and what a host's own
+/// `read` says is the point here. One connection.
+private final class SendingHost: Sendable {
+    let port: Int
+    private let listener: Int32
+    private let goesOn: Bool
+    private let bytes = Mutex<[UInt8]>([])
+    private let end = Mutex<String?>(nil)
+    private let failure = Mutex<String?>(nil)
+
+    /// What the client sent, in order.
+    var received: [UInt8] { bytes.withLock { $0 } }
+    /// How the client's side ended: "in order" for the end of the stream,
+    /// else the system's error.
+    var clientsEnd: String? { end.withLock { $0 } }
+    /// The error that ended the host's sending.
+    var sendFailure: String? { failure.withLock { $0 } }
+
+    /// `goesOn`: sends on after the client's side has ended, and never ends
+    /// its own.
+    init?(goesOn: Bool) {
+        self.goesOn = goesOn
+        listener = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let listener = self.listener
+        let isBound = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(listener, $0, length) == 0 && listen(listener, 1) == 0 && getsockname(listener, $0, &length) == 0
+            }
+        }
+        port = Int(UInt16(bigEndian: address.sin_port))
+        guard isBound else { return nil }
+        Thread.detachNewThread { self.serve() }
+    }
+
+    func stop() { close(listener) }
+
+    private func serve() {
+        let connection = accept(listener, nil, nil)
+        guard connection >= 0 else { return }
+        var on: Int32 = 1
+        setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        let sender = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            let piece = [UInt8](repeating: 0, count: 16_384)
+            while self.goesOn || self.clientsEnd == nil {
+                if write(connection, piece, piece.count) < 0 {
+                    let text = String(cString: strerror(errno))
+                    self.failure.withLock { $0 = text }
+                    break
+                }
+                usleep(2_000)
+            }
+            sender.signal()
+        }
+        var piece = [UInt8](repeating: 0, count: 65_536)
+        var count = read(connection, &piece, piece.count)
+        while count > 0 {
+            bytes.withLock { $0 += piece[..<count] }
+            count = read(connection, &piece, piece.count)
+        }
+        let text = count == 0 ? "in order" : String(cString: strerror(errno))
+        end.withLock { $0 = text }
+        sender.wait()
+        close(connection)
+    }
+}
+
 /// `NetworkByteStream` against a listener of this test's own on loopback:
 /// with the live tests and the Mac the live login tests play (`FakeMac`),
 /// the places where the package's tests open a socket.
@@ -331,6 +404,71 @@ final class NetworkByteStreamTests: XCTestCase {
         second.start(early)
         second.settle()
         XCTAssertEqual(second.events, [.ended(.cancelled)])
+    }
+
+    /// Starts a stream to the host, reads some of what it sends, sends
+    /// `last` and cancels at once. The stream is then let go of, as a link
+    /// that has ended lets go of it. With `behind`, the client has stopped
+    /// reading a while before, as it does when its decoder is behind, so
+    /// that bytes of the host's wait unread.
+    private func cancelWhileSending(_ host: SendingHost, last: [UInt8], behind: Bool = false) throws -> StreamRecorder {
+        let recorder = StreamRecorder()
+        var stream = NetworkByteStream(host: loopback, port: host.port)
+        let pieces = Mutex(0)
+        recorder.start(try XCTUnwrap(stream)) { [weak stream] event in
+            switch event {
+            case .ready, .bytes:
+                let read = pieces.withLock { count -> Int in
+                    count += 1
+                    return count
+                }
+                if !behind || read <= 8 { stream?.receive(maximumLength: 16_384) }
+            case .sent, .ended:
+                break
+            }
+        }
+        XCTAssertTrue(recorder.waitUntil { $0.bytes.count > 50_000 })
+        if behind { usleep(50_000) }
+        stream?.send(Data(last))
+        stream?.cancel()
+        XCTAssertTrue(recorder.waitForEnd())
+        stream = nil
+        return recorder
+    }
+
+    private func wait(until condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(20)
+        while !condition(), Date() < deadline { usleep(2_000) }
+    }
+
+    /// rfb.md 19, row 36: the host reads everything the client sent and
+    /// then the end of the stream, not a reset.
+    func testAHostThatIsSendingSeesTheEndInOrder() throws {
+        for run in 0..<6 {
+            let host = try XCTUnwrap(SendingHost(goesOn: false))
+            defer { host.stop() }
+            let recorder = try cancelWhileSending(host, last: [1, 2, 3], behind: run % 2 == 1)
+            wait { host.clientsEnd != nil }
+            XCTAssertEqual(host.clientsEnd, "in order", "run \(run)")
+            XCTAssertEqual(host.received, [1, 2, 3], "run \(run)")
+            XCTAssertNil(host.sendFailure, "run \(run)")
+            recorder.settle()
+            XCTAssertEqual(recorder.ends, [.cancelled])
+            XCTAssertEqual(recorder.events.last, .ended(.cancelled))
+        }
+    }
+
+    /// The same row: a host that never ends its own side cannot keep the
+    /// connection, nor the owner, who hears the end at once.
+    func testAHostThatGoesOnSendingIsCutOff() throws {
+        let host = try XCTUnwrap(SendingHost(goesOn: true))
+        defer { host.stop() }
+        let recorder = try cancelWhileSending(host, last: [1])
+        XCTAssertNil(host.sendFailure, "the end was reported while the host could still send")
+        wait { host.sendFailure != nil }
+        XCTAssertEqual(host.clientsEnd, "in order")
+        XCTAssertNotNil(host.sendFailure)
+        XCTAssertEqual(recorder.ends, [.cancelled])
     }
 
     func testAPeerThatClosesAtOnce() throws {

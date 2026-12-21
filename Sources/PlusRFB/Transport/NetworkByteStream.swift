@@ -17,6 +17,13 @@ import Synchronization
 ///   error. What arrived is delivered, and then the end.
 /// - After a cancel the outstanding receive completes either with "nothing,
 ///   complete, no error" or with an error. Both are the one `.cancelled`.
+/// - The system's cancel throws away what was sent just before it, and
+///   resets the connection when bytes of the host's wait unread, as they
+///   always may with a host that sends by itself. So an open connection is
+///   ended in order first: our side is closed behind the last byte sent,
+///   and what the host still sends is read and dropped until it closes its
+///   side, for a second at most (rfb.md 19, row 36). The owner of the
+///   stream does not wait for that: it hears `.cancelled` at once.
 /// - The system reads no further than it is asked to. With no receive
 ///   outstanding the host is held back by TCP, which is the client's
 ///   backpressure.
@@ -26,13 +33,18 @@ import Synchronization
 package final class NetworkByteStream: RemoteByteStream {
     private struct State {
         var handler: (@Sendable (RemoteByteStreamEvent) -> Void)?
+        /// Set by `start`: every event arrives on it.
+        var queue: DispatchSerialQueue?
         var started = false
         var ready = false
         var ended = false
         var cancelled = false
+        /// The connection is being ended in order, and ends itself.
+        var isClosing = false
     }
 
     private let connection: NWConnection
+    private let closeSeconds: Int
     private let state = Mutex(State())
 
     /// Nil when `port` is not a port number (1 to 65,535). Nothing is opened
@@ -46,6 +58,7 @@ package final class NetworkByteStream: RemoteByteStream {
         // prefer them to bulk transfers.
         parameters.serviceClass = .interactiveVideo
         connection = NWConnection(host: NWEndpoint.Host(host), port: endpointPort, using: parameters)
+        closeSeconds = limits.closeSeconds
     }
 
     /// The TCP settings of every connection (rfb.md 19, rows 33 and 35).
@@ -68,8 +81,8 @@ package final class NetworkByteStream: RemoteByteStream {
 
     deinit {
         // A stream that is let go without a cancel must not leave a socket
-        // open behind it.
-        connection.cancel()
+        // open behind it. One that ends in order is not cut short.
+        if !state.withLock({ $0.isClosing }) { connection.cancel() }
     }
 
     package func start(queue: DispatchSerialQueue, handler: @escaping @Sendable (RemoteByteStreamEvent) -> Void) {
@@ -77,6 +90,7 @@ package final class NetworkByteStream: RemoteByteStream {
         let begin: Begin = state.withLock { state in
             guard !state.started else { return .nothing }
             state.started = true
+            state.queue = queue
             if state.cancelled {
                 state.ended = true
                 return .reportCancelled
@@ -130,13 +144,46 @@ package final class NetworkByteStream: RemoteByteStream {
     }
 
     package func cancel() {
-        let started = state.withLock { state -> Bool in
+        enum Stop { case nothing, atOnce, inOrder(DispatchSerialQueue) }
+        let stop: Stop = state.withLock { state in
             state.cancelled = true
-            return state.started
+            // Before `start` there is no connection to stop; `start` reports
+            // the end.
+            guard state.started, !state.isClosing else { return .nothing }
+            // Nothing to end in order: it never opened, or is over.
+            guard state.ready, !state.ended, let queue = state.queue else { return .atOnce }
+            state.isClosing = true
+            return .inOrder(queue)
         }
-        // Before `start` there is no connection to stop; `start` reports the
-        // end.
-        if started { connection.cancel() }
+        switch stop {
+        case .nothing:
+            break
+        case .atOnce:
+            connection.cancel()
+        case .inOrder(let queue):
+            Self.closeInOrder(connection, within: closeSeconds, on: queue)
+            queue.async { self.finish(.cancelled) }
+        }
+    }
+
+    /// Closes our side behind everything sent, and the connection once the
+    /// host has closed its own or the time is up. Holds the connection, not
+    /// the stream.
+    private static func closeInOrder(_ connection: NWConnection, within seconds: Int, on queue: DispatchSerialQueue) {
+        connection.send(content: nil, contentContext: .finalMessage, isComplete: true,
+                        completion: .contentProcessed { _ in })
+        dropWhatComes(on: connection)
+        queue.asyncAfter(deadline: .now() + .seconds(max(0, seconds))) { connection.cancel() }
+    }
+
+    private static func dropWhatComes(on connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { _, _, isComplete, error in
+            if isComplete || error != nil {
+                connection.cancel()
+            } else {
+                dropWhatComes(on: connection)
+            }
+        }
     }
 
     private func connectionChanged(to newState: NWConnection.State) {
