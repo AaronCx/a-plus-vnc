@@ -59,6 +59,11 @@ package enum AttemptDecision {
 /// grant at most, which every grant of every attempt is masked with. The
 /// owner hears no `.disconnected` between attempts; an attempt after
 /// `.connected` is reported as `.connecting`, then `.connected` again.
+///
+/// Before the policy, and for a backend without one, comes a host that
+/// closes before its first byte: the same attempt is made again after each
+/// of `RFBLimits.greetingWaits` (docs/protocol/rfb.md 19, row 37). The
+/// policy hears of it only when the waits are used up.
 @MainActor
 package final class BackendCore {
     private enum Stage {
@@ -105,6 +110,16 @@ package final class BackendCore {
     private var acceptsInput = false
     /// The sink of `delivery` still has this connection as its source.
     private var isAttached = false
+    /// The session's kind as the owner was last told it, without the notice
+    /// that a host is tried again. Nil while nothing was said.
+    private var mode: RemoteSessionMode?
+    /// How often the attempt in hand was tried again because the host
+    /// closed before its first byte (rfb.md 19, row 37).
+    private var greetingTries = 0
+    /// Between two such tries: there is no link.
+    private var isWaiting = false
+    /// The owner's last mode says that the host is tried again.
+    private var saysTryingAgain = false
     private var input: InputEncoder
 
     package init(configuration: PlusRFBConfiguration, options: RFBOptions, makeStream: @escaping RFBLink.StreamFactory,
@@ -161,6 +176,14 @@ package final class BackendCore {
             // and this object connects no more.
             stage = .closing
             makeDelivery().post(.state(.disconnected(nil)))
+        case .open where isWaiting:
+            // No link is there to report the end.
+            stage = .closing
+            isWaiting = false
+            attempt += 1
+            let delivery = makeDelivery()
+            delivery.post(.state(.disconnecting))
+            delivery.post(.state(.disconnected(nil)))
         case .open:
             stage = .closing
             // The flag first: from here the decoding thread starts no call,
@@ -294,15 +317,20 @@ package final class BackendCore {
         case .pointerSpace(let space):
             input.pointerSpace = space
         case .mode(let mode):
+            self.mode = mode
+            saysTryingAgain = false
             delegate?.backend(owner, didChangeMode: mode)
         case .displays(let displays, let current):
             delegate?.backend(owner, didUpdateDisplays: displays, current: current)
         }
     }
 
-    /// The link of the attempt in hand has ended: another attempt, or the
-    /// end of the connection.
+    /// The link of the attempt in hand has ended: the same again, another
+    /// attempt, or the end of the connection.
     private func ended(_ failure: RFBFailure?) {
+        if failure == .closedBeforeGreeting, stage == .open, greetingTries < options.limits.greetingWaits.count {
+            return tryAgain(after: options.limits.greetingWaits[greetingTries])
+        }
         if let failure, stage == .open, let policy {
             switch policy.next(after: failure, wasConnected: hasConnected) {
             case .attempt(let parts, let mode):
@@ -314,9 +342,46 @@ package final class BackendCore {
         move(to: .disconnected(failure?.backendError(host: configuration.host, port: configuration.port)))
     }
 
+    /// The attempt in hand once more, `wait` milliseconds from now. Not an
+    /// attempt of the policy's, which does not hear of it: the host has
+    /// said nothing, and was sent nothing (rfb.md 19, row 37).
+    private func tryAgain(after wait: Int) {
+        letGoOfTheAttempt()
+        link = nil
+        greetingTries += 1
+        isWaiting = true
+        let attempt = self.attempt
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(wait)) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isWaiting, attempt == self.attempt else { return }
+                self.isWaiting = false
+                _ = self.begin(self.parts)
+                self.link?.post { $0.start() }
+            }
+        }
+        // Last: the owner may disconnect inside the call.
+        saysTryingAgain = true
+        guard let owner else { return }
+        var told = spokenMode
+        told.notice = "\(told.name): the host closed the connection before it answered; trying again"
+        delegate?.backend(owner, didChangeMode: told)
+    }
+
+    /// The session's kind; a client that never names it runs plain VNC.
+    private var spokenMode: RemoteSessionMode { mode ?? RemoteSessionMode(name: "VNC", isEncrypted: false, notice: nil) }
+
     private func retry(_ parts: LinkParts, mode: RemoteSessionMode?) {
-        // The attempt that ended lets go of the sink before the next one
-        // takes it.
+        letGoOfTheAttempt()
+        greetingTries = 0
+        let delivery = begin(parts)
+        if let mode { delivery.post(.mode(mode)) }
+        if hasConnected { delivery.post(.state(.connecting)) }
+        link?.post { $0.start() }
+    }
+
+    /// The attempt that ended lets go of the sink before the next one takes
+    /// it, and leaves nothing of its own behind.
+    private func letGoOfTheAttempt() {
         delivery?.stop.set()
         detach()
         capabilities = allowed.intersection(.updateStatistics)
@@ -324,10 +389,6 @@ package final class BackendCore {
         acceptsInput = false
         input.pointerSpace = nil
         input.forgetHeldButtons()
-        let delivery = begin(parts)
-        if let mode { delivery.post(.mode(mode)) }
-        if hasConnected { delivery.post(.state(.connecting)) }
-        link?.post { $0.start() }
     }
 
     private func resized(to size: RemotePixelSize, owner: any RemoteDesktopBackend) {
@@ -352,6 +413,12 @@ package final class BackendCore {
             acceptsInput = false
         }
         guard let owner else { return }
+        if state == .connected, saysTryingAgain {
+            saysTryingAgain = false
+            delegate?.backend(owner, didChangeMode: spokenMode)
+            // The owner may have closed inside that call.
+            guard stage == .open else { return }
+        }
         delegate?.backend(owner, didChangeState: state)
     }
 

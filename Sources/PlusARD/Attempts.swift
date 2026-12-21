@@ -247,11 +247,12 @@ final class ARDAttempts: AttemptPolicy {
                                        offersUnencryptedRetry: listOffers))
     }
 
-    /// Row 22: the connection closed, a bad record, a second key change, the
+    /// Row 22: the connection closed, also before the greeting of the
+    /// session that was to follow, a bad record, a second key change, the
     /// counter's limit.
     private static func isConnectionLoss(_ failure: RFBFailure) -> Bool {
         switch failure {
-        case .transport, .closedMidMessage, .notReading: return true
+        case .transport, .closedBeforeGreeting, .closedMidMessage, .notReading: return true
         case .host(let host):
             guard let ard = host.reason as? ARDFailure else { return false }
             switch ard.kind {

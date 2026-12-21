@@ -151,7 +151,9 @@ public protocol RemoteDesktopBackendDelegate: AnyObject {
 
     /// The session is now of the kind `mode` names. Sent only by a backend
     /// that can run more than one kind, before `.connected` and whenever the
-    /// kind changes.
+    /// kind changes, and by any backend whose `mode.notice` has something to
+    /// say about the attempt under way. Once that is over, the mode comes
+    /// again without the notice.
     func backend(_ backend: any RemoteDesktopBackend, didChangeMode mode: RemoteSessionMode)
 
     /// The host's displays are now `displays`, and the one shown is

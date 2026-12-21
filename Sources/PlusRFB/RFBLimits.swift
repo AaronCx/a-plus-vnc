@@ -141,6 +141,9 @@ package struct RFBLimits: Sendable, Equatable {
     /// Row 36: seconds a host has to close its side after we have closed
     /// ours; what it sends meanwhile is read and dropped.
     var closeSeconds = 1
+    /// Row 37: the waits, in milliseconds, before each new try when a host
+    /// closes before its first byte. As many tries as waits.
+    package var greetingWaits = [1_000, 2_000, 4_000, 6_000]
 
     // MARK: What a test reads
 

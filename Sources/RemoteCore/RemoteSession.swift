@@ -2,8 +2,8 @@ import Foundation
 
 /// What kind of session a backend runs, and why not a better one. Reported
 /// through `RemoteDesktopBackendDelegate.backend(_:didChangeMode:)` by a
-/// backend that can run more than one kind; a backend with one kind never
-/// reports it.
+/// backend that can run more than one kind; a backend with one kind reports
+/// it only to give a notice.
 public struct RemoteSessionMode: Sendable, Equatable {
     /// The session's kind in a few words a person reads, such as "VNC".
     public var name: String
@@ -11,8 +11,9 @@ public struct RemoteSessionMode: Sendable, Equatable {
     /// Whether everything the session sends and receives is encrypted.
     public var isEncrypted: Bool
 
-    /// One line a person reads about what was given up to reach this mode.
-    /// Nil when nothing was.
+    /// One line a person reads about what was given up to reach this mode,
+    /// or about what the attempt under way waits for. Nil when there is
+    /// nothing to say.
     public var notice: String?
 
     public init(name: String, isEncrypted: Bool, notice: String?) {

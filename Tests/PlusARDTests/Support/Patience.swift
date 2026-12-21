@@ -43,10 +43,12 @@ extension ARDLimits {
 
 extension RFBOptions {
     /// The options of a test against the fake Mac: 10 minutes for the
-    /// handshake as a whole.
+    /// handshake as a whole, and next to no wait before a Mac that closed
+    /// before its greeting is tried again, four times as always.
     static var patient: RFBOptions {
         var options = RFBOptions.standard
         options.limits.handshakeSeconds = 600
+        options.limits.greetingWaits = [1, 1, 1, 1]
         return options
     }
 }

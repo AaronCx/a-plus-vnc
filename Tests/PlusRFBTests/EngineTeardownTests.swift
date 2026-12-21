@@ -49,6 +49,7 @@ final class EngineTeardownTests: XCTestCase {
     /// What a session that stops after `count` bytes ends as, worked out
     /// with the two parsers alone.
     private func expectedEnd(after count: Int) -> RFBFailure? {
+        guard count > 0 else { return .closedBeforeGreeting }
         let prefix = Array(Self.session[..<count])
         let handshake = HandshakeRun.play(prefix, thenEnds: true)
         if let failure = handshake.failure { return failure }
@@ -78,10 +79,15 @@ final class EngineTeardownTests: XCTestCase {
         let total = Self.session.count
         XCTAssertGreaterThan(total, 1_500)
         var stepsSeen: Set<String> = []
+        // One script is one connection: no second try after 0 bytes, which
+        // BackendCoreTests has.
+        var options = RFBOptions.standard
+        options.limits.greetingWaits = []
         for count in 0...total {
             let note = "after \(count) of \(total) bytes"
             let chunking = EngineRun.fourWays[count % 4]
-            let run = EngineRun([.send(Array(Self.session[..<count])), .end(.closedByPeer)], chunking: chunking).connected()
+            let run = EngineRun([.send(Array(Self.session[..<count])), .end(.closedByPeer)], chunking: chunking,
+                                options: options).connected()
             let link = WeakReference(run.backend?.link)
             XCTAssertNotNil(link.object)
             // Without turning the main loop, so that the final state still
@@ -100,6 +106,7 @@ final class EngineTeardownTests: XCTestCase {
         // Each step of the handshake, the middle of a message, and the
         // quiet end between two.
         XCTAssertEqual(stepsSeen, [
+            "example.invalid closed the connection each time before it answered. Try again in a moment.",
             "The host closed the connection while agreeing a version.",
             "The host closed the connection while choosing a sign-in method.",
             "The host closed the connection before sending its screen.",

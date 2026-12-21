@@ -6,6 +6,16 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusRFB` and `PlusARD`: a host that closes before its first byte is tried
+  again after 1, 2, 4 and 6 seconds (`docs/protocol/rfb.md` 19, row 37;
+  `docs/protocol/ard.md` 33.10). It counts as no login and uses up no retry
+  and no way back; the state stays `.connecting`; the mode's notice says
+  "the host closed the connection before it answered; trying again", and the
+  mode comes again without it before `.connected`, also from
+  `PlusRFBBackend`, which reported no mode before. `disconnect()` ends the
+  wait at once. After the last try the error is "... closed the connection
+  each time before it answered. Try again in a moment.", without
+  `offersUnencryptedRetry`.
 - `PlusRFB` and `PlusARD`: `disconnect()` ends an open connection in order
   (`docs/protocol/rfb.md` 19, row 36). What went out just before it, the
   release of a held key for one, reaches the host, which then reads the end

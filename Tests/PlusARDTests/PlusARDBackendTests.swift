@@ -251,6 +251,61 @@ final class PlusARDBackendTests: XCTestCase {
         XCTAssertEqual(watcher.end, .some(nil))
     }
 
+    // MARK: A Mac that closes before its greeting (ard.md 33.10)
+
+    private func unheard(_ name: String) -> String {
+        "\(name): the host closed the connection before it answered; trying again"
+    }
+
+    func testAMacThatClosesBeforeItsGreetingIsTriedAgainAndNothingIsSpent() {
+        // Two closed doors, then every step that has a retry of its own: a
+        // close after the key request once, and what cannot be read after it.
+        // Both still have their attempt, and three logins are made.
+        let connectedTwice: (Watcher) -> Bool = { $0.states.filter { $0 == .connected }.count >= 2 }
+        let (macs, watcher, _, _) = run([.closesUnheard, .closesUnheard, .closeAfterKeyRequest, .closesUnheard,
+                                         .garbageAfterPicture, .closesUnheard, .closesUnheard, .none],
+                                        until: connectedTwice)
+        XCTAssertTrue(connectedTwice(watcher), "\(watcher.states)")
+        XCTAssertEqual(macs.all.count, 8)
+        for mac in macs.all where mac.fault == .closesUnheard { XCTAssertEqual(mac.writes, [], "nothing was sent") }
+        XCTAssertEqual(watcher.modes.map(\.notice), [
+            nil, unheard("Standard"), unheard("Standard"),
+            "Standard: connecting again, the first try did not start", unheard("Standard"),
+            "Standard: connecting again, the first try did not start",
+            basicNotice, unheard("Standard (basic)"), unheard("Standard (basic)"), basicNotice,
+        ])
+        XCTAssertTrue(watcher.modes.allSatisfy(\.isEncrypted))
+        XCTAssertEqual(watcher.requests, 2, "asked once for each login that got as far as the password")
+        XCTAssertFalse(watcher.states.contains { if case .disconnected = $0 { return true } else { return false } })
+    }
+
+    /// Five closed doors end the backend: no other login, plain VNC least of
+    /// all, and no offer of it.
+    func testAMacThatOnlyClosesEndsWithoutAFallback() {
+        for (proved, mode) in [(false, PlusARDConfiguration.Mode.automatic), (true, .automatic), (false, .standard), (false, .vnc)] {
+            let (macs, watcher, _, _) = run([.closesUnheard], proved: proved, mode: mode)
+            XCTAssertEqual(macs.all.count, 5)
+            XCTAssertEqual(watcher.modes.count, 5)
+            XCTAssertEqual(Set(watcher.modes.map(\.name)), [mode == .vnc ? "VNC" : "Standard"])
+            XCTAssertEqual(watcher.end??.category, .connection)
+            XCTAssertEqual(watcher.end??.message, "example.invalid closed the connection each time before it answered. "
+                           + "Try again in a moment.")
+            XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
+            XCTAssertEqual(watcher.requests, 0)
+        }
+    }
+
+    /// The way back after a session that worked: a Mac that stays shut ends
+    /// it as the network's end does, without the offer.
+    func testTheWayBackToAMacThatStaysShutHasNoOffer() {
+        let (macs, watcher, _, _) = run([.garbageAfterPicture, .closesUnheard])
+        XCTAssertEqual(macs.all.count, 6)
+        XCTAssertTrue(watcher.isConnected)
+        XCTAssertEqual(watcher.end??.message, "example.invalid closed the connection each time before it answered. "
+                       + "Try again in a moment.")
+        XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
+    }
+
     // MARK: Pins
 
     func testTheVNCPinIsOneLoginOfPlainVNC() {

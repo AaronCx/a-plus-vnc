@@ -64,6 +64,9 @@ package enum RFBFailure: Error, Sendable, Equatable {
     case securityFailed(reason: String?)
     /// Type 30 values this client refuses (rfb.md 15.3 rows 2 to 5).
     case loginParameters(keySize: Int)
+    /// The host took the connection and closed it before it sent a single
+    /// byte. Nothing was sent to it either (rfb.md 19, row 37).
+    case closedBeforeGreeting
     case closedDuringHandshake(Step)
     case handshakeTimeout(Step)
     /// A framebuffer size outside the limits (rfb.md 19 row 5).
@@ -94,7 +97,7 @@ package enum RFBFailure: Error, Sendable, Equatable {
         case .credentialMissing, .credentialWrongKind, .credentialUnusable, .loginRejected:
             return .authentication
         case .transport, .badPort, .notRFB, .unsupportedVersion, .refused, .noUsableSecurity,
-             .securityFailed, .loginParameters, .closedDuringHandshake, .handshakeTimeout,
+             .securityFailed, .loginParameters, .closedBeforeGreeting, .closedDuringHandshake, .handshakeTimeout,
              .framebufferSize, .outOfMemory, .protocolError, .closedMidMessage, .notReading,
              .internalError:
             return .connection
@@ -147,6 +150,8 @@ package enum RFBFailure: Error, Sendable, Equatable {
             return "The host ended the sign-in: \(Self.sentence(reason))"
         case .loginParameters(let keySize):
             return "The host sent sign-in values this app refuses (key size \(keySize) bytes)."
+        case .closedBeforeGreeting:
+            return "\(host) closed the connection each time before it answered. Try again in a moment."
         case .closedDuringHandshake(let step):
             return "The host closed the connection \(Self.phrase(step))."
         case .handshakeTimeout(let step):

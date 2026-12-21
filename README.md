@@ -239,7 +239,9 @@ In the module `PlusRFB`:
   `clipboardSend` and `clipboardReceive` as well while the connection is up),
   `frameSink` and `statsSink`. It never calls
   `backend(_:didMovePointerTo:)`: section 8.5 of `docs/protocol/rfb.md` says
-  why.
+  why. A host that closes before its first byte is tried again after 1, 2, 4
+  and 6 seconds; `backend(_:didChangeMode:)` says so with a notice, and comes
+  again without it before `.connected`. That is the only mode it reports.
 - `PlusRFBConfiguration`: where the connection goes and what the host is asked
   for. `init(host:port:quality:)`, with port 5900 and the balanced quality as
   defaults, and `host`, `port` and `quality`. Its
@@ -273,7 +275,9 @@ In the module `PlusARD`:
   `connect()` makes at most three logins, each announced first with
   `backend(_:didChangeMode:)` and with no `.disconnected` between them; an
   end whose `RemoteBackendError.offersUnencryptedRetry` is true may be
-  offered to the person as a connection with `mode: .vnc`. Its session is
+  offered to the person as a connection with `mode: .vnc`. A Mac that closes
+  before its greeting, as one did for some seconds after a session, is tried
+  again as by `PlusRFBBackend`, which counts as no login. Its session is
   Standard mode: the Mac sends pictures by itself where the screen changes,
   at half the pixels of a Retina display unless the quality is `sharp`, and
   the main display alone when there are several; `mode: .standardBasic`
