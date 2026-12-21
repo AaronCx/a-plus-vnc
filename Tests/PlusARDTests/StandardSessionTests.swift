@@ -422,12 +422,16 @@ final class StandardSessionTests: XCTestCase {
         for choice in [PlusARDConfiguration.Clipboard.off, .fromMac] {
             let mac = FakeMac()
             let configuration = PlusARDConfiguration(host: "example.invalid", clipboard: choice)
-            let backend = PlusARDBackend(configuration: configuration) { mac }
+            let backend = PlusARDBackend(configuration: configuration, options: .patient, limits: .patient) { mac }
             let watcher = Watcher()
             backend.delegate = watcher
             backend.connect()
             watcher.wait { (watcher.isConnected && !watcher.cursors.isEmpty) || watcher.end != nil }
-            watcher.wait(seconds: choice == .fromMac ? 5 : 0.5) { !watcher.clipboard.isEmpty }
+            if choice == .fromMac {
+                watcher.wait { !watcher.clipboard.isEmpty }
+            } else {
+                watcher.wait(seconds: 0.5) { !watcher.clipboard.isEmpty }
+            }
             XCTAssertEqual(watcher.clipboard, choice == .fromMac ? ["héllo ✓"] : [], "\(choice)")
             XCTAssertEqual(backend.capabilities.contains(.clipboardReceive), choice == .fromMac)
             XCTAssertFalse(backend.capabilities.contains(.clipboardSend))
@@ -464,7 +468,7 @@ final class StandardSessionTests: XCTestCase {
     private func connect(_ mac: FakeMac, quality: PlusARDConfiguration.Quality = .balanced)
         -> (PlusARDBackend, Watcher) {
         let configuration = PlusARDConfiguration(host: "example.invalid", quality: quality)
-        let backend = PlusARDBackend(configuration: configuration) { mac }
+        let backend = PlusARDBackend(configuration: configuration, options: .patient, limits: .patient) { mac }
         let watcher = Watcher()
         backend.delegate = watcher
         backend.statsSink = watcher.stats

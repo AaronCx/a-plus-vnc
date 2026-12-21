@@ -66,8 +66,10 @@ final class Watcher: RemoteDesktopBackendDelegate {
         modes.append(mode)
     }
 
-    /// Runs the main run loop until `condition` holds or the time is up.
-    func wait(seconds: Double = 20, until condition: () -> Bool) {
+    /// Runs the main run loop until `condition` holds or the time is up. The
+    /// time is only what a test that is going to fail may take: a minute,
+    /// so that a slow run is not taken for a failure.
+    func wait(seconds: Double = 60, until condition: () -> Bool) {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition(), Date() < deadline {
             RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.002))

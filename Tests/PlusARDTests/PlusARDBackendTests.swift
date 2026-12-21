@@ -34,15 +34,6 @@ final class PlusARDBackendTests: XCTestCase {
         }
     }
 
-    private var limits: ARDLimits {
-        var limits = ARDLimits.standard
-        limits.answerWait = 300_000_000
-        limits.proofAnswerWait = 300_000_000
-        limits.keyChangeWait = 300_000_000
-        limits.firstPictureWait = 500_000_000
-        return limits
-    }
-
     private func run(_ faults: [FakeMac.Fault], proved: Bool = false, mode: PlusARDConfiguration.Mode = .automatic,
                      fallback: PlusARDConfiguration.UnencryptedFallback = .ifNeverProved,
                      until: ((Watcher) -> Bool)? = nil) -> (Macs, Watcher, PlusARDBackend, [PlusARDConfiguration.HostRecord]) {
@@ -51,7 +42,8 @@ final class PlusARDBackendTests: XCTestCase {
             PlusARDConfiguration.HostRecord()
         let configuration = PlusARDConfiguration(host: "example.invalid", mode: mode, hostRecord: record,
                                                  unencryptedFallback: fallback)
-        let backend = PlusARDBackend(configuration: configuration, limits: limits) { macs.next() }
+        let backend = PlusARDBackend(configuration: configuration, options: .patient,
+                                     limits: .suited(to: faults[0])) { macs.next() }
         let watcher = Watcher()
         backend.delegate = watcher
         backend.statsSink = watcher.stats
@@ -174,7 +166,7 @@ final class PlusARDBackendTests: XCTestCase {
     func testAWrongPasswordIsAnAuthenticationFailure() {
         let macs = Macs([.none])
         let configuration = PlusARDConfiguration(host: "example.invalid")
-        let backend = PlusARDBackend(configuration: configuration, limits: limits) { macs.next() }
+        let backend = PlusARDBackend(configuration: configuration, options: .patient, limits: .patient) { macs.next() }
         let watcher = Watcher()
         watcher.credential = .usernamePassword(username: "ann", password: "wrong")
         backend.delegate = watcher

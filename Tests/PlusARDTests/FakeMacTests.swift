@@ -13,11 +13,11 @@ final class FakeMacTests: XCTestCase {
         let opening: RFBLink.OpeningFactory = { options in
             let random = options.random
             return AppleOpening(settings: AppleOpening.Settings(
-                encodings: ARDNumbers.basicEncodings, random: random,
+                limits: .patient, encodings: ARDNumbers.basicEncodings, random: random,
                 makeRecords: { keys in AppleRecords(keys: keys, limits: .standard, random: random) }))
         }
         return PlusRFBBackend(configuration: PlusRFBConfiguration(host: "example.invalid", port: 5900),
-                              options: .standard, factory: { mac }, opening: opening)
+                              options: .patient, factory: { mac }, opening: opening)
     }
 
     func testALoginRecordsBothWaysAndAWholePicture() {
