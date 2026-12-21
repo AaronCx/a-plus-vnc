@@ -274,7 +274,58 @@ final class StandardSessionTests: XCTestCase {
         let first = session.framed(unit(1105, huge), context())
         XCTAssertEqual(sends(first), [try Notes.vector("S3")])
         XCTAssertTrue(words(first).contains { $0.hasPrefix("mode This Mac's displays together are too large") })
-        XCTAssertTrue(words(session.framed(unit(1105, huge), context())).contains { $0.hasPrefix("fail") })
+        // The layout that answers the start's SetEncodings (3.1 step 14) was
+        // on its way already: all displays again, and no answer.
+        XCTAssertEqual(words(session.framed(unit(1105, huge), context())), ["note layout"])
+        // The main display alone, and too large as well: the end.
+        var alone = huge
+        alone.replaceSubrange(12..<16, with: try Notes.vector("S3")[4...])
+        XCTAssertTrue(words(session.framed(unit(1105, alone), context())).contains { $0.hasPrefix("fail") })
+    }
+
+    /// Row 80's time is the only wait once the main display alone was asked
+    /// for: none of the start's own may arm the session in the old size.
+    func testWhileTheMainDisplayAloneIsAwaitedTheStartStandsStill() throws {
+        var huge = Array(try Notes.vector("S7")[12...])
+        huge.replaceSubrange(8..<10, with: [0x40, 0x01])
+        huge.replaceSubrange(12..<16, with: [0xff, 0xff, 0xff, 0xff])
+        // At the first layout, and while the host scale's answer is awaited.
+        for isAsked in [false, true] {
+            let session = session()
+            _ = session.begin(context())
+            var running: Set<Int> = [StandardSession.Timer.firstLayout]
+            func follow(_ effects: [SessionEffect]) {
+                for effect in effects {
+                    if case .timer(let timer, _) = effect { running.insert(timer) }
+                    if case .cancelTimer(let timer) = effect { running.remove(timer) }
+                }
+            }
+            if isAsked {
+                follow(session.framed(layout(), context()))
+                XCTAssertTrue(running.contains(StandardSession.Timer.hostScaleAnswer))
+            }
+            follow(session.framed(unit(1105, huge), context()))
+            XCTAssertEqual(running, [StandardSession.Timer.mainAloneAnswer], "asked: \(isAsked)")
+            // The layout that fits goes on with the start from there.
+            let answer = session.framed(layout(current: 1), context())
+            follow(answer)
+            XCTAssertEqual(sends(answer), [try Notes.vector("S4")], "the host scale of the display shown")
+            XCTAssertEqual(running, [StandardSession.Timer.hostScaleAnswer])
+        }
+    }
+
+    /// The owner's choice of all displays was answered, by a layout too
+    /// large: nobody is told that the Mac did not switch.
+    func testAChoiceOfAllDisplaysThatIsTooLargeIsNotCalledUnanswered() throws {
+        var huge = Array(try Notes.vector("S7")[12...])
+        huge.replaceSubrange(8..<10, with: [0x40, 0x01])
+        huge.replaceSubrange(12..<16, with: [0xff, 0xff, 0xff, 0xff])
+        let session = session()
+        _ = armed(session)
+        _ = session.framed(layout(Self.half, host: 0.5, current: 1), context(Self.half))
+        XCTAssertEqual(sends(session.ownerRequested(.display(nil), context(Self.half))), [try Notes.vector("S3", block: 1)])
+        let effects = words(session.framed(unit(1105, huge), context(Self.half)))
+        XCTAssertTrue(effects.contains("cancel \(StandardSession.Timer.displayAnswer)"), "\(effects)")
     }
 
     func testTheMainDisplayAloneWaitsRow80sTimeThenEndsAndALayoutThatFitsAnswersIt() throws {
@@ -539,6 +590,28 @@ final class StandardSessionTests: XCTestCase {
         backend.disconnect()
         watcher.wait { watcher.end != nil }
         XCTAssertEqual(watcher.end, .some(nil))
+    }
+
+    /// Two displays that together are too large: the Mac's layouts after the
+    /// login and after SetEncodings both say so before it has read the
+    /// choice of the main one, and the session comes up all the same.
+    func testTwoDisplaysTooLargeTogetherShowTheMainOneAlone() {
+        let mac = FakeMac()
+        mac.displays = 2
+        var options = RFBOptions.patient
+        options.limits.framebufferPixels = 5_000
+        let configuration = PlusARDConfiguration(host: "example.invalid", quality: .sharp)
+        let backend = PlusARDBackend(configuration: configuration, options: options, limits: .patient) { mac }
+        let watcher = Watcher()
+        backend.delegate = watcher
+        backend.statsSink = watcher.stats
+        backend.connect()
+        watcher.wait { (watcher.isConnected && watcher.stats.updates >= 1) || watcher.end != nil || watcher.modes.count > 2 }
+        XCTAssertEqual(watcher.modes.map(\.name), ["Standard", "Standard"], "the same session, with its notice")
+        XCTAssertTrue(watcher.isConnected, "\(watcher.states)")
+        XCTAssertEqual(watcher.displays.last?.1, 7)
+        backend.disconnect()
+        watcher.wait { watcher.end != nil }
     }
 
     func testTwoDisplaysShowTheMainOneAlone() {

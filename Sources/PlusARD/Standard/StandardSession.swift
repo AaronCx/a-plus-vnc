@@ -299,6 +299,10 @@ final class StandardSession: SessionDriver {
                                  + "\(size.width)x\(size.height)")]
         // Row 22, before anything else is done with it (17.1 step 1).
         guard (try? rfbLimits.checkFramebuffer(width: size.width, height: size.height)) != nil else {
+            // All displays together once more: sent before the Mac had read
+            // the choice, as the layout that answers the start's SetEncodings
+            // is (3.1 step 14). Row 80's time goes on.
+            if mainAloneWaiting != nil, read.current == nil { return effects }
             guard !mainAloneAsked, read.current == nil, read.displays.count > 1, let main = read.main else {
                 return effects + [failure("a display layout of \(size.width)x\(size.height) pixels")]
             }
@@ -306,6 +310,18 @@ final class StandardSession: SessionDriver {
             mainAloneWaiting = size
             let notice = "This Mac's displays together are too large for this phone; showing the main one"
             effects.append(.post(.mode(RemoteSessionMode(name: "Standard", isEncrypted: true, notice: notice))))
+            if stage != .armed {
+                // The start goes on from the layout that fits; none of its
+                // own waits may arm the session in the old size meanwhile.
+                stage = .firstLayout
+                effects += [.cancelTimer(Timer.firstLayout), .cancelTimer(Timer.displayAnswer),
+                            .cancelTimer(Timer.hostScaleAnswer)]
+            }
+            if choicePending {
+                // The owner's choice was answered, if not as wished.
+                choicePending = false
+                effects.append(.cancelTimer(Timer.displayAnswer))
+            }
             return effects + [.send(StandardMessages.displayChoice(main.id)),
                               .timer(Timer.mainAloneAnswer, afterNanoseconds: limits.displayAnswerWait)]
         }

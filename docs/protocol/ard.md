@@ -3615,8 +3615,12 @@ What our client does when a layout arrives:
 1. Checks the size in pixels: each side from 1 to 16,384, and at most
    40,000,000 pixels in all, as for RFB. Beyond that the session cannot go on:
    if several displays are shown together, our client asks for the main one
-   alone (section 17.2) and waits for the next layout; if that is too large as
-   well, it ends the session.
+   alone (section 17.2), once, and waits for a layout for at most the time of
+   section 32, row 80, and for nothing else meanwhile. A layout of all
+   displays together that comes before the answer is passed over: at the start
+   the Mac answers the SetEncodings of step 14 with the layout once more
+   (section 3.1). If the main display alone is too large as well, or no layout
+   that fits comes in time, it ends the session.
 2. If the size in pixels differs from the framebuffer's: makes a new surface,
    tells the sink and the delegate, and uses it from the next rectangle on,
    also within the same update. If it does not differ, keeps the surface.

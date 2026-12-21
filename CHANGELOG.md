@@ -6,6 +6,12 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusARD`: a Mac whose displays together are too large comes up with its
+  main display alone also when it repeats the layout of all of them before it
+  has read the choice, as a Mac does at the start; before, the session took
+  the way back. While the main display is awaited, none of the start's own
+  waits arms the session in the old size, and a choice of all displays that
+  turned out too large is no longer called unanswered.
 - `PlusRFB` and `PlusARD`: a press made while a new attempt is under way,
   which is dropped, is no longer remembered as held: a wheel step after the
   attempt's `.connected` pressed a button the host never saw go down.
