@@ -6,6 +6,10 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- The package has a repository of its own, https://github.com/AaronCx/a-plus-vnc,
+  split from a+Terminal's with its history. Package, products and modules
+  keep their names. Numbers of pull requests in the older commits belong to
+  a+Terminal's repository and are written so.
 - `PlusRFB`: the account login of a Mac, security type 30
   (`docs/protocol/rfb.md` 15). The client now takes None, then type 30, then
   the VNC password; a host that offers type 30 is never answered with the VNC

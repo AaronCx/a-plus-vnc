@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# The jobs do not depend on each other and run side by side.
+jobs:
+  rules:
+    name: Package rules
+    # The script is written for the bash and the tools macOS ships.
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: No dependencies, allowed imports, API list, nothing personal
+        run: scripts/check-package.sh
+
+  test:
+    name: Tests on macOS (${{ matrix.configuration }})
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - configuration: debug
+            flags: ''
+          - configuration: release
+            flags: '-Xswiftc -enable-testing'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show toolchain
+        run: swift --version && xcodebuild -version
+      - name: Test
+        run: swift test -c ${{ matrix.configuration }} ${{ matrix.flags }}
+
+  test-ios:
+    name: Tests on the iOS simulator
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test on the first iPhone installed
+        run: |
+          set -o pipefail
+          id=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          found = json.load(sys.stdin)['devices']
+          print(next(d['udid'] for runtime in sorted(found, reverse=True) if 'iOS' in runtime
+                     for d in found[runtime] if d['name'].startswith('iPhone')))")
+          xcodebuild -scheme PlusRemote-Package -destination "platform=iOS Simulator,id=$id" test \
+            | grep -E "error:|failed|Executed|TEST (SUCCEEDED|FAILED)"

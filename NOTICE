@@ -1,0 +1,13 @@
+a+VNC (the PlusRemote package)
+Copyright (c) 2026 Aaron Character
+Licensed under the MIT License. See LICENSE.
+
+There are no third-party source dependencies. Every line under Sources/ is
+original work, written from the permitted documents and observations that
+CLAUDE.md lists and docs/protocol/ records.
+
+Apple's system frameworks (Network, Security, CryptoKit, CommonCrypto,
+CoreGraphics, IOSurface) and the system's zlib are linked, not included.
+
+macOS, Screen Sharing and Apple are trademarks of Apple Inc. This project is
+not affiliated with Apple or with any VNC vendor.

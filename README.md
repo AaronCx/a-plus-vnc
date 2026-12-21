@@ -1,13 +1,35 @@
-# PlusRemote
+# a+VNC
+
+[![CI](https://github.com/AaronCx/a-plus-vnc/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AaronCx/a-plus-vnc/actions/workflows/ci.yml)
 
 A remote desktop client stack in Swift for iOS and macOS, with no
-dependencies beyond Apple's system frameworks. MIT licensed.
+dependencies beyond Apple's system frameworks. Clean-room and MIT licensed.
+It was written for [a+Terminal](https://github.com/AaronCx/a-plus-terminal)
+and is meant to be used in other projects too. The Swift package inside is
+called `PlusRemote`.
 
 | Product | What it is | State |
 |---|---|---|
 | `RemoteCore` | The interface every backend is written against: connection state, input events, keysyms, the keyboard layer, frame surfaces, statistics. | In use by a+Terminal. |
 | `PlusRFB` | Our own RFB (VNC) client. | A whole client, written from `docs/protocol/rfb.md`. In a+Terminal's test builds, behind a switch; not in an App Store build yet. It has: no login, the VNC password, and the account login of a Mac (security type 30, with our own small integer arithmetic); Raw, CopyRect, Hextile and ZRLE; pointer shapes; changes of size; the clipboard. Still to come: Tight with JPEG, continuous updates, and asking a host for a size. |
 | `PlusARD` | Our own Apple Screen Sharing client. | Placeholder. Not started. |
+
+## Using it
+
+Add the package at an exact version. The interfaces can still change between
+versions before 1.0.
+
+```swift
+.package(url: "https://github.com/AaronCx/a-plus-vnc.git", exact: "0.1.0")
+```
+
+```swift
+.product(name: "PlusRFB", package: "a-plus-vnc")
+```
+
+`RemoteCore` alone is enough for code that draws a picture or sends input;
+add `PlusRFB` where the connection is made. [API](#api) lists every public
+type. Read [Security](SECURITY.md) first: ordinary VNC is not encrypted.
 
 The package stands alone. It builds and tests with nothing else checked out,
 and it depends on no app that uses it: it imports no app module, names no
@@ -27,6 +49,7 @@ also builds and tests for the iOS simulator:
 xcodebuild -scheme PlusRemote-Package -destination 'platform=iOS Simulator,name=<an installed iPhone>' test
 ```
 
+`make check` runs the rules and the tests in both configurations, as CI does.
 `scripts/check-package.sh` checks the package's own rules (no dependencies,
 the allowed imports, this README's API list, no personal hosts, the recorded
 connections and their notes). Run it before every commit.
