@@ -138,6 +138,9 @@ package struct RFBLimits: Sendable, Equatable {
     var keepAliveIntervalSeconds = 5
     /// and the connection fails after this many unanswered probes.
     var keepAliveProbes = 3
+    /// Row 36: seconds a host has to close its side after we have closed
+    /// ours; what it sends meanwhile is read and dropped.
+    var closeSeconds = 1
 
     // MARK: What a test reads
 

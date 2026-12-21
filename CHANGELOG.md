@@ -6,6 +6,12 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusRFB` and `PlusARD`: `disconnect()` ends an open connection in order
+  (`docs/protocol/rfb.md` 19, row 36). What went out just before it, the
+  release of a held key for one, reaches the host, which then reads the end
+  of the stream; before, those bytes were lost, and a host that was still
+  sending could see the connection reset. The owner hears `.disconnected`
+  as soon as before.
 - `PlusRFB` and `PlusARD`: a connection that closes, by `disconnect()` or
   for a failure, wipes the secrets of its login at once (the password that
   waits for the Mac's challenge among them), not when the backend lets go
