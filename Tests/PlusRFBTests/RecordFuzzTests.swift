@@ -19,9 +19,11 @@ final class RecordFuzzTests: FuzzTestCase {
     private static let layout: Int32 = 0x7001
     private static let skipped: Int32 = 0x7002
     private static let fixed: Int32 = 0x7003
-    /// The most the framer may put together: message 0x50's data below and
-    /// its head of 4 bytes.
-    private static let mostPutTogether = 600 + 4
+    /// The most the framer may put together: the layout's unit below, its
+    /// length field included. Message 0x50 may have 600 bytes of data, but
+    /// only its head of 4 and the first 8 of them are kept; the rest is
+    /// read and dropped.
+    private static let mostPutTogether = 64
 
     /// A ServerCutText is put together in the same place as a unit, up to a
     /// limit of its own (rfb.md 19, row 21: 1 MiB, which no input here could
