@@ -42,8 +42,10 @@ package struct ARDLimits: Sendable, Equatable {
     var recordContentMaximum = 65_498
     /// Row 86: each proposal of a media offer.
     var mediaProposalBytes = 16 * 1_024
-    /// Row 53: a property list in a media answer (465 bytes were seen), and
-    /// the entries in it.
+    /// Row 100: draws for a source identifier of ours.
+    var sourceDraws = 8
+    /// Row 53: a block of a media answer, a property list (465 bytes were
+    /// seen) or a packed part alone, and the entries in a list.
     var mediaAnswerListBytes = 16 * 1_024
     var mediaAnswerListEntries = 64
     /// Row 55: the lowest port a Mac may name.

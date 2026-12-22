@@ -1,6 +1,6 @@
 /// What a media offer proposes for its two streams (docs/protocol/ard.md
-/// 20.6): opaque bytes, handed in from outside, because what is packed in them
-/// is not known. This package has none of its own yet.
+/// 20.6). `own()` makes the package's; others can be handed in from outside,
+/// and are opaque bytes here.
 ///
 /// Printing them, or taking them apart with `dump`, shows sizes and nothing
 /// else.

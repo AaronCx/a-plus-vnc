@@ -236,9 +236,36 @@ enum ARDNumbers {
         static let optionsAt = 6
         static let blockLengthsAt = 10
         static let blocksAt = 20
-        /// The two items of each property list in an answer (20.7).
+        /// The packed part in a proposal's property list (20.6) and in an
+        /// answer's (20.7), and what else is in an answer's.
         static let mediaBlobName = "avcMediaStreamNegotiatorMediaBlob"
         static let endpointInfoName = "avcMediaStreamOptionRemoteEndpointInfo"
+    }
+
+    /// What our own proposals say (20.6). What the numbers without a name of
+    /// their own mean is not known; they are those of Apple's viewer.
+    enum Proposal {
+        static let modeName = "avcMediaStreamNegotiatorMode"
+        static let callName = "avcMediaStreamOptionCallID"
+        static let soundMode = 8
+        static let pictureMode = 7
+        /// Where a message has its stream.
+        static let soundField: UInt32 = 3
+        static let pictureField: UInt32 = 5
+        /// Which kinds of sound we take: a set of bits (28.4).
+        static let soundBits: UInt32 = 7_807
+        /// Which kinds of colour: full chroma (4:4:4) among them.
+        static let colours: UInt32 = 255
+        /// HEVC, behind its number, which is also its packets' type.
+        static let codecKind: UInt32 = 14
+        static let codecVariants: [UInt32] = [1, 2]
+        static let codecVariantBits: UInt32 = 50_115
+        /// Upper limits, each with what it is for, a set of bits. The first
+        /// is the one that the Mac we know goes by.
+        static let rates: [(bitsPerSecond: UInt32, use: UInt32)] = [
+            (60_000_000, 262_144), (20_000_000, 98_304), (40_000_000, 12_288),
+            (6_000_000, 131_072), (100_000_000, 1_048_576), (75_000_000, 524_288),
+        ]
     }
 
     /// The display request (18.2).
