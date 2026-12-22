@@ -1,0 +1,254 @@
+import Foundation
+import RemoteCore
+@testable import PlusARD
+
+/// `MediaRules` and a `MediaMac` with a network between them, and a clock that
+/// jumps from one event to the next: minutes of a session in a second or two,
+/// the same in every run and on every machine.
+///
+/// The decoder is a model that knows the film: it says so when it is given a
+/// strip whose predecessor it has not had, which is what a real one answers
+/// with an error or with damage.
+final class MediaRun {
+    /// What the model does with a strip.
+    enum Decoding { case decodes, fails }
+
+    struct Shown: Equatable {
+        var time: UInt64
+        var picture: MediaMac.Sent
+        var isFirst: Bool
+    }
+
+    static let ms: UInt64 = 1_000_000
+    static let begin: UInt64 = 5_000_000_000_000
+
+    private(set) var now = MediaRun.begin
+    var mac: MediaMac
+    /// To the client, and back to the Mac.
+    var road: Road
+    var back = Road()
+    var rules: MediaRules
+    /// From the last strip of a picture to the picture.
+    var decodingTime = 5 * MediaRun.ms
+    var decoding: (MediaMac.Sent, _ place: Int) -> Decoding = { _, _ in .decodes }
+    /// Never answers.
+    var isDecoderGone = false
+    /// The client is not run in this time, and its sockets keep what comes.
+    var isAsleep: (UInt64) -> Bool = { _ in false }
+    var keepsRecords = true
+
+    private(set) var shown: [Shown] = []
+    private(set) var shownCount = 0
+    private(set) var lastShown: Shown?
+    private(set) var failure: (time: UInt64, failure: MediaReceiver.Failure)?
+    private(set) var firstPacketAt: UInt64?
+    private(set) var sizes: [RemotePixelSize] = []
+    /// Everything the client sent, with its time.
+    private(set) var sent: [(time: UInt64, flow: MediaChannel)] = []
+    private(set) var problems: [String] = []
+
+    /// Pictures of which a packet did not come, or came later than anybody
+    /// waits, or which the decoder could not read; and the last key picture
+    /// that the decoder was given. Together they say whether a request has a
+    /// reason.
+    private(set) var damaged: [Int] = []
+    private var lastKey = -1
+    private var asked = 0
+    /// The first picture of the newest round.
+    private var beginning = (round: -1, picture: -1)
+    /// Requests without one, by their time.
+    private(set) var needless: [Int] = []
+
+    /// The strip the decoder had last, as its place in the film, and the
+    /// round it was of.
+    private var lastStrip: (round: Int, index: Int)?
+    private var strips = 0
+    /// What the decoder will say, and when.
+    private var said: [(time: UInt64, picture: MediaMac.Sent?)] = []
+    private var plan: [(time: UInt64, work: (MediaRun) -> Void)] = []
+
+    init(mac: MediaMac = MediaMac(begin: MediaRun.begin + 200 * MediaRun.ms), limits: ARDLimits = .standard,
+         road: Road = Road()) {
+        self.mac = mac
+        self.road = road
+        rules = MediaRules(limits: limits, name: Array("0123456789ab".utf8), strangers: PerChannel { _ in 7 },
+                           at: MediaRun.begin)
+    }
+
+    /// An offer with the Mac's present keys, and its answer.
+    func offer(names: Bool = true, size: RemotePixelSize = RemotePixelSize(width: 128, height: 128),
+               isAnswered: Bool = true) {
+        let round = MediaReceiver.Round(keys: mac.keys.offered, size: size, names: names ? mac.clientNames : nil)
+        act { $0.rules.begin(round, at: $0.now, &$1) }
+        if isAnswered { act { run, _ in run.rules.answered(at: run.now) } }
+    }
+
+    /// Does this at that time from the beginning.
+    func at(_ time: UInt64, _ work: @escaping (MediaRun) -> Void) {
+        plan.append((MediaRun.begin + time, work))
+        plan.sort { $0.time < $1.time }
+    }
+
+    func act(_ work: (MediaRun, inout [MediaRules.Action]) -> Void) {
+        var actions: [MediaRules.Action] = []
+        work(self, &actions)
+        rules.pass(to: now, &actions)
+        carryOut(actions)
+    }
+
+    func problem(_ text: String) { if problems.count < 20 { problems.append("\(text) at \((now - Self.begin) / Self.ms) ms") } }
+
+    /// Until so long after the beginning.
+    func run(until end: UInt64) {
+        let end = Self.begin + end
+        while true {
+            let due = isAsleep(now) ? nil : rules.deadline
+            let next = [mac.next, road.next, back.next, due, said.first?.time, plan.first?.time].compactMap { $0 }.min()!
+            guard next <= end else { break }
+            now = max(now, next)
+            while let first = plan.first, first.time <= now {
+                plan.removeFirst()
+                first.work(self)
+            }
+            for (time, datagram) in mac.send(until: now) {
+                let (lost, late) = (road.lost, road.late)
+                road.put(datagram, at: time)
+                guard case .strip(let picture, _, _, _, _) = datagram.label else { continue }
+                // Behind a source's very first packet, the client cannot know
+                // that one before it is on its way (23.3, item 7).
+                if picture != beginning.picture, mac.last?.round != beginning.round {
+                    beginning = (mac.last!.round, picture)
+                }
+                if road.lost > lost || road.late > late && picture == beginning.picture { damaged.append(picture) }
+            }
+            for (time, datagram) in back.take(until: now) { mac.hear(datagram.bytes, on: datagram.flow, at: time) }
+            if isAsleep(now) {
+                // What came waits: its time is the time of its arrival.
+                while isAsleep(now) { now += Self.ms }
+                continue
+            }
+            receive()
+            while let first = said.first, first.time <= now {
+                said.removeFirst()
+                speak(first.picture)
+            }
+            if let deadline = rules.deadline, deadline <= now {
+                act { _, _ in }
+                if let deadline = rules.deadline, deadline <= now {
+                    problem("a time that does not pass")
+                    return
+                }
+            }
+            if problems.count >= 20 { return }
+        }
+        now = end
+    }
+
+    /// A request is about to leave: something that was sent must be missing
+    /// that no key picture has made good.
+    private func judgeRequest() {
+        damaged.removeAll { $0 < lastKey }
+        if damaged.isEmpty { needless.append(Int((now - Self.begin) / Self.ms)) }
+    }
+
+    private func receive() {
+        // By flows, as two sockets are read.
+        let packets = road.take(until: now)
+        for flow in MediaChannel.allCases {
+            let own = packets.filter { $0.datagram.flow == flow }
+            guard let last = own.last else { continue }
+            var actions: [MediaRules.Action] = []
+            for (time, datagram) in own {
+                rules.receive(FlowPacket(bytes: datagram.bytes, arrival: time), on: flow, &actions)
+            }
+            rules.pass(to: last.time, &actions)
+            carryOut(actions)
+        }
+    }
+
+    private func carryOut(_ actions: [MediaRules.Action]) {
+        for action in actions {
+            if failure != nil { problem("an action behind the last one") }
+            switch action {
+            case .firstPacket:
+                if firstPacketAt != nil { problem("a second first packet") }
+                firstPacketAt = now
+            case .send(let bytes, let flow):
+                if rules.counts.keyPicturesAsked > asked {
+                    asked = rules.counts.keyPicturesAsked
+                    judgeRequest()
+                }
+                if keepsRecords { sent.append((now, flow)) }
+                back.put(MediaMac.Datagram(flow: flow, bytes: bytes, label: .sound), at: now)
+            case .expect(let size): sizes.append(size)
+            case .decode(let strip): decode(strip)
+            case .fail(let failure): self.failure = (now, failure)
+            }
+        }
+    }
+
+    // MARK: The model of a decoder
+
+    private func decode(_ strip: StripDecoder.Strip) {
+        // Two pictures of one time stamp do not come close to each other.
+        guard let picture = mac.last?.timeStamp == strip.timeStamp ? mac.last
+            : mac.recent.last(where: { $0.timeStamp == strip.timeStamp })
+                ?? mac.pictures.last(where: { $0.timeStamp == strip.timeStamp }) else {
+            return problem("a strip of a picture that nobody sent")
+        }
+        let index = 4 * picture.picture + strip.place
+        // The three lower strips of a key picture can do without their
+        // parameter sets (23.3, item 1).
+        let sent = mac.film.strips[index]
+        guard strip.units == sent || strip.place > 0 && strip.units == sent.suffix(1)
+            || picture.round != mac.round else { return problem("a strip that is not as it was sent") }
+        let isKey = strip.isKeyPicture
+        if isKey { lastKey = picture.number }
+        if !isKey, lastStrip?.round != picture.round || lastStrip?.index != index - 1 {
+            problem("a strip without the one it depends on")
+        }
+        lastStrip = (picture.round, index)
+        guard !isDecoderGone else { return }
+        strips = isKey ? 1 : strips + 1
+        guard decoding(picture, strip.place) == .decodes else {
+            strips = -1_000
+            damaged.append(picture.number)
+            return said.append((now + decodingTime, nil))
+        }
+        if strip.place == 3 { said.append((now + decodingTime, strips > 0 ? picture : nil)) }
+    }
+
+    private func speak(_ picture: MediaMac.Sent?) {
+        guard let picture else { return act { run, _ in run.rules.decoderIsInTrouble(at: run.now) } }
+        act { run, actions in
+            guard case .show(let isFirst) = run.rules.decoded(picture.timeStamp, at: run.now, &actions) else { return }
+            let shown = Shown(time: run.now, picture: picture, isFirst: isFirst)
+            if let last = run.lastShown, last.picture.number >= picture.number { run.problem("a picture out of order") }
+            run.lastShown = shown
+            run.shownCount += 1
+            if run.keepsRecords { run.shown.append(shown) }
+        }
+    }
+
+    // MARK: What a test asks
+
+    /// The requests the Mac took, in milliseconds from the beginning.
+    var requests: [(time: Int, format: UInt8, number: UInt8?)] {
+        mac.heard.compactMap { heard in
+            heard.request.map { (Int((heard.time - Self.begin) / Self.ms), $0.format, $0.number) }
+        }
+    }
+
+    var allProblems: [String] { problems + mac.problems }
+
+    /// What the Mac has sent and the client can have shown by now.
+    var due: [MediaMac.Sent] {
+        mac.recent.filter { $0.time + road.delay + decodingTime <= now }
+    }
+
+    /// Whether the screen shows what the Mac showed last.
+    var isUpToDate: Bool { lastShown?.picture.number == due.last?.number }
+
+    /// Every picture that was sent was shown.
+    var hasShownAll: Bool { isUpToDate && shown.map(\.picture.number) == Array(0..<shown.count) }
+}
