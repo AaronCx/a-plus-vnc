@@ -299,7 +299,8 @@ package actor RFBLink {
             return .failed(.transport(.refused))
         case (.unreachable(let reason), _):
             return .failed(.transport(.unreachable(reason)))
-        case (.closedByPeer, .handshake) where !hasReceived, (.reset, .handshake) where !hasReceived:
+        case (.closedByPeer, .handshake) where !hasReceived, (.reset, .handshake) where !hasReceived,
+             (.reset, .connecting):
             // Closed or reset: how a host ends a connection it has not
             // answered says nothing more about it (ard.md 33.10).
             return .failed(.closedBeforeGreeting)

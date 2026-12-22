@@ -52,9 +52,9 @@ package enum RemoteByteStreamEnd: Sendable, Equatable {
     /// The host could not be reached, or did not answer in time. The text is
     /// the system's own.
     case unreachable(String)
-    /// The other side threw the open stream away (TCP's reset) in place of
-    /// closing it. What it had sent may be lost. The text is the system's
-    /// own.
+    /// The other side threw the stream away (TCP's reset) in place of
+    /// closing it, also in the moment it was opened. What it had sent may be
+    /// lost. The text is the system's own.
     case reset(String)
     /// The stream broke once it was open, and not by the other side's doing
     /// as far as the system says. The text is the system's own.
