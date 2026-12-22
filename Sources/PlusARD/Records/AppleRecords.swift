@@ -27,6 +27,9 @@ final class AppleRecords: RecordLayer {
     /// The same for our own records.
     private var writtenAll = false
     private var failure: RFBFailure?
+    /// What becomes of a message's plain bytes once they are sealed. A test
+    /// looks at them here.
+    var wipe: (inout [UInt8]) -> Void = { Digest.wipe(&$0) }
 
     /// Nil when the system refuses a cipher. The keys are the caller's to
     /// wipe; the cryptors keep their own copy for the session's life.
@@ -103,7 +106,7 @@ final class AppleRecords: RecordLayer {
         // behind in the memory it lets go.
         var plain: [UInt8] = []
         plain.reserveCapacity(size)
-        defer { Digest.wipe(&plain) }
+        defer { wipe(&plain) }
         ARDNumbers.append(UInt16(message.count), to: &plain)
         plain += message
         var padding = [UInt8](repeating: 0, count: filler)
