@@ -80,7 +80,8 @@ package struct ARDLimits: Sendable, Equatable {
     /// Row 60: tags computed for one media packet, the first with the
     /// rollover count that brings it nearest, the next with one more (22.5).
     var mediaPacketChecks = 2
-    /// Row 61: how far behind the newest of its source a packet may be.
+    /// Rows 61 and 62: how far behind the newest of its source a packet may
+    /// be, and how far ahead before what waits is thrown away.
     var mediaPacketWindow = 1_024
     /// Section 22.7: the last number a report of ours is sent with.
     var reportNumberMaximum: UInt32 = 0x7fff_ffff
@@ -166,9 +167,35 @@ package struct ARDLimits: Sendable, Equatable {
     /// long is sent again, and after as long again the session ends.
     var armWatchdog: UInt64 = 10_000_000_000
 
+    // MARK: Packets, strips and pictures (32.4)
+
+    /// Row 56: the smallest packet: the header, 1 byte of content and the tag.
+    var mediaPacketMinimum = 23
+    /// Row 58: sources of the picture in one set of keys.
+    var videoSources = 8
+    /// Row 63: the wait for a late packet; packets that wait behind a hole,
+    /// all sources together; how long a line may be silent before an
+    /// unfinished picture is given up; and the most it gets in all.
+    var latePacketWait: UInt64 = 50_000_000
+    var packetsWaiting = 4_096
+    var packetBytesWaiting = 8 * 1_024 * 1_024
+    var silentLineWait: UInt64 = 200_000_000
+    var unfinishedWait: UInt64 = 2_000_000_000
+    /// Row 64: a unit put together from pieces.
+    var videoUnitBytes = 4 * 1_024 * 1_024
+    /// Row 65: one picture of one strip, and all that is unfinished or waits
+    /// for its turn.
+    var stripUnits = 64
+    var stripBytes = 4 * 1_024 * 1_024
+    var picturesUnfinished = 8
+    var unfinishedBytes = 16 * 1_024 * 1_024
+    /// Row 73: a datagram with reports, and the blocks in it.
+    var reportBytes = 1_500
+    var reportBlocks = 32
+
     // MARK: Decoding video (32.4)
 
-    /// Row 66: a parameter set, and how many are kept.
+    /// Row 66: a parameter set, and how many are kept or come with one strip.
     var parameterSetBytes = 4_096
     var parameterSetsKept = 16
     /// Row 67: how many rows a strip may have beyond its part of the
