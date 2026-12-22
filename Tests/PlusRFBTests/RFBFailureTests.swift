@@ -64,7 +64,7 @@ final class RFBFailureTests: XCTestCase {
     }
 
     func testCredentialsThatCannotBeUsedAreAuthenticationFailures() {
-        assertFailure(.credentialMissing(.password), .authentication, "No password is saved for this host.")
+        assertFailure(.credentialMissing(.password), .authentication, "This host asks for a VNC password, and none was given for it.")
         // An owner of an account login may hold a password and no name.
         assertFailure(.credentialMissing(.usernameAndPassword), .authentication,
                       "This host asks for an account name and a password, and they are not both saved for it.")

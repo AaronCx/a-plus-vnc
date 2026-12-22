@@ -401,7 +401,7 @@ final class PlusRFBBackendTests: XCTestCase {
                    "The host offers only sign-in methods this app does not support (numbers 33, 36, 35).")
 
         // The sign-in.
-        assertEnds([.send(password)], .authentication, "No password is saved for this host.", answer: nil)
+        assertEnds([.send(password)], .authentication, "This host asks for a VNC password, and none was given for it.", answer: nil)
         assertEnds([.send(password + [0, 0, 0, 1] + reason("Authentication failed"))], .authentication, "Authentication failed.")
         assertEnds([.send(password + [0, 0, 0, 1] + reason(""))], .authentication, "The host rejected the password.")
         assertEnds([.send(password + [0, 0, 0, 2] + reason("wait"))], .authentication,

@@ -7,7 +7,13 @@
 public struct RemoteCredentialRequest: Sendable, Equatable {
     /// What the owner has to supply.
     public enum Form: Sendable, Equatable {
-        /// A password and nothing else.
+        /// A password and nothing else: one made for remote access alone.
+        ///
+        /// Never answer with the password of an account. The answer can be
+        /// recorded on the way and the password searched for at leisure, and
+        /// a host's list of logins is no help in telling: somebody on the
+        /// way can shorten it. An owner that holds only an account's
+        /// password answers with nil.
         case password
         /// An account name and its password.
         case usernameAndPassword
