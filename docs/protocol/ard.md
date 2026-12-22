@@ -88,6 +88,10 @@ sentence that introduces a list or a table covers the whole of it too.
 - `[own observation, 2026-12-22, our own Swift client]` are the sessions of
   section 33.15: PlusARD itself with a real Mac, from the login over Standard
   mode to video, and what it tried to get back.
+- `[own observation, 2026-12-22, our own media offers]` are about 45 offers that
+  a bench program of ours made to the same Mac on the same day, one thing
+  changed at a time. What is taken from them here is the refusal of section
+  20.7.
 - Ten notes of our own come up again and again.
   `[own capture, 2026-12-13, Apple's viewer and a Mac]` is the recording of a
   refused login in section 33.5, and
@@ -4796,7 +4800,7 @@ What our client does: it knows the answer by the two 2s, checks that the sizes
 add up to the length, and that both lists can be read as far as their entries,
 within the bounds of section 32, row 53; then the Mac has answered. By the
 numbers 3 and 1 in the same two places it knows a refusal, whatever stands
-behind them (section 33.15), and ends its wait at once. It takes
+behind them (section 29.4), and ends its wait at once. It takes
 no decision from the packed parts. Anything that does not fit is logged with
 its sizes, and the client goes on waiting. A message 28 from the Mac, should
 one ever come, ends with its record (section 10.3); its size is logged and
@@ -6711,7 +6715,7 @@ to refuse an offer it did not like, and every answer we have seen to one it
 liked came within 1.03. The wait stays at 5 seconds: a longer one would only
 keep a still picture on the screen, because no rectangle comes while an offer
 is out. A refusal that comes within them ends the wait, and both are told as
-"did not offer". [own observation, 2026-12-22, our own Swift client; our
+"did not offer". [own observation, 2026-12-22, our own media offers; our
 choice]
 
 **What the waits have to hold,** from the sessions of 2026-12-22: the answer
@@ -6934,11 +6938,18 @@ again: [our choice]
   any moment, during a try and between two, and is no error either.
 
 The other way would have been to keep the old connection while nothing at all
-comes through it. But nothing comes through it anyway while video runs, for
-minutes, so its silence tells a gap in the network from a dead video no better
-than nothing; and after a gap TCP sends again only when its own wait is over,
-which has doubled each time. A new connection is up sooner, and it is needed in
-any case, because no rectangles come in the old one. [inferred; our choice]
+comes through it. That could be told: in the recorded session a status notice
+came through it about every 2.1 seconds during video (section 10.5), so 5
+seconds without a notice and without video speak for a gap in the network and
+not for a dead video. But the old connection would only be of use if the video
+went on by itself behind the gap, and whether it does we have not seen. If it
+does not, a new connection is needed all the same, because no rectangles come
+in the old one, and it would begin later: behind a gap TCP sends again only
+when its own wait is over, which has doubled each time, and until then a gap
+that is over looks like one that is not. The new connection is right in both
+cases, at the price of a login. [own capture, 2026-12-22, Apple's viewer in a
+High Performance session, for the notices; inferred; our choice; needs our own
+observation]
 
 **The reason** is a value of its own beside the sentence, so that an app can
 use words of its own. It stays with every mode that the owner is told after
@@ -6958,11 +6969,12 @@ minute in this connection, and ended because it stopped (that row of the table
 and no other), then the new connection offers video again when its screen
 shows a picture, and its login does not count: it follows from a session that
 worked. In every other case there is no more video until the app connects
-anew. Each uncounted login so has a minute of video in front of it, in the
-connection before it. Beyond the few logins that count, the client therefore
-makes no more than one a minute, whatever happens. The tries above are no
-logins; one of them that did reach the login and failed counts. (section 32,
-row 99) [our choice]
+anew. Each login that is not counted for this reason so has a minute of video in
+front of it, in the connection before it: beyond the three that count, the end
+of video causes no more than one login a minute. A login for a turn that the
+owner asks for is not counted either, and has no such brake: how often those
+come is up to the person. The tries above are no logins; one of them that did
+reach the login and failed counts. (section 32, row 99) [our choice]
 
 ## 30. What the early stages must leave room for
 
@@ -8142,10 +8154,14 @@ way back were tried in several forms. It prints sizes, times and counts only.
 | leaving a session with 1010 on its list | the packets stopped at once |
 | after video, the Standard list once more in the same connection | rectangles after 0.27 seconds, about 17 of them, then none. The Mac went on sending video |
 | after video, a new connection without it | the first picture 1.6 seconds after the end of video |
-| an offer that the Mac did not like | after about 7 seconds a rectangle 1010 with the words 3 and 1 where an answer has 2 and 2 |
 | a new connection after a session that had a display of its own | refused for about 15 seconds |
 
 [own observation, 2026-12-22, our own Swift client]
+
+The refusal of an offer was not seen in these sessions but by the bench program
+of the same day: to an offer whose proposals lacked one entry the Mac sent,
+after about 7 seconds, a rectangle 1010 with the words 3 and 1 where an answer
+has 2 and 2. [own observation, 2026-12-22, our own media offers]
 
 **What it does not show.** What is behind the two words of a refusal, and
 whether it always comes. What a Mac with two displays does when another one is
