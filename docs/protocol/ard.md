@@ -4778,8 +4778,12 @@ RTP and RTCP of a flow share its one port. RTCP packets have types from 200 to
 10.4 and 10.8]
 
 Both kinds arrive on the same socket, so the client has to tell them apart by
-their type before it decrypts. Where the type stands in each header waits for
-the RTP standard. (section 36) [write-up, section 10.4, for the types]
+their type before it decrypts. The type is in the second byte of both, which
+stays readable: an RTCP packet has all 8 bits of it for the type, an RTP
+packet the lower 7, below the marker bit. So types 100 and 101 read as 100 and
+101 or, with the marker, as 228 and 229, and never as one of the RTCP types.
+[write-up, section 10.4, for the types; RFC 3550, sections 5.1 and 6.1;
+inferred]
 
 An alternative client was said to send small RTP packets with payload type 101
 upwards from time to time, to keep the flow alive. Apple's viewer was not seen
@@ -5320,14 +5324,35 @@ first High Performance sessions; inferred for the last session]
 ### 23.1 What the client needs from the packet's header
 
 Payload type, sequence number, time stamp, source identifier, the marker bit,
-and the place where the payload starts. All positions wait for the RTP
-standard (section 36). What the write-up adds:
+and the place where the payload starts.
+
+| Offset | Size | Meaning | What our client does |
+|---|---|---|---|
+| 0 | 1 | from the top bit down: 2 bits version, always 2; 1 bit "padding at the end"; 1 bit "an extension follows"; 4 bits n, the number of further identifiers | another version: drops the packet |
+| 1 | 1 | 1 bit marker, 7 bits payload type | section 21.1 |
+| 2 | 2 | sequence number, one more for each packet of the source, 0 after 65,535 | section 23.3 |
+| 4 | 4 | time stamp of the picture; packets of one picture have the same | groups strips by it |
+| 8 | 4 | source identifier | |
+| 12 | 4 times n | identifiers of sources that somebody mixed into this one | skips them |
+| | 4 | only with an extension: 2 bytes of its own kind, 2 bytes m, how many 4-byte words follow; 0 is allowed | skips it |
+| | 4 times m | the extension's content | skips it |
+| | rest | the payload, and the padding behind it. The last byte of the padding says how many bytes it has, itself included | cuts the padding off; a count of 0, or one that leaves no payload: drops the packet |
+
+[RFC 3550, sections 5.1 and 5.3.1; our choice for the last column]
+
+The part in front of the payload is readable and is needed before the packet
+can be checked (section 22.3). The padding is behind the payload and
+encrypted with it, so it is looked at after the check. [RFC 3711, section 3.1]
+
+What the write-up adds:
 
 - Each source counts its own sequence numbers. (seen) [write-up, section 10.4]
 - The picture comes from four sources with consecutive identifiers, one per
   strip. (seen) [write-up, section 10.4]
 - The time stamp's unit, and what the marker bit means here, are not
-  mentioned. (E36) [needs our own observation]
+  mentioned. The standard for HEVC sets the unit to 90,000 a second and the
+  marker on the last packet that each source has of a picture. What a Mac does
+  stands below. (E36) [RFC 7798, section 4.1]
 - How the client learns the four identifiers beforehand is not said. Our
   client takes them from the packets that pass their check. [our choice]
 
@@ -5408,11 +5433,54 @@ On the first piece the unit's own 2-byte header is rebuilt from the packet's
 header and the fragment byte. (seen) [write-up, section 10.6, for all three
 shapes]
 
-These wait for RFC 7798, but for the type's place in the header, which is in
-section 25.1: which bits of the fragment byte are which, how the unit's header
-is rebuilt bit by bit, how decoding numbers are compared when they start again
-from zero. (section 36)
-[write-up, section 10.6, for what it leaves out]
+What the standard adds, where the write-up says nothing else: [RFC 7798, the
+section named in each item]
+
+- **The 2-byte header** is, from the top bit down: 1 bit that is 0 in a good
+  unit; 6 bits type; 6 bits layer; 3 bits level, never 0. So the type is
+  bits 1 to 6 of the first byte. (section 1.1.4)
+- **Types.** Below 32 a unit is a part of a picture. 16 to 23 are the parts of
+  key pictures. 48 and above are no units, and a decoder must not get them.
+  (sections 1.1.4, 3.1.1 and 6) The parameter sets are 32, 33 and 34 (section
+  25.1).
+- **The fragment byte** is, from the top bit down: 1 bit "first piece", 1 bit
+  "last piece", 6 bits type of the unit. (section 4.4.3)
+- **The rebuilt header** has the unit's type from the fragment byte, and the
+  top bit, the layer and the level from the packet's header. (section 4.4.3)
+- **The first part of a picture** has the top bit of the byte behind its
+  2-byte header set; the other parts have it clear. (section 4.1, in the note
+  on the marker bit) Each strip is a picture of its own (section 24.2), so
+  this should hold for every strip. [inferred; E38 has to show it]
+- **The pieces of a unit** have rising sequence numbers with no other packet
+  of the same source between them. No piece is empty. (section 4.4.3)
+- **Decoding numbers** are compared by the shorter way round: a is behind b
+  when a minus b, taken modulo 65,536, is from 1 to 32,767. A step of more
+  than one is allowed. (section 4.6)
+
+**Where Apple's form differs from the standard's**, so that nobody corrects
+ours: the standard has the decoding number of a fragmented unit in the first
+piece only, and in a packet of type 48 one byte with a difference in front of
+every unit after the first. Apple has the number in every piece, and no
+differences. The standard also has a fourth shape, type 50, which the write-up
+does not mention. [write-up, section 10.6; RFC 7798, sections 4.4.2 to 4.4.4]
+
+What our client does beyond the tables: [our choice, every item]
+
+1. A piece that is the first and the last one at once, which the standard
+   forbids, is taken as a whole unit: it can mean only one thing.
+2. The unit's number is that of its first piece. Whether later pieces repeat
+   it is not compared, because pieces are joined by their sequence numbers.
+   The number stays with the unit; nothing is ordered by it (section 23.3,
+   item 4).
+3. A packet of type 48 with one unit is taken. A unit in it that is shorter
+   than its own 2-byte header is refused, and so is one of type 48 or 49.
+4. A packet of type 50 or above is dropped without a word, however short it
+   is, and so is a unit of such a type in one of the other shapes: they are
+   not for the decoder, and they are no loss. Such a packet is dropped before
+   anything in it is read, because its bytes 2 and 3 are no decoding number:
+   type 50 has fields of its own there. [RFC 7798, section 4.4.4, for the
+   fields]
+5. A refused packet counts as a loss (section 26.3).
 
 **Seen in the packets that were opened** (section 22.8), the first 16.5
 seconds of media: [own capture, 2026-12-22, Apple's viewer in a High
@@ -5457,6 +5525,86 @@ session]
 
 When a packet is late, the client waits for it for at most the time of section
 32, row 63, then treats it as lost (section 26). [our choice]
+
+**How our client does it.** [our choice, every item, unless a note says
+otherwise]
+
+1. *Order in one source.* A packet goes on at once when it has the next
+   sequence number. One that comes too early waits for the missing ones: the
+   50 milliseconds of row 63 run from the arrival of the first packet behind
+   the hole. Whether a strip behind a hole, or the first of a source, has its
+   beginning shows in the "first part" bit of section 23.2; without it the
+   strip is lost. A key strip there must have its three parameter sets in
+   front of it as well, as every one so far had (section 24.1). If the packet
+   with them is lost, the strip counts as lost and a key picture is asked for:
+   a decoder that has older sets would not notice, and would show damage if
+   they had changed. The other three strips of a key picture only repeat the
+   sets, and are taken without them.
+2. *The end of a strip* is the marker bit. It does not count before the strip
+   holds a part of a picture, so parameter sets with a marker of their own
+   would go with the unit behind them. Should the marker be missing where no
+   packet is, the next time stamp of the source ends the strip.
+3. *A picture* is the four strips of one time stamp. A strip's place is its
+   identifier's distance from the source of the key strip, which is the first
+   strip (section 24.2). An identifier 4 or more away is not of the group.
+4. *Strips leave in the order of their pictures and places.* Pictures are
+   compared by their time stamps, by the shorter way round; what a source has
+   sent is always behind what it sent before. That is the order of the
+   decoding numbers too, because these rise by one from strip to strip
+   (section 23.2). The numbers themselves are read and not compared, so
+   numbers that are wrong or begin anew hold nothing back. A strip that comes
+   when a later picture has begun to leave is too late.
+5. *An absent strip is a hole* (section 24.2). It is known at once when its
+   source goes on with a later picture. Otherwise the picture's time is over
+   50 milliseconds after the first packet of a later picture, from whatever
+   source, also when that packet waited behind a hole of its own; packets of
+   the picture that wait behind a hole themselves are then taken as they are.
+   For the newest picture, behind which nothing comes, it is over 200
+   milliseconds after its own last packet. Behind a picture that has all its
+   strips nothing waits, so an ordinary still screen is no loss, however long
+   it lasts.
+6. *After a loss* strips are still given out, and each says whether something
+   in front of it is missing, back to the last key strip. A picture is whole
+   when all four strips were given out and none of them says so. When a whole
+   key strip is here already, the pictures in front of it are dropped, and no
+   other key picture is asked for. A strip that came whole and was dropped,
+   because it was too late or had no place, is missing like a lost one: the
+   next strip of its source says so. When more waits than row 65 allows, all
+   of it is dropped, and item 7 holds again.
+7. *The start.* Nothing leaves before the first whole key strip. That one
+   comes by itself, so it is asked for only when something of it is lost, when
+   a source has sent a second strip and no key strip has come, or when the
+   line falls silent for 200 milliseconds without one.
+8. *A new beginning.* A whole key strip always has a place. If it has none in
+   a picture that waits, because its source is not of the group or because its
+   time stamp is not behind what is over, it begins a new group, and
+   everything before it is over. So does one from another place than the first
+   if no source in front of it has anything for that picture: identifiers of a
+   new group may overlap the old ones. Other strips without a place wait for
+   such a key strip for 200 milliseconds at most. When a source has sent two
+   of them in a row, or one and nothing behind it, a key picture is asked for.
+   The request names the lowest source of the new group, also when that name
+   was one of the old group, and never one that has been silent for 200
+   milliseconds while others sent: a late packet can bring back the name of a
+   source that is gone, and whoever asked that one would wait for good. A
+   source is heard with every packet that passes its check, also with one that
+   has to wait behind a hole. None
+   of this has been seen under one set of keys: a change of size brings new
+   keys, and with them new state (section 27).
+
+So no wait is without an end: a picture in front of another one has 50
+milliseconds from the first packet of a later one, and the newest one 200 from
+its own last packet but never more than 2 seconds from its first. No packet
+moves a first one to a later time, and a whole key strip always has a place,
+from which it leaves when these times are over. The 2 seconds are for packets
+that keep a strip open and add nothing to it, such as sets beyond row 66.
+[inferred]
+
+One loss shows nowhere in these packets: the last picture before a still
+screen, when all of its packets are lost. It is found when the screen moves
+again. The Mac's reports go on meanwhile and count the packets of the first
+strip's source (sections 26.2 and 26.5), so a client could compare them; ours
+does not yet. [inferred; our choice]
 
 ## 24. The picture
 
@@ -5526,12 +5674,15 @@ that came from another source. So: (seen) [write-up, section 10.7]
 - a key picture starts afresh for all four strips.
 
 Every size seen had four strips: 3840 by 2160, and the group after a size
-change. Whether small pictures also have four is not stated. Our client does
-not assume four: there are as many strips as it takes to cover the height of
-the picture with the height of one (section 24.3), and more than four end
-video (section 32, row 67). By the rule of section 24.3 that is four for every
-picture higher than 144 rows; in a lower one the fourth could be nothing but
-padding. (E38) [write-up, sections 10.7 and 10.9; our choice; inferred]
+change. Whether small pictures also have four is not stated. Our client takes
+four as the rule when it puts a picture together, because only a known number
+shows at once that a strip is absent. From a Mac that sent fewer, no picture
+would ever be whole, and the session would go back to Standard (section 29.4).
+Behind that, its decoder takes as many strips as cover the height of the
+picture (section 24.3), and more than four end video (section 32, row 67). By
+the rule of section 24.3 that is four for every picture higher than 144 rows;
+in a lower one the fourth could be nothing but padding. (E38) [write-up,
+sections 10.7 and 10.9; our choice; inferred]
 
 ### 24.3 The size of the video, and how high a strip is
 
@@ -5877,10 +6028,39 @@ inferred for the meaning]
 
 ### 26.2 What waits
 
-**The byte layouts of all these packets wait for their standards** (section
-36): RFC 3550 for types 200, 201, 202 and 204; RFC 2032 for type 192; RFC 4585
-for types 205 and 206; RFC 5104 for type 206 with format 4. The write-up names
-the last three and gives no layout. [write-up, sections 10.8 and 15.2]
+The write-up names the standards of these packets and gives no layout. Type
+192 still waits for its own, RFC 2032 (section 36). [write-up, sections 10.8
+and 15.2]
+
+**Every RTCP packet** begins with 4 bytes: 2 bits version, always 2; 1 bit
+padding; 5 bits count or format; 1 byte type; 2 bytes length, in 4-byte words
+and one less than there are. One datagram holds several of them, one behind
+the other, and their lengths add up to it exactly. Only the last may have
+padding, whose last byte says how many bytes it has, a multiple of 4. [RFC
+3550, sections 6.1 and 6.4.1 and appendix A.2]
+
+| Packet | Count or format | Behind the 4 bytes |
+|---|---|---|
+| 201, receiver report | number of blocks, 0 to 31 | our identifier, then the blocks |
+| a block, 24 bytes | | the source it is about (4); share of packets lost since the last report, in 256ths (1); packets lost in all, a signed number of 3 bytes that stops at its limits; the highest sequence number, with the number of times it began anew in the upper half (4); jitter, in units of the time stamp (4); the middle 4 of the 8 bytes of clock time in the source's last sender report, or 0; the time since that report in 65,536ths of a second, or 0 (4) |
+| 202, names | 1 | our identifier; 1, the length of the name, the name; then at least one zero byte, up to the next multiple of 4 |
+| 206, "a picture is lost" | 1 | our identifier; the source it is about. Nothing else |
+| 206, "send a key picture" | 4 | our identifier; 4 zero bytes; then for each source asked its identifier, a number that rises by one with every new request and not with a repeated one, 3 zero bytes |
+| 200, sender report | number of blocks | the sender's identifier; clock time (8); time stamp (4); packets sent (4); bytes sent (4); then blocks as above |
+
+[RFC 3550, sections 6.4.1, 6.4.2, 6.5 and 6.5.1 and appendix A.3; RFC 4585,
+sections 6.1 and 6.3.1; RFC 5104, section 4.3.1.1]
+
+A datagram of ours begins with a receiver report, also when it has nothing to
+report, and has the names behind it; requests come after both. Jitter is the
+running mean, with a weight of a sixteenth, of how much the distance of two
+packets on arrival differs from the distance of their time stamps. A source of
+which nothing came since the last report gets no block. [RFC 3550, sections
+6.1 and 6.4.1; RFC 4585, section 3.1]
+
+The standard wants an account and a host name as the name. Ours is made up
+anew for each session and says nothing about the person or the device. [RFC
+3550, section 6.5.1; our choice]
 
 Not stated and for observation (E36, E39): how often Apple's viewer reports;
 which source identifier the client uses for itself and whether the proposal
@@ -5930,6 +6110,13 @@ Performance sessions]
    are expected, unless the next key picture is already there.
 6. Reports also go out when nothing is wrong. Silence could make the Mac think
    that the client has gone.
+7. Whether one is needed is a question the client can ask at any time, and not
+   only an event: the answer is yes from the moment a loss is known until a
+   whole key strip behind it is here, so a request that the Mac did not answer
+   is repeated by item 3. When a packet, a strip or the end of one counts as
+   lost, stands in section 23.3; a stream that begins without a key picture,
+   and a new group without one, are known there before the half second of
+   item 2 is over.
 
 ### 26.4 Bandwidth
 
@@ -6647,14 +6834,14 @@ Every number here can change when a real session has been seen. [our choice]
 | 55 | ports named by the Mac | used only with the Mac's own address, and only from 1,024 up | ignore |
 | 56 | UDP packet | at least the 12 bytes of the header, 1 byte of content and the 10 of the tag; at most 9,216 bytes; every part of the header inside the packet. What is longer, empty, or from another address or port than the Mac's does not get past the socket's reader (section 21.5) | drop |
 | 57 | payload type | 100 and 101 on their own flow, and the RTCP types of section 21.1 | drop |
-| 58 | sources | state is made only after a packet has passed its check; 8 for the picture and 2 for sound in one set of keys, and as many again that send RTCP packets | drop |
+| 58 | sources | state is made only after a packet has passed its check; 8 for the picture and 2 for sound in one set of keys, and as many again that send RTCP packets. None of them is forgotten for a new one: whoever repeats an old packet of a forgotten source would get it accepted. What puts pictures together does not rely on that. When its 8 places are taken, a new source takes the place of the one that has been silent for longest | drop |
 | 59 | sets of keys in use | 2, the old and the new one | a third round waits |
 | 60 | work for packets that fail | 2 checks per packet in one set of keys (section 22.5), 1 for an RTCP packet. Failures are counted and do nothing else | drop |
 | 61 | age of a packet | not more than 1,024 sequence numbers behind the newest of its source, RTP and RTCP each on its own | drop |
 | 62 | jump ahead | less than 98,304 in one source (section 22.5). More than 1,024 ahead throws away what was waiting and asks for a key picture | drop |
-| 63 | waiting for a late packet | 50 milliseconds. Together 4,096 packets or 8 MiB, whichever comes first. When no packet of the picture comes any more: 200 milliseconds before an unfinished picture is given up (section 24.2) | treat as lost |
+| 63 | waiting for a late packet | 50 milliseconds; in one source not longer than row 61 would still take it. Together 4,096 packets or 8 MiB, whichever comes first. When no packet of the picture comes any more: 200 milliseconds before an unfinished picture is given up (section 24.2); and never more than 2 seconds after its first packet, whatever comes | treat as lost |
 | 64 | one unit put together from pieces | 4 MiB | drop the unit, ask for a key picture |
-| 65 | one picture of one strip | 64 units, 4 MiB | the same |
+| 65 | one picture of one strip | 64 units, 4 MiB. Unfinished strips of all sources, and strips that wait for their turn or for a key strip: 8 pictures, 16 MiB | the same |
 | 66 | parameter sets | 4 KiB each; 16 in all | drop the set |
 | 67 | size of a strip, before a decoder is made | width equal to that of the video; one to four strips cover the height of the video, and a strip has at most 64 rows more than an equal share of it; the video itself within the framebuffer limits of `rfb.md`, section 19, row 5. The size of the video is the display's logical size times its own scale, never the layout's size in pixels, which a host scale changes (section 24.3). Seen at three widths, all multiples of 16. A width that is no multiple of 16 is untried: if the Mac makes the strips wider than the video, they are refused here (section 18.4) | fall back to Standard |
 | 68 | decoder errors | 2 seconds in a row without one decoded picture, with requests going out where a key picture can help; 5 before the first picture of a size (section 29.4). Only time in which strips come counts, of a gap between two at most 250 milliseconds. A picture counts when all its strips are there; strips let go under row 69 or for a session's pause, strips that never came and strips that the system withheld (section 25.4) count as errors | fall back to Standard |
@@ -8456,6 +8643,54 @@ refuse          H0 H1 00 2a 00 02 dd ee 00                  type 48, one byte le
 
 [scratch check, 2026-12-13; our choice for what is refused]
 
+A unit of type 19 in three pieces, a unit of type 1 in a single piece, and
+three pieces that are refused; decoding number 42:
+
+```
+pieces of one unit
+first piece     62 01 93 00 2a 11 22
+middle piece    62 01 13 00 2a 33
+last piece      62 01 53 00 2a 44 55
+joined          26 01 11 22 33 44 55
+only piece      62 01 c1 00 2a 66
+its unit        02 01 66
+refuse empty    62 01 93 00 2a
+refuse short    62 01 93 00
+refuse nested   62 01 b1 00 2a 11
+```
+
+Media packets after the check, without a tag: payload type 100, time stamp
+90,000, and one unit; and the same unit with the marker, two further
+identifiers, an extension of one word and 3 bytes of padding:
+
+```
+media packets
+plain           80 64 12 34 00 01 5f 90 0b ad ca fe 02 01 00 2a 11 22 33
+every part      b2 e4 ff ff ff ff ff f0 0b ad ca ff 11 11 11 11 22 22 22 22 12 34 00 01 de ad be ef 02 01 00 2a 11 22 33 00 00 03
+payload         02 01 00 2a 11 22 33
+```
+
+Our reports before their protection. Our identifier is 5e1f0a0b, the source
+0badcafe. "one source": a quarter lost, 5 in all, sequence number 7 in the
+third round, jitter 9, 2.5 seconds after the sender report below. "one more":
+nothing lost and one packet twice.
+
+```
+reports
+nothing heard   80 c9 00 01 5e 1f 0a 0b
+one source      81 c9 00 07 5e 1f 0a 0b 0b ad ca fe 40 00 00 05 00 02 00 07 00 00 00 09 c3 d2 40 00 00 02 80 00
+one more        81 c9 00 07 5e 1f 0a 0b 0b ad ca fe 00 ff ff ff 00 00 00 07 00 00 00 00 00 00 00 00 00 00 00 00
+name viewer-1   81 ca 00 04 5e 1f 0a 0b 01 08 76 69 65 77 65 72 2d 31 00 00
+name viewer     81 ca 00 04 5e 1f 0a 0b 01 06 76 69 65 77 65 72 00 00 00 00
+picture lost    81 ce 00 02 5e 1f 0a 0b 0b ad ca fe
+key picture     84 ce 00 04 5e 1f 0a 0b 00 00 00 00 0b ad ca fe 07 00 00 00
+sender report   80 c8 00 06 0b ad ca fe e5 a1 c3 d2 40 00 00 00 00 01 5f 90 00 00 03 e8 00 10 c8 e0
+```
+
+[scratch check, 2026-12-22, from the tables of sections 23.1, 23.2 and 26.2 by
+a program that shares no code with the package; our choice for what is
+refused]
+
 ### 34.10 Parameter sets of a 4:4:4 stream
 
 Made by Apple's encoder from a pattern of ours, for strips of 3840 by 540. One
@@ -8494,8 +8729,7 @@ session with hardware required, on a machine that has it. [own capture,
 | What | Waits for |
 |---|---|
 | whole rectangles of the encodings 1000 to 1002 and 1011 | E24 and E25 |
-| whole RTP packets but for their protection (section 34.8), every RTCP packet | RFC 3550, RFC 2032, RFC 4585 and RFC 5104 (section 36) |
-| pieces of one unit (the third shape of section 23.2) | RFC 7798 (section 36) |
+| a request of type 192 | RFC 2032 (section 36) |
 | a valid sound or picture proposal, a media answer | E37 |
 
 [inferred]
@@ -8759,13 +8993,9 @@ The write-up leans on published standards and leaves details to them. On
 RFC 2945 (SRP), RFC 3526 (the groups for key exchange), RFC 8017 and RFC 8018
 (RSA padding and PBKDF2), and for the later stages RFC 3550, RFC 3551, RFC
 3711, RFC 7714, RFC 4585, RFC 5104, RFC 7798, RFC 4566 and RFC 3640. The first
-five were read on 2026-12-16 for section 5, RFC 3711 and parts of RFC 3550 on
-2026-12-22 for section 22. On the same day a recording was set beside parts of
-RFC 3550 and RFC 7798, in sections 22.8, 23.1, 23.2 and 26.5 and in the rows
-58 and 59 of section 31, and the types of section 25.1 were taken from RFC
-7798. The others wait for stages A4 and A5, and nothing from them is in this
-file yet. Every other standard named below is still not
-on the list, and nothing from it was filled in from memory
+five were read on 2026-12-16 for section 5. The others wait for stages A4 and
+A5; section 36.3 says which were read since. Every other standard named
+below is still not on the list, and nothing from it was filled in from memory
 (question 4 of section 37). Each has the questions it must answer before the
 code of its stage can be finished. "From memory" marks a document that no
 source names: that it is the right one has to be checked first. [our choice;
@@ -8794,14 +9024,18 @@ sections 4.2 and 5.2]
 
 ### 36.3 For stages A4 and A5
 
+RFC 3550, RFC 7798, RFC 4585 and RFC 5104 were read on 2026-12-22 for sections
+21.1, 23 and 26. The questions that their rows below ask for the picture are
+answered there. [RFC 3550; RFC 4585; RFC 5104; RFC 7798]
+
 | Standard | Questions |
 |---|---|
 | RFC 3550 (RTP), not in the write-up's list of references; read for the picture | The header with its optional parts, the marker, the padding; its smallest size; where the type stands, in RTP and in RTCP; the layouts of the report types 200, 201, 202 and 204; how often to report. Also for stage A5 |
 | RFC 3711 (SRTP), named by the write-up; allowed, **read on 2026-12-22** | Answered in section 22: the derivation, the rollover count and the window, the protected RTCP packet from end to end. Also for stage A5 |
 | the document that adds AES-256 to SRTP; from memory RFC 6188 | **Not needed:** RFC 3711, section 4.3.3, defines the derivation for a 256-bit master key itself (section 22.2) |
-| RFC 7798 (HEVC in RTP), named by the write-up; allowed, read in part (sections 23.1, 23.2 and 25.1) | The bits of the unit header and of the fragment byte; how a unit's header is put together again; how decoding numbers are compared when they start again from zero, and whether the units of one packet use up one number or one each; the marker bit |
+| RFC 7798 (HEVC in RTP), named by the write-up; read | The bits of the unit header and of the fragment byte; how a unit's header is put together again; how decoding numbers are compared when they start again from zero, and whether the units of one packet use up one number or one each; the marker bit; the bit of the first part of a picture |
 | ITU-T H.265, named by the write-up | Which unit types are key pictures; where a new picture starts; the cropping of a padded height; the colour description |
-| RFC 2032, RFC 4585 and RFC 5104, named by the write-up; the last two allowed, not yet read | The layouts of the requests for a key picture and for lost packets: type 192; types 205 and 206; type 206 with format 4 |
+| RFC 2032, RFC 4585 and RFC 5104, named by the write-up; the last two read | The layouts of the requests for a key picture and for lost packets: type 192; types 205 and 206; type 206 with format 4 |
 | the document on RTP and RTCP sharing a port; from memory RFC 5761 | How to tell them apart |
 | the encoding rules of protobuf, a public document of Google's | Reading and writing the proposals, once E37 has shown them |
 | ISO/IEC 14496-3 (AAC), if the proposals carry codec configuration bytes | The meaning of those bytes. Stage A5 |
