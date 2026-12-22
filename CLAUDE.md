@@ -102,6 +102,10 @@ source of the package reads a system pasteboard.
 | 5.7, 32 row 87 (arithmetic off the link, its time not counted) | `Sources/PlusRFB/Session/RFBLink.swift`: the login queue (`compute`, `loginQueue`), which runs a login's arithmetic off the link's queue, so that a close never waits for it |
 | 15.2 (pointer space) | `Sources/PlusRFB/Input/InputEncoder.swift`: `pointerSpace` |
 | 14.2 (modifier keysyms) | `Sources/PlusRFB/Input/InputEncoder.swift`: `AppleKeyMap` |
+| 29.5 (video and rectangles take turns on one frame sink, in one order) | `Sources/PlusRFB/Session/VideoScreen.swift`: `VideoScreen`, `VideoSlot`; `Sources/PlusRFB/Session/RFBDecoder.swift`: `Showing`, `returnToTheSurface` |
+| 29.5 (when the offer goes out, and what the media says to the session) | `Sources/PlusRFB/Session/SessionDriver.swift`: `pictureShown`, `heard`, `ended`; `Sources/PlusRFB/Session/RFBLink.swift`: `updateWasShown`, `sessionHasNews` |
+| 29.5 (the offer's message holds keys: wiped once it is sealed) | `Sources/PlusRFB/Session/SessionDriver.swift`: `SessionEffect.sendSecret`; `Sources/PlusRFB/Session/ConnectionOpening.swift`: `RecordLayer.seal(_:)` |
+| 29.5 (another connection after video keeps the last picture) | `Sources/PlusRFB/BackendCore.swift`: `keepsPicture` of `AttemptDecision.attempt` |
 | 21.5 (what the connection reached, and when its path is direct) | `Sources/PlusRFB/Transport/RemoteByteStream.swift`: `RemoteStreamPath`; `Sources/PlusRFB/Transport/NetworkByteStream.swift`: `learnPath` |
 | 33.10 (a Mac hangs up right after a session) | `Sources/PlusRFB/BackendCore.swift`: `MacSessions`; `Sources/PlusRFB/Session/RFBLink.swift`: `isUnanswered` |
 

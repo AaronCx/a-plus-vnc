@@ -36,6 +36,12 @@ package final class SecretBytes: Sendable {
         try storage.withLock { try $0.withUnsafeBytes(body) }
     }
 
+    /// Calls `body` with the array itself. A `body` that keeps it keeps the
+    /// bytes from being wiped.
+    package func withArray<R: Sendable>(_ body: ([UInt8]) throws -> R) rethrows -> R {
+        try storage.withLock { try body($0) }
+    }
+
     /// Overwrites the bytes in place. `memset_s` is used because the
     /// compiler may not remove it as a store nobody reads.
     package func wipe() {

@@ -44,8 +44,24 @@ actor RFBDecoder {
     private var decoders: RectangleDecoder?
     /// The encoding of the rectangle that is open.
     private var openEncoding: Int32 = 0
+    /// The open update has changed a pixel.
+    private var hasPixels = false
     /// Nil without a statistics sink: then no clock is read here.
     private var meter: UpdateMeter?
+
+    /// Whose pictures the frame sink is given (docs/protocol/ard.md 29.5).
+    private enum Showing {
+        case surface
+        case video
+        /// Video is over, and its last picture stays until an update has
+        /// changed a pixel.
+        case lastPicture(isDrawnOver: Bool)
+    }
+    private var showing = Showing.surface
+    /// The sink has not been told of the framebuffer there is now.
+    private var isSurfaceUntold = false
+    /// What waits beside the inbox.
+    private nonisolated let video = VideoSlot()
     /// The size a change of size has asked for, and not yet made: a run of
     /// changes with no pixel rectangle between them makes one surface, of
     /// the last size (rfb.md 8.2). `kept` is the top-left part that the
@@ -72,6 +88,22 @@ actor RFBDecoder {
         queue.async { self.assumeIsolated { $0.drain() } }
     }
 
+    /// The next picture of video, from any thread.
+    nonisolated func show(_ picture: RemoteVideoPicture) {
+        if video.put(picture) { scheduleVideo() }
+    }
+
+    /// No more of them. An item that is framed after this returns is decoded
+    /// after the lane has heard of it.
+    nonisolated func endVideo() {
+        if video.end() { scheduleVideo() }
+    }
+
+    /// For when no drain is under way to look into the slot.
+    private nonisolated func scheduleVideo() {
+        queue.async { self.assumeIsolated { $0.takeVideo() } }
+    }
+
     /// One drain: every item that waits, in order, and then one report to
     /// the link, by which time nothing taken here holds received bytes any
     /// more.
@@ -85,6 +117,7 @@ actor RFBDecoder {
     private func takeEverything() {
         while let lane = inbox.popLane() {
             guard !delivery.stop.isSet else { return release() }
+            takeVideo()
             do {
                 switch lane {
                 case .framed(let item): try handle(item)
@@ -101,6 +134,34 @@ actor RFBDecoder {
                 link?.post { $0.bytesWereReleased() }
             }
         }
+    }
+
+    // MARK: Video
+
+    /// Shows the picture that waits, if any, and hears that no more come.
+    private func takeVideo() {
+        guard let news = video.take(), let sink = delivery.frameSink, !delivery.stop.isSet else { return }
+        if let picture = news.picture {
+            showing = .video
+            let source = delivery.source
+            autoreleasepool { inCallback { sink.videoPictureDidArrive(picture, source: source) } }
+        }
+        if news.hasEnded, case .video = showing { showing = .lastPicture(isDrawnOver: false) }
+    }
+
+    /// The surface has the screen again (docs/protocol/ard.md 29.5): what the
+    /// sink has to hear before the end of this update (`RemoteFrameSink`,
+    /// call 7). A disconnect is looked for before each call, as everywhere.
+    private func returnToTheSurface(_ sink: any RemoteFrameSink) {
+        guard let framebuffer else { return }
+        showing = .surface
+        let source = delivery.source
+        sink.videoDidEnd(source: source)
+        if isSurfaceUntold, !delivery.stop.isSet { sink.framebufferDidChange(framebuffer, source: source) }
+        isSurfaceUntold = false
+        guard !delivery.stop.isSet else { return }
+        sink.framebufferDidUpdate(framebuffer, x: 0, y: 0, width: framebuffer.pixelWidth,
+                                  height: framebuffer.pixelHeight, source: source)
     }
 
     // MARK: One item
@@ -178,8 +239,14 @@ actor RFBDecoder {
     private func rectangleDone(_ rect: PixelRect) {
         meter?.rectangle(encoding: openEncoding)
         // A rectangle of no width or no height changed nothing.
-        guard rect.width > 0, rect.height > 0, let framebuffer, let sink = delivery.frameSink,
-              !delivery.stop.isSet else { return }
+        guard rect.width > 0, rect.height > 0 else { return }
+        hasPixels = true
+        guard let framebuffer, let sink = delivery.frameSink, !delivery.stop.isSet else { return }
+        switch showing {
+        case .surface: break
+        case .video: return
+        case .lastPicture: return showing = .lastPicture(isDrawnOver: true)
+        }
         let source = delivery.source
         inCallback {
             sink.framebufferDidUpdate(framebuffer, x: rect.x, y: rect.y, width: rect.width, height: rect.height,
@@ -213,9 +280,14 @@ actor RFBDecoder {
         let new = try RFBFramebuffer.make(size: size, limits: limits)
         if let old { try new.copySharedTopLeft(from: old, within: kept) }
         framebuffer = new
-        if let sink = delivery.frameSink, !delivery.stop.isSet {
-            let source = delivery.source
-            inCallback { sink.framebufferDidChange(new, source: source) }
+        switch showing {
+        case .surface:
+            if let sink = delivery.frameSink, !delivery.stop.isSet {
+                let source = delivery.source
+                inCallback { sink.framebufferDidChange(new, source: source) }
+            }
+        case .video, .lastPicture:
+            isSurfaceUntold = true
         }
         withExtendedLifetime(old) {}
         // The first size was reported by the link, with the handshake's end.
@@ -229,15 +301,25 @@ actor RFBDecoder {
     /// nothing is written until its call has returned.
     private func finishUpdate(_ byteCount: Int) {
         framebuffer?.endWriting()
+        let hadPixels = hasPixels
+        hasPixels = false
         let figures = meter?.finish(byteCount: byteCount, framebufferSize: framebuffer?.size)
         guard !delivery.stop.isSet else { return }
         // What a sink leaves to be released later is released with the
         // update: one drain can last for many.
         autoreleasepool {
             if let figures { delivery.statsSink?.backendDidFinishUpdate(figures) }
-            delivery.frameSink?.framebufferUpdateDidEnd(source: delivery.source)
+            guard let sink = delivery.frameSink else { return }
+            switch showing {
+            case .surface: break
+            case .video, .lastPicture(isDrawnOver: false): return
+            case .lastPicture(isDrawnOver: true):
+                returnToTheSurface(sink)
+                guard !delivery.stop.isSet else { return }
+            }
+            sink.framebufferUpdateDidEnd(source: delivery.source)
         }
-        link?.post { $0.updateWasShown() }
+        link?.post { $0.updateWasShown(hasPixels: hadPixels) }
     }
 
     private func inCallback(_ body: () -> Void) {
@@ -258,5 +340,9 @@ actor RFBDecoder {
         decoders = nil
         decoderExtension = nil
         inbox.close()
+        // Nor is a picture of video shown any more, and the one that waits
+        // is let go.
+        _ = video.end()
+        _ = video.take()
     }
 }

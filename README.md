@@ -212,7 +212,10 @@ host, so that no user-interface framework is needed to describe either.
   whole update. For a host that sends its screen as video: `canShowVideo`,
   the sink's word that it can show that, `videoPictureDidArrive(_:source:)`
   and `videoDidEnd(source:)`. These three have default implementations: the
-  word is false, and the calls, which are then never made, do nothing.
+  word is false, and the calls, which are then never made, do nothing. A
+  backend that connects again by itself attaches the new source without a
+  `detach` of the old one; the last picture stays until the new source
+  brings one.
 - `RemoteVideoPicture`: one whole picture of a video stream, still in the
   decoder's own buffers and colours. `pixelWidth`, `pixelHeight`, `strips`
   (up to `maximumStripCount`, four, from the top down), `matrix`,

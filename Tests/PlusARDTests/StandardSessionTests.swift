@@ -31,6 +31,7 @@ final class StandardSessionTests: XCTestCase {
         effects.map { effect in
             switch effect {
             case .send(let bytes): return "send " + bytes.map { String(format: "%02x", $0) }.joined()
+            case .sendSecret(let message): return "secret \(message.count)"
             case .timer(let timer, _): return "timer \(timer)"
             case .cancelTimer(let timer): return "cancel \(timer)"
             case .flow(let command): return "flow \(command)"
