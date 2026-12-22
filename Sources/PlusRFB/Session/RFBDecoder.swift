@@ -46,6 +46,10 @@ actor RFBDecoder {
     private var openEncoding: Int32 = 0
     /// The open update has changed a pixel.
     private var hasPixels = false
+    /// The frame sink still shows what the connection before this one has shown
+    /// it, and is told of no update's end: no update has changed a pixel yet,
+    /// and a surface is black before that (docs/protocol/ard.md 29.5).
+    private var showsEarlierPicture: Bool
     /// Nil without a statistics sink: then no clock is read here.
     private var meter: UpdateMeter?
 
@@ -79,6 +83,7 @@ actor RFBDecoder {
         self.ledger = ledger
         self.delivery = delivery
         self.link = link
+        showsEarlierPicture = delivery.keepsPicture
         meter = delivery.statsSink == nil ? nil : UpdateMeter(clock: clock)
     }
 
@@ -303,13 +308,14 @@ actor RFBDecoder {
         framebuffer?.endWriting()
         let hadPixels = hasPixels
         hasPixels = false
+        if hadPixels { showsEarlierPicture = false }
         let figures = meter?.finish(byteCount: byteCount, framebufferSize: framebuffer?.size)
         guard !delivery.stop.isSet else { return }
         // What a sink leaves to be released later is released with the
         // update: one drain can last for many.
         autoreleasepool {
             if let figures { delivery.statsSink?.backendDidFinishUpdate(figures) }
-            guard let sink = delivery.frameSink else { return }
+            guard let sink = delivery.frameSink, !showsEarlierPicture else { return }
             switch showing {
             case .surface: break
             case .video, .lastPicture(isDrawnOver: false): return

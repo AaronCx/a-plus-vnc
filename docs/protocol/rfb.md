@@ -1579,7 +1579,11 @@ is a complete, empty update. [both sources are silent; our choice]
 the sink's contract: one `framebufferDidUpdate` for every rectangle that
 changed pixels (a CopyRect's destination counts), and one
 `framebufferUpdateDidEnd` after the last rectangle. Pseudo-rectangles change
-no pixels and are not reported as changed rectangles.
+no pixels and are not reported as changed rectangles. There is one
+exception: in a connection that the client made by itself, and before which the
+sink was left the last picture of the one before, `framebufferUpdateDidEnd` is
+not called until an update has changed a pixel. The framebuffer is black before
+that.
 [`RemoteFrameSink` in `Sources/RemoteCore/RemoteFrame.swift`, lines 53 to 72;
 RFC 6143, section 3]
 

@@ -35,6 +35,10 @@ listed here.
   seconds. Video that had been on the screen for a minute and stopped is
   offered again. Another display gets a new offer also when it has the size of
   the last one (`docs/protocol/ard.md` 29.5 and 33.15).
+- `PlusARD`: when the backend connects again by itself after video, the frame
+  sink hears no `framebufferUpdateDidEnd(source:)` before an update of the new
+  connection has drawn something. Until then its surface is black, and the last
+  picture was lost to it.
 - `PlusRFB` and `PlusARD`: a network that breaks during the login is reported as
   such, with the category `connection`. It was taken for a close by the host,
   and so for a refused account or password.

@@ -6868,7 +6868,9 @@ not, and whether or not the Mac has said anything:
    been asked for are asked for again.
 4. The sink is given the new connection in place of the old one and hears of no
    end between the two, so the last picture stays until the first update of the
-   new one. That holds for every try that the new connection takes.
+   new one that draws something. The layouts of the start are updates too, and
+   make black surfaces: they are not told as shown. That holds for every try
+   that the new connection takes.
 5. What the person types or clicks until the new connection is up is dropped,
    as while any other connection is made.
 
