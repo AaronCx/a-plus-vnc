@@ -5659,8 +5659,18 @@ count less the highest sequence number that has come is the same in every
 report, and more by what is missing at the end. [inferred; our choice]
 
 - As if the lowest sequence number that has come was the first one sent, the
-  difference follows from it. Where more was sent before that, two reports
-  with packets between them and the same difference show the right one.
+  difference follows from it. Where more was sent before that, the difference
+  is larger from the beginning, which looks like a loss at the end and is
+  taken for one. If the next packet of the source then has the very next
+  number, nothing was missing there, and the difference of that report is the
+  right one from then on. That costs one needless request, before a screen that
+  stands still at once; nothing in the packets could tell the two apart
+  earlier. [our choice]
+- That two reports in a row say the same proves nothing: each can lack as many
+  packets at the end. A client that took this for the right difference missed
+  the next loss of as many: in 16 modelled hours of typing, with the network
+  away for a fifth of the time, the picture stood still for up to two minutes.
+  [scratch check, 2026-12-22]
 - A report and the packets counted in it can overtake each other. So a loss is
   believed only when no further packet of that source has come 200
   milliseconds after the report (row 63), and a packet that does come says by
