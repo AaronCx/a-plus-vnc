@@ -230,6 +230,19 @@ final class ReportPacketsTests: XCTestCase {
         XCTAssertEqual(reception.lost, 1)
     }
 
+    /// 22.5: after a long gap, further than a sequence number can say.
+    func testAJumpOfMoreThanHalfARound() {
+        for jump in [32_768, 65_535, 65_536, 65_537, 1_000_000] {
+            var reception = Reception()
+            reception.count(packet(9), at: 0)
+            reception.count(PacketOrderTests.packet(9 + jump, source: mac, ahead: jump), at: 0)
+            XCTAssertEqual(reception.numbers(of: mac),
+                           Reception.Numbers(lowest: 0x1_0009, highest: 0x1_0009 + UInt32(jump)))
+            XCTAssertEqual(reception.lost, jump - 1)
+            XCTAssertEqual(reception.blocks(at: 0)[0].highest, 9 + UInt32(jump))
+        }
+    }
+
     /// One count over the end of the sequence numbers, in both directions.
     func testTheNumbersOfASource() {
         var reception = Reception()

@@ -8,7 +8,7 @@ final class PacketOrderTests: XCTestCase {
     private static let ms: UInt64 = 1_000_000
 
     /// A packet whose content is its own number.
-    static func packet(_ sequence: Int, source: UInt32 = 1, bytes: Int = 2) -> MediaPacket {
+    static func packet(_ sequence: Int, source: UInt32 = 1, bytes: Int = 2, ahead: Int? = nil) -> MediaPacket {
         let number = UInt16(truncatingIfNeeded: sequence)
         var raw: [UInt8] = [0x80, 100]
         ARDNumbers.append(number, to: &raw)
@@ -16,7 +16,7 @@ final class PacketOrderTests: XCTestCase {
         ARDNumbers.append(source, to: &raw)
         ARDNumbers.append(number, to: &raw)
         raw += [UInt8](repeating: 0, count: max(0, bytes - 2))
-        guard let packet = try? MediaPacket(opened: raw) else { preconditionFailure("a packet of the test's own") }
+        guard let packet = try? MediaPacket(opened: raw, ahead: ahead) else { preconditionFailure("a packet of the test's own") }
         return packet
     }
 
@@ -176,6 +176,35 @@ final class PacketOrderTests: XCTestCase {
         for sequence in 2...1_001 { run.receive(sequence) }
         run.receive(1_001 + 32_767)
         XCTAssertEqual(words(run.taken()), ["0", "-33767", "33768"])
+    }
+
+    /// 22.5: after a long gap the packets are further ahead than their
+    /// sequence numbers can say. By these alone they would be old ones, or the
+    /// next one.
+    func testAJumpOfMoreThanHalfARound() {
+        for jump in [32_768, 40_000, 65_535, 65_536, 65_537, 65_538, 98_304, 1_000_000] {
+            var run = Run()
+            run.receive(0)
+            run.receive(2)
+            run.order.receive(Self.packet(2 + jump, ahead: jump), at: 0, into: &run.items)
+            let next = (3 + jump) & 0xffff
+            run.order.receive(Self.packet(next, ahead: 1), at: 0, into: &run.items)
+            XCTAssertEqual(words(run.taken()), ["0", "-\(jump + 1)", "\((2 + jump) & 0xffff)", "\(next)"], "\(jump)")
+            XCTAssertNil(run.order.deadline)
+        }
+    }
+
+    /// The opener's newest packet and the one that is known here can differ by
+    /// some, for example by one that made no sense inside.
+    func testADistanceFromAnotherPlace() {
+        for ahead in [-1_024, -1, 1, 1_000, 32_767, 32_768, 65_536, 70_000, 4_000_000] {
+            for apart in [-30_000, -3, 0, 3, 30_000] {
+                let newest = 65_530
+                let packet = Self.packet(newest + ahead, ahead: ahead)
+                XCTAssertEqual(packet.distance(from: UInt16(truncatingIfNeeded: newest - apart)), ahead + apart)
+            }
+        }
+        XCTAssertEqual(Self.packet(3).distance(from: 65_535), 4)
     }
 
     /// Row 61: what is more than 1,024 behind is not taken, so no hole is

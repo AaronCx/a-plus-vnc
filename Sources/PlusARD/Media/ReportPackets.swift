@@ -243,11 +243,11 @@ struct Reception {
             return
         }
         sources[index].received += 1
-        let ahead = MediaOrder.distance(from: UInt16(truncatingIfNeeded: sources[index].highest), to: header.sequence)
+        let ahead = packet.distance(from: UInt16(truncatingIfNeeded: sources[index].highest))
         if ahead > 0 {
-            sources[index].highest &+= UInt32(ahead)
+            sources[index].highest &+= UInt32(truncatingIfNeeded: ahead)
         } else {
-            sources[index].lowest = min(sources[index].lowest, sources[index].highest &- UInt32(-ahead))
+            sources[index].lowest = min(sources[index].lowest, sources[index].highest &- UInt32(truncatingIfNeeded: -ahead))
         }
         let apart = Self.seconds(from: sources[index].lastArrival, to: arrival) * clockRate
         let meant = Double(Int32(bitPattern: header.timeStamp &- sources[index].lastTimeStamp))

@@ -383,12 +383,13 @@ struct MediaRules {
         // The new keys first, then the old ones. The check says whose it is,
         // and not its source, whose name can be the same in both (27, item 2).
         var isRepeated = false
+        var ahead: Int?
         for index in rounds.indices.reversed() {
             let opener = rounds[index].openers[channel]
             let opened = bytes.withUnsafeMutableBytes { raw in
                 Result { () throws(PacketRefusal) -> OpenedReport? in
                     guard kind == .report else {
-                        _ = try opener.openMedia(raw)
+                        ahead = try opener.openMedia(raw).ahead
                         return nil
                     }
                     return try opener.openReport(raw)
@@ -401,7 +402,7 @@ struct MediaRules {
                     take(report, bytes, at: packet.arrival, on: channel, index)
                 } else {
                     bytes.removeLast(ARDNumbers.MediaProtection.tagBytes)
-                    take(bytes, at: packet.arrival, on: channel, index, &actions)
+                    take(bytes, ahead, at: packet.arrival, on: channel, index, &actions)
                 }
                 return
             case .failure(.repeated), .failure(.late): isRepeated = true
@@ -459,9 +460,9 @@ struct MediaRules {
         }
     }
 
-    private mutating func take(_ bytes: [UInt8], at arrival: UInt64, on channel: MediaChannel, _ index: Int,
-                               _ actions: inout [Action]) {
-        guard let packet = try? MediaPacket(opened: bytes) else {
+    private mutating func take(_ bytes: [UInt8], _ ahead: Int?, at arrival: UInt64, on channel: MediaChannel,
+                               _ index: Int, _ actions: inout [Action]) {
+        guard let packet = try? MediaPacket(opened: bytes, ahead: ahead) else {
             counted.refused += 1
             return
         }

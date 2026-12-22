@@ -55,8 +55,10 @@ struct MediaPacket: Equatable, Sendable {
     let bytes: [UInt8]
     /// The payload's place in `bytes`, without the padding; never empty.
     let content: Range<Int>
+    /// `OpenedMedia.ahead`, when it is known.
+    let ahead: Int?
 
-    init(opened bytes: [UInt8]) throws(MediaRefusal) {
+    init(opened bytes: [UInt8], ahead: Int? = nil) throws(MediaRefusal) {
         // Typed throws do not pass through a closure of the library's, so
         // the outcome is carried out as a value.
         let read = bytes.withUnsafeBytes { raw in
@@ -72,7 +74,17 @@ struct MediaPacket: Equatable, Sendable {
         guard end > header.bytes else { throw .empty }
         self.header = header
         self.bytes = bytes
+        self.ahead = ahead
         content = header.bytes..<end
+    }
+
+    /// How many steps this packet is ahead of the newest one of its source
+    /// that somebody has, below zero when it is behind. The sequence number
+    /// says it by the shorter way round, and so only near the place where the
+    /// packet is known to be (22.5).
+    func distance(from newest: UInt16) -> Int {
+        let ahead = ahead ?? 0
+        return ahead + MediaOrder.distance(from: newest &+ UInt16(truncatingIfNeeded: ahead), to: header.sequence)
     }
 }
 
