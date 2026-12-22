@@ -240,6 +240,9 @@ actor StripDecoder {
     private func catchUp() {
         if let newest = waiting.lastIndex(where: \.isKeyPicture), newest > 0 {
             letGo(newest)
+            // Nothing to ask for, but trouble all the same: a decoder that
+            // never answers would let the picture stand still for good.
+            if isTooMuch(.fellBehind) { return }
         }
         guard tooMuchWaits else { return }
         letGo(waiting.count)
