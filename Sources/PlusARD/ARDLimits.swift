@@ -85,6 +85,18 @@ package struct ARDLimits: Sendable, Equatable {
     /// Section 22.7: the last number a report of ours is sent with.
     var reportNumberMaximum: UInt32 = 0x7fff_ffff
 
+    // MARK: The sockets of the media (32.4)
+
+    /// Row 89: the room for packets that wait in a flow's socket, and the
+    /// least that is asked for when the system refuses more.
+    var flowBufferBytes = 4 * 1_024 * 1_024
+    var flowBufferMinimum = 256 * 1_024
+    /// Row 90: what is read before the rest of the queue has its turn.
+    var flowReadings = 256
+    var flowBytesRead = 512 * 1_024
+    /// Row 91: from the first refused send on, with nothing heard.
+    var flowRefusedWait: UInt64 = 5_000_000_000
+
     // MARK: The Standard session (32.2, 32.5)
 
     /// Rows 32 to 36 and 51: a unit of the layout, the extra keysyms, the

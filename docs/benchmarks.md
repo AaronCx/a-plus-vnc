@@ -275,12 +275,53 @@ All 300 pictures came each time. Handing over the four strips of a picture
 took the caller 0.7 ms at most. The phone's own figures, without this code
 around the decoder, are in `ard.md` 25.2.
 
+## PlusARD's media socket
+
+`MediaFlow` reads the packets of High Performance from a UDP socket
+(`docs/protocol/ard.md` 21.5). `Tests/PlusARDTests/MediaFlowTests.swift` plays
+a Mac on the loopback for 5 seconds a row: 240 bursts of packets of 1,368
+bytes a second, 120 packets in each of the four bursts of a key picture, once
+a second, and 8 in the others; 26 Mbit/s. "Away" is a consumer that works on
+something else, beginning with a key picture, and the longest wait is that of
+a packet from its arrival to the consumer. Only with `PLUSRFB_BENCH=1`:
+
+```sh
+PLUSRFB_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter MediaFlowTests/testTheFlowTimed
+```
+
+Measured on 2026-12-22, at the commit that added the test, on an Apple M4 Mac
+mini with macOS 27.2.1 and Swift 6.4.2 (load average 8 to 10), with the 4 MiB
+of row 89:
+
+| What | Sent | Lost | Longest wait |
+|---|---|---|---|
+| IPv4, never away | 11,840 | 0 | 1.4 ms |
+| IPv4, away for 10 ms, once a second | 11,840 | 0 | 10.3 ms |
+| IPv4, away for 50 ms, once a second | 11,840 | 0 | 50.6 ms |
+| IPv4, away for 200 ms, once a second | 11,840 | 0 | 200.6 ms |
+| IPv4, away for 1,000 ms, once | 11,840 | 0 | 1,000.3 ms |
+| IPv4, away for 2,000 ms, once | 11,840 | 2,023 | 2,000.6 ms |
+| IPv6, never away | 11,840 | 0 | 3.6 ms |
+| IPv6, away for 10 ms, once a second | 11,840 | 0 | 10.5 ms |
+| IPv6, away for 50 ms, once a second | 11,840 | 0 | 51.5 ms |
+| IPv6, away for 200 ms, once a second | 11,840 | 0 | 200.4 ms |
+| IPv6, away for 1,000 ms, once | 11,840 | 0 | 1,000.5 ms |
+| IPv6, away for 2,000 ms, once | 11,840 | 1,808 | 2,000.3 ms |
+
+Reading a packet of 1,368 bytes that already waits, with the copy into an
+array of its own, took 1.0 and 1.7 µs in two runs. A wake-up of the queue
+comes on top, once a burst when the consumer keeps up.
+
+On the loopback nothing is lost on the way. Over a radio link most losses come
+before the socket (`ard.md` 26.5), and no buffer helps against those.
+
 ## What these figures are not
 
 - Not a device's. An iPhone has other cores, other memory and another
   system; the first device figures are owed and are not here.
-- Not the client's. They time one decoder on one thread, with no socket, no
-  framer, no inbox and no sink. A whole update costs more.
+- Not the client's. They time one part on one thread, and but for the media
+  socket's with no socket, no framer, no inbox and no sink. A whole update
+  costs more.
 - Not a comparison with any other client.
 - Not steady: the Mac was shared, and figures below a millisecond move by a
   third between runs.

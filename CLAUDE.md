@@ -102,6 +102,7 @@ source of the package reads a system pasteboard.
 | 5.7, 32 row 87 (arithmetic off the link, its time not counted) | `Sources/PlusRFB/Session/RFBLink.swift`: the login queue (`compute`, `loginQueue`), which runs a login's arithmetic off the link's queue, so that a close never waits for it |
 | 15.2 (pointer space) | `Sources/PlusRFB/Input/InputEncoder.swift`: `pointerSpace` |
 | 14.2 (modifier keysyms) | `Sources/PlusRFB/Input/InputEncoder.swift`: `AppleKeyMap` |
+| 21.5 (what the connection reached, and when its path is direct) | `Sources/PlusRFB/Transport/RemoteByteStream.swift`: `RemoteStreamPath`; `Sources/PlusRFB/Transport/NetworkByteStream.swift`: `learnPath` |
 | 33.10 (a Mac hangs up right after a session) | `Sources/PlusRFB/BackendCore.swift`: `MacSessions`; `Sources/PlusRFB/Session/RFBLink.swift`: `isUnanswered` |
 
 ## Package rules
@@ -173,13 +174,19 @@ host's own names) and says how in its own documents, never in these.
 9. **Names that ship.** Everything in a library product is compiled into
    every app that links it, including an App Store build. Do not name a type,
    a symbol or a string after a beta-only feature of an app.
+10. **Two files open sockets**, and the script refuses a third:
+    `Sources/PlusRFB/Transport/NetworkByteStream.swift`, the one connection of
+    a session and the only file that imports Network, and
+    `Sources/PlusARD/Media/MediaFlow.swift`, the UDP sockets of High
+    Performance, to the address that connection reached. A socket's
+    descriptor stays inside its file.
 
 ## Checks
 
 In this folder, needing nothing outside it:
 
 ```sh
-scripts/check-package.sh      # rules 2, 3 (the import list), 4 (the tools version), 5, 6, 8 and its recordings, the layout, the clean-room list, PlusRFB's boundary
+scripts/check-package.sh      # rules 2, 3 (the import list), 4 (the tools version), 5, 6, 8 and its recordings, 10, the layout, the clean-room list, PlusRFB's boundary
 swift build && swift test     # rule 3, on macOS
 xcodebuild -scheme PlusRemote-Package -destination 'platform=iOS Simulator,name=<an installed iPhone>' test
 ```
@@ -262,6 +269,14 @@ sizes and counts only, in lines that begin `live-ard:`.
 
 ```sh
 PLUSARD_LIVE_MAC=127.0.0.1:<port> PLUSRFB_LIVE_MAC_LOGIN=<path of the file> swift test --filter MacLiveTests
+```
+
+By hand, optimised, before a change to `MediaFlow.swift`: what a flow loses
+while its consumer is away, on the loopback. The lines that begin `bench-row:`
+replace the table of `docs/benchmarks.md`, section "PlusARD's media socket":
+
+```sh
+PLUSRFB_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter MediaFlowTests/testTheFlowTimed
 ```
 
 By hand, optimised, PlusARD's login arithmetic and its records; the lines
