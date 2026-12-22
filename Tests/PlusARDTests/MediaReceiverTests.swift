@@ -1,0 +1,600 @@
+import CoreVideo
+import Foundation
+import RemoteCore
+import Synchronization
+import XCTest
+@testable import PlusARD
+@testable import PlusRFB
+
+/// The whole receiving side over real sockets on the loopback, with the real
+/// clock and mostly with a real decoder: what `FakeMediaMac` sends as
+/// protected packets has to come out as the same pixels.
+///
+/// The rules and their times are tested in `MediaRulesTests`, on a clock of
+/// their own. Here a machine can be as slow as it likes: waits that would end
+/// video are ten minutes long unless a test is about one of them, and nothing
+/// is said about how fast anything was.
+final class MediaReceiverTests: XCTestCase {
+    private static let ms: UInt64 = 1_000_000
+    private static let small = Film(CarriedStrips.small, picturesInGroup: 3)
+    private static let smallSize = RemotePixelSize(width: 128, height: 128)
+    private static let tallSize = RemotePixelSize(width: 128, height: 192)
+
+    /// No silence and no slow machine ends video.
+    private static var patient: ARDLimits {
+        var limits = ARDLimits.standard
+        for wait in [\.mediaAnswerWait, \.firstMediaPacketWait, \.mediaSilenceWait, \.firstVideoPictureWait,
+                     \.undecodedWait] as [WritableKeyPath<ARDLimits, UInt64>] { limits[keyPath: wait] = 600_000_000_000 }
+        return limits
+    }
+
+    /// Nor does a gap between two packets look like a loss.
+    private static var veryPatient: ARDLimits {
+        var limits = patient
+        for wait in [\.silentLineWait, \.unfinishedWait, \.latePacketWait, \.decoderDoubtWait]
+            as [WritableKeyPath<ARDLimits, UInt64>] { limits[keyPath: wait] = 600_000_000_000 }
+        return limits
+    }
+
+    /// What the receiver told, with the pictures as sums over their strips.
+    private final class Screen: Sendable {
+        struct Shown: Sendable {
+            var timeStamp: UInt32
+            var sums: [UInt64]
+            var width: Int
+            var height: Int
+            var isFirst: Bool
+        }
+
+        struct Record: Sendable {
+            var firstPackets = 0
+            var shown: [Shown] = []
+            var failures: [MediaReceiver.Failure] = []
+            /// Behind `failed`, or behind the return of `end()`.
+            var tooLate = 0
+            var hasEnded = false
+            var offQueue = 0
+        }
+
+        private let state = Mutex(Record())
+        private let sums: Bool
+        let key = DispatchSpecificKey<Bool>()
+
+        init(sums: Bool = true) { self.sums = sums }
+
+        var record: Record { state.withLock { $0 } }
+
+        func tell(_ event: MediaReceiver.Event) {
+            let isOnQueue = DispatchQueue.getSpecific(key: key) == true
+            var shown: Shown?
+            if case .picture(let picture, let isFirst) = event {
+                shown = Shown(timeStamp: picture.timeStamp, sums: sums ? picture.strips.map { Pixels.sum($0.pixels) } : [],
+                              width: picture.pixelWidth, height: picture.pixelHeight, isFirst: isFirst)
+            }
+            state.withLock { record in
+                if !isOnQueue { record.offQueue += 1 }
+                if record.hasEnded || !record.failures.isEmpty { record.tooLate += 1 }
+                switch event {
+                case .firstPacket: record.firstPackets += 1
+                case .picture: record.shown.append(shown!)
+                case .failed(let failure): record.failures.append(failure)
+                }
+            }
+        }
+
+        func ended() { state.withLock { $0.hasEnded = true } }
+    }
+
+    /// A Mac and a receiver that know each other.
+    private final class Session {
+        let mac: FakeMediaMac
+        let screen: Screen
+        let receiver: MediaReceiver
+        private var isOver = false
+
+        init(film: Film = small, limits: ARDLimits = patient, road: Road = Road(), screen: Screen = Screen(),
+             make: @escaping DecoderMaker = StripDecoderVideoTests.software, seed: UInt64 = 1,
+             names: Bool = true, size: RemotePixelSize = smallSize, starts: Bool = true,
+             tell: (@Sendable (MediaReceiver.Event) -> Void)? = nil, prepare: (inout MediaMac) -> Void = { _ in }) throws {
+            var made = MediaMac(film: film, seed: seed, begin: FakeMediaMac.now() + 5 * ms)
+            prepare(&made)
+            let mac = FakeMediaMac(made, road: road)
+            self.mac = mac
+            self.screen = screen
+            receiver = try MediaReceiver(
+                path: LoopbackKind.ipv4.path, ports: PerChannel { $0 == .picture ? mac.picture.port : mac.sound.port },
+                wantedPorts: PerChannel { _ in 0 }, limits: limits, make: make
+            ) { event in
+                screen.tell(event)
+                tell?(event)
+            }
+            receiver.queue.setSpecific(key: screen.key, value: true)
+            receiver.begin(MediaReceiver.Round(keys: made.keys.offered, size: size, names: names ? made.clientNames : nil))
+            receiver.answered()
+            if starts { mac.start(to: ports) }
+        }
+
+        var ports: PerChannel<UInt16> { PerChannel { receiver.localPort($0) } }
+
+        /// A minute, which only a test that fails needs.
+        func wait(seconds: Double = 60, until condition: (Session) -> Bool) -> Bool {
+            MediaReceiverTests.wait(seconds: seconds) { condition(self) }
+        }
+
+        /// The time stamp of the last picture the Mac sent is on the screen,
+        /// and it sends no other.
+        var isUpToDate: Bool {
+            guard let last = mac.mac.last else { return false }
+            return screen.record.shown.last?.timeStamp == last.timeStamp
+        }
+
+        func end() {
+            guard !isOver else { return }
+            isOver = true
+            receiver.end()
+            screen.ended()
+            mac.stop()
+            receiver.queue.sync {}
+        }
+
+        deinit { if !isOver { end() } }
+    }
+
+    private static func wait(seconds: Double = 60, until condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition() {
+            guard Date() < deadline else { return false }
+            usleep(2_000)
+        }
+        return true
+    }
+
+    /// Everything shown has the pixels of what was sent under its time stamp,
+    /// nothing came twice or out of order, and the Mac has no complaint.
+    private func check(_ session: Session, _ text: String = "", file: StaticString = #filePath, line: UInt = #line,
+                       sums: (MediaMac.Sent) -> [UInt64] = { Array(CarriedStrips.smallSums[(4 * $0.picture)...].prefix(4)) }) {
+        // The counts follow behind the event.
+        session.receiver.queue.sync {}
+        let record = session.screen.record
+        let mac = session.mac.mac
+        var last = -1
+        for shown in record.shown {
+            guard let sent = mac.pictures.last(where: { $0.timeStamp == shown.timeStamp }) else {
+                XCTFail("\(text) a picture that nobody sent", file: file, line: line)
+                continue
+            }
+            XCTAssertEqual(shown.sums, sums(sent), "\(text) picture \(sent.number)", file: file, line: line)
+            XCTAssertGreaterThan(sent.number, last, text, file: file, line: line)
+            last = sent.number
+        }
+        XCTAssertEqual(record.firstPackets, 1, text, file: file, line: line)
+        XCTAssertEqual(record.failures, [], text, file: file, line: line)
+        XCTAssertEqual(record.offQueue, 0, text, file: file, line: line)
+        XCTAssertEqual(mac.problems, [], text, file: file, line: line)
+        XCTAssertEqual(session.receiver.counts.pictures, record.shown.count, text, file: file, line: line)
+    }
+
+    // MARK: Pictures
+
+    /// Bytes on a socket in, pixels out, and nothing that nobody needs goes
+    /// back.
+    func testWholePicturesOverTheLoopback() throws {
+        try VideoMachine.needAnyDecoder()
+        for names in [true, false] {
+            let session = try Session(limits: Self.veryPatient, names: names)
+                XCTAssertTrue(session.wait { $0.screen.record.shown.count == 3 })
+            // Reports go out on both flows, the first with the first packet
+            // or as soon as the names are known.
+            XCTAssertTrue(session.wait { session in
+                MediaChannel.allCases.allSatisfy { flow in session.mac.mac.heard.contains { $0.flow == flow } }
+            })
+            check(session)
+            let mac = session.mac.mac
+            XCTAssertEqual(mac.requests, 0)
+            XCTAssertEqual(mac.strangers, 0)
+            XCTAssertEqual(session.screen.record.shown.map(\.isFirst), [true, false, false])
+            XCTAssertEqual(session.screen.record.shown.map(\.height), [128, 128, 128])
+            let counts = session.receiver.counts
+            XCTAssertEqual(counts.keyPicturesCame, 1)
+            XCTAssertEqual(counts.lost, 0)
+            XCTAssertEqual(counts.refused, 0)
+            XCTAssertGreaterThan(counts.soundPackets, 0)
+            XCTAssertGreaterThan(counts.bytes, 0)
+            session.end()
+        }
+    }
+
+    /// Each of these losses is followed by a request, and by a key picture
+    /// whose pixels are right: a piece of a strip, a whole strip, the
+    /// beginning of the first key picture, and the whole last picture before
+    /// the screen stands still, which only the Mac's report shows. The Mac
+    /// answers after 40 to 600 ms, or not at all the first time.
+    func testThePictureComesBackAfterEachKindOfLoss() throws {
+        try VideoMachine.needAnyDecoder()
+        let losses: [(String, @Sendable (Int, Int, Int) -> Bool)] = [
+            ("a piece", { picture, place, piece in picture == 1 && place == 2 && piece == 1 }),
+            ("a strip", { picture, place, _ in picture == 1 && place == 0 }),
+            ("the parameter sets", { picture, place, piece in picture == 0 && place == 0 && piece == 0 }),
+            ("the last strip", { picture, place, _ in picture == 2 && place == 3 }),
+            ("the last picture", { picture, _, _ in picture == 2 }),
+        ]
+        for (index, (text, isLost)) in losses.enumerated() {
+            let road = Road { datagram, _ in
+                guard case .strip(let picture, let place, let piece, _, _) = datagram.label else { return .arrives }
+                return isLost(picture, place, piece) ? .lost : .arrives
+            }
+            let session = try Session(road: road, prepare: { mac in
+                mac.pieceBytes = 100
+                mac.answers = { $0 == 0 && index == 1 ? nil : [40, 300, 600][index % 3] * Self.ms }
+            })
+            // The answer is the film from its beginning. A machine that is
+            // slow enough may see a loss where there is only a gap, and ask
+            // once more.
+            XCTAssertTrue(session.wait { $0.isUpToDate && $0.mac.mac.pictures.count >= 6 }, text)
+            check(session, text)
+            XCTAssertGreaterThanOrEqual(session.mac.mac.requests, index == 1 ? 2 : 1, text)
+            XCTAssertGreaterThanOrEqual(session.receiver.counts.keyPicturesCame, index == 2 ? 1 : 2, text)
+            session.end()
+        }
+    }
+
+    /// Late packets, doubles, and a Mac that sends in bursts. The first
+    /// picture comes in order (23.3, item 7).
+    func testLatePacketsAndDoublesAreNoLoss() throws {
+        try VideoMachine.needAnyDecoder()
+        for seed in 1...4 as ClosedRange<UInt64> {
+            let random = Mutex(SplitMix64Local(seed: seed))
+            let road = Road { datagram, _ in
+                if case .strip(0, _, _, _, _) = datagram.label { return .arrives }
+                let dice = random.withLock { $0.next() }
+                switch dice % 4 {
+                case 0: return .late(dice >> 8 % (30 * Self.ms))
+                case 1: return .twice(dice >> 8 % (100 * Self.ms))
+                default: return .arrives
+                }
+            }
+            let session = try Session(limits: Self.veryPatient, road: road, seed: seed, prepare: { $0.pieceBytes = 60 })
+            XCTAssertTrue(session.wait { $0.screen.record.shown.count == 3 }, "\(seed)")
+            check(session, "\(seed)")
+            XCTAssertEqual(session.mac.mac.requests, 0, "\(seed)")
+            session.end()
+        }
+    }
+
+    /// Sixty pictures a second from this Mac's encoder, through the hardware,
+    /// for some seconds, with losses in the middle of them: every picture
+    /// that is shown has the pixels of the one that was sent, and the last
+    /// one is shown.
+    func testSixtyPicturesASecondWithLosses() throws {
+        try VideoMachine.needHardware()
+        let (pictures, group) = (240, 60)
+        let encoded = try StripEncoder.encode(width: 256, height: 64, count: 4 * pictures, keyEvery: 4 * group,
+                                              draw: Pixels.pattern)
+        let film = Film(encoded, picturesInGroup: group)
+        let sums = try SystemDecoding.decode(encoded, hardware: true).map(Pixels.sum)
+        let random = Mutex(SplitMix64Local(seed: 7))
+        let road = Road { datagram, _ in
+            guard case .strip(let picture, _, _, _, _) = datagram.label, (20..<200).contains(picture) else { return .arrives }
+            let dice = random.withLock { $0.next() } % 1_000
+            return dice < 4 ? .lost : dice < 10 ? .late(5 * Self.ms) : dice < 14 ? .twice(20 * Self.ms) : .arrives
+        }
+        let session = try Session(film: film, road: road, make: VideoToolboxSession.hardware,
+                                  size: RemotePixelSize(width: 256, height: 256), prepare: { mac in
+            mac.pieceBytes = 700
+            mac.goesOn = true
+        })
+        XCTAssertTrue(session.wait { $0.mac.mac.pictures.count > 240 })
+        session.mac.change { $0.standsStill = { _ in true } }
+        XCTAssertTrue(session.wait { $0.isUpToDate })
+        check(session) { Array(sums[(4 * $0.picture)...].prefix(4)) }
+        let record = session.screen.record
+        XCTAssertGreaterThan(session.mac.mac.requests, 0)
+        print("media-receiver: \(record.shown.count) of \(session.mac.mac.pictures.count) pictures shown, "
+            + "\(session.mac.mac.requests) requests, \(session.receiver.counts)")
+        session.end()
+    }
+
+    /// The Mac shows another display: new keys, new sources, another size.
+    /// The old pictures end, the new ones begin, and no key picture is asked
+    /// for.
+    func testANewSize() throws {
+        try VideoMachine.needAnyDecoder()
+        var limits = Self.veryPatient
+        // This one comes sooner after the first than any Mac's.
+        limits.decoderSessionSpacing = 0
+        let session = try Session(limits: limits)
+        XCTAssertTrue(session.wait { $0.screen.record.shown.count == 3 })
+        check(session)
+        session.receiver.expectNewDisplay()
+        session.mac.change { mac in
+            mac.isSilent = { _ in true }
+            mac.restart(film: Film(CarriedStrips.tall, picturesInGroup: 3), seed: 9, at: FakeMediaMac.now())
+        }
+        session.receiver.begin(MediaReceiver.Round(keys: session.mac.mac.keys.offered, size: Self.tallSize, names: nil))
+        session.receiver.answered()
+        // The Mac's new video begins behind that.
+        session.receiver.queue.sync {}
+        session.mac.change { $0.isSilent = { _ in false } }
+        XCTAssertTrue(session.wait { $0.screen.record.shown.count == 6 })
+        check(session) { sent in
+            Array((sent.round == 0 ? CarriedStrips.smallSums : CarriedStrips.tallSums)[(4 * sent.picture)...].prefix(4))
+        }
+        XCTAssertEqual(session.screen.record.shown.map(\.isFirst), [true, false, false, true, false, false])
+        XCTAssertEqual(session.screen.record.shown.map(\.height), [128, 128, 128, 192, 192, 192])
+        XCTAssertEqual(session.mac.mac.requests, 0)
+        session.end()
+    }
+
+    // MARK: Who sends
+
+    /// Somebody else sends to our ports, and the Mac's own sockets send what
+    /// is no packet: nothing of it is believed, and nothing stops.
+    func testGarbageAndAWrongSender() throws {
+        try VideoMachine.needAnyDecoder()
+        let session = try Session(limits: Self.veryPatient, starts: false)
+        let stranger = try XCTUnwrap(LoopbackSocket())
+        var random = SplitMix64Local(seed: 3)
+        for index in 0..<200 {
+            var bytes = (0..<Int(random.next() % 200)).map { _ in UInt8(truncatingIfNeeded: random.next()) }
+            if index % 3 == 0, bytes.count > 2 { bytes.replaceSubrange(0..<2, with: [0x80, 100]) }
+            for flow in MediaChannel.allCases {
+                stranger.send(bytes, to: session.ports[flow])
+                (flow == .picture ? session.mac.picture : session.mac.sound).send(bytes, to: session.ports[flow])
+            }
+        }
+        XCTAssertTrue(session.wait { $0.receiver.counts.refused > 100 })
+        XCTAssertEqual(session.screen.record.firstPackets, 0)
+        XCTAssertEqual(session.receiver.counts.packets, 0)
+        session.mac.start(to: session.ports)
+        XCTAssertTrue(session.wait { $0.screen.record.shown.count == 3 })
+        check(session)
+        XCTAssertEqual(session.mac.mac.requests, 0)
+        session.end()
+    }
+
+    /// Nothing comes at all, and that is told once.
+    func testAMacThatSendsNothing() throws {
+        var limits = Self.patient
+        limits.firstMediaPacketWait = 100 * Self.ms
+        let session = try Session(limits: limits, prepare: { $0.isSilent = { _ in true } })
+        XCTAssertTrue(session.wait { !$0.screen.record.failures.isEmpty })
+        XCTAssertEqual(session.screen.record.failures, [.nothingCame])
+        // It has ended itself.
+        XCTAssertTrue(session.wait { LoopbackSocket.descriptors(port: $0.ports.picture).isEmpty })
+        session.end()
+        XCTAssertEqual(session.screen.record.tooLate, 0)
+    }
+
+    /// Our port is taken: the flow gets another one and says so.
+    func testAPortThatIsTaken() throws {
+        let taken = try XCTUnwrap(LoopbackSocket())
+        let mac = try XCTUnwrap(LoopbackSocket())
+        let receiver = try MediaReceiver(
+            path: LoopbackKind.ipv4.path, ports: PerChannel { _ in mac.port },
+            wantedPorts: PerChannel { $0 == .picture ? 0 : taken.port }
+        ) { _ in }
+        XCTAssertFalse(receiver.hasWantedPorts)
+        XCTAssertNotEqual(receiver.localPort(.sound), taken.port)
+        XCTAssertNotEqual(receiver.localPort(.sound), 0)
+        receiver.end()
+
+        // And ports that are free, unless another program is quicker.
+        XCTAssertTrue(try (0..<20).contains { _ in
+            var free: [UInt16] = []
+            do {
+                let sockets = [try XCTUnwrap(LoopbackSocket()), try XCTUnwrap(LoopbackSocket())]
+                free = sockets.map(\.port)
+            }
+            let receiver = try MediaReceiver(
+                path: LoopbackKind.ipv4.path, ports: PerChannel { _ in mac.port },
+                wantedPorts: PerChannel { free[$0.rawValue] }
+            ) { _ in }
+            defer { receiver.end() }
+            return receiver.hasWantedPorts && receiver.localPort(.picture) == free[0]
+                && receiver.localPort(.sound) == free[1]
+        })
+    }
+
+    /// What iOS does to a socket in the background (row 91).
+    func testAFlowThatIsTakenAway() throws {
+        for flow in MediaChannel.allCases {
+            let session = try Session()
+            let descriptor = try XCTUnwrap(LoopbackSocket.descriptors(port: session.ports[flow]).first)
+            XCTAssertEqual(shutdown(descriptor, SHUT_RDWR), 0)
+            XCTAssertTrue(session.wait { !$0.screen.record.failures.isEmpty })
+            guard case .flowEnded(flow, .socketTaken)? = session.screen.record.failures.first else {
+                return XCTFail("\(session.screen.record.failures)")
+            }
+            let ports = session.ports
+            session.end()
+            XCTAssertEqual(session.screen.record.failures.count, 1)
+            XCTAssertEqual(session.screen.record.tooLate, 0)
+            for flow in MediaChannel.allCases {
+                XCTAssertTrue(Self.wait { LoopbackSocket.descriptors(port: ports[flow]).isEmpty })
+            }
+        }
+    }
+
+    // MARK: The decoder
+
+    /// Pictures without video for a scripted decoder, and many of them.
+    private static let blank = Film.made(pictures: 600, groups: 8, bytes: 60, keyBytes: 200, sets: CarriedStrips.small.sets)
+
+    /// A decoder that keeps the thread it is called on: packets are read,
+    /// checked and reported all the same. When it is back, so is the
+    /// picture.
+    func testASlowDecoderHoldsNothingUp() throws {
+        let decoder = ScriptedDecoder()
+        let (isIn, goOn) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        let isHeld = Mutex(true)
+        decoder.answer { given in
+            if isHeld.withLock({ $0 }) {
+                isIn.signal()
+                goOn.wait()
+            }
+            return ScriptedDecoder.pixels(given)
+        }
+        let session = try Session(film: Self.blank, screen: Screen(sums: false), make: decoder.maker)
+        XCTAssertEqual(isIn.wait(timeout: .now() + 60), .success)
+        let before = session.receiver.counts
+        // More than the decoder's own queue takes, so some has to be left
+        // out, and a key picture is asked for.
+        XCTAssertTrue(session.wait { session in
+            session.receiver.counts.packets > before.packets + 600 && session.receiver.counts.reports >= 2
+                && session.mac.mac.heard.count >= 4
+        })
+        XCTAssertEqual(session.screen.record.shown.count, 0)
+        isHeld.withLock { $0 = false }
+        goOn.signal()
+        XCTAssertTrue(session.wait { $0.screen.record.shown.count > 30 })
+        session.mac.change { $0.standsStill = { _ in true } }
+        XCTAssertTrue(session.wait { $0.isUpToDate })
+        check(session) { _ in [] }
+        XCTAssertGreaterThan(session.mac.mac.requests, 0)
+        session.end()
+    }
+
+    /// One that never answers is the end of video, and it is told once.
+    func testADecoderThatIsGone() throws {
+        let decoder = ScriptedDecoder()
+        var limits = Self.patient
+        limits.firstVideoPictureWait = 1_000 * Self.ms
+        let session = try Session(film: Self.blank, limits: limits, make: decoder.maker)
+        XCTAssertTrue(session.wait { !$0.screen.record.failures.isEmpty })
+        // The decoder's own watch over its strips, or the receiver's over
+        // the pictures: whichever is first.
+        let failures = session.screen.record.failures
+        XCTAssertTrue(failures == [.noPicture] || failures == [.unreadable], "\(failures)")
+        // What it answers now interests nobody.
+        decoder.finishAll()
+        session.end()
+        XCTAssertEqual(session.screen.record.failures, failures)
+        XCTAssertEqual(session.screen.record.tooLate, 0)
+        XCTAssertEqual(session.screen.record.shown.count, 0)
+        XCTAssertTrue(Self.wait { decoder.ended == Array(0..<decoder.opened.count) })
+    }
+
+    func testADeviceWithoutADecoder() throws {
+        let decoder = ScriptedDecoder()
+        decoder.refuse(-12_906, -12_906, -12_906)
+        let session = try Session(film: Self.blank, make: decoder.maker)
+        XCTAssertTrue(session.wait { !$0.screen.record.failures.isEmpty })
+        guard case .cannotDecode(-12_906)? = session.screen.record.failures.first else {
+            return XCTFail("\(session.screen.record.failures)")
+        }
+        session.end()
+    }
+
+    // MARK: The end
+
+    /// At whatever moment: nothing is told any more, and both ports are free
+    /// again.
+    func testTheEndAtEveryMoment() throws {
+        var random = SplitMix64Local(seed: 11)
+        var shown = 0
+        for index in 0..<60 {
+            let decoder = ScriptedDecoder()
+            // Some never answer.
+            if index % 3 > 0 { decoder.answer { ScriptedDecoder.pixels($0) } }
+            let session = try Session(film: Self.blank, screen: Screen(sums: false), make: decoder.maker,
+                                      seed: random.next(), starts: index % 10 > 0)
+            let ports = session.ports
+            let wait = UInt32(random.next() % 50_000)
+            if index % 10 > 0 { usleep(wait) }
+            if index % 4 == 0 { session.receiver.expectNewDisplay() }
+            // From two threads at a time, and more than once.
+            let done = DispatchSemaphore(value: 0)
+            DispatchQueue.global().async { [receiver = session.receiver] in
+                receiver.end()
+                done.signal()
+            }
+            session.receiver.end()
+            session.screen.ended()
+            done.wait()
+            // An offer that comes too late has its keys wiped and nothing
+            // else.
+            let keys = MediaMac.Keys(seed: 5).offered
+            session.receiver.begin(MediaReceiver.Round(keys: keys, size: Self.smallSize, names: nil))
+            session.receiver.answered()
+            session.receiver.queue.sync {}
+            let record = session.screen.record
+            // One that was being told when `end` was called may still be
+            // under way, and no other.
+            XCTAssertLessThanOrEqual(record.tooLate, 1)
+            XCTAssertEqual(record.failures, [])
+            shown += record.shown.count
+            for flow in MediaChannel.allCases {
+                XCTAssertTrue(Self.wait { LoopbackSocket.descriptors(port: ports[flow]).isEmpty }, "\(index)")
+            }
+            session.mac.stop()
+            decoder.finishAll()
+            session.receiver.queue.sync {}
+            XCTAssertEqual(session.screen.record.shown.count, record.shown.count)
+        }
+        print("media-receiver: ended 60 times, \(shown) pictures before")
+    }
+
+    private final class Holder: Sendable {
+        let receiver = Mutex<MediaReceiver?>(nil)
+    }
+
+    /// From inside an event, which is on the receiver's own queue: that
+    /// event was the last one.
+    func testTheEndFromInsideAnEvent() throws {
+        for wanted in 0..<3 {
+            let decoder = ScriptedDecoder()
+            decoder.answer { ScriptedDecoder.pixels($0) }
+            let holder = Holder()
+            let screen = Screen(sums: false)
+            let endsHere: @Sendable (MediaReceiver.Event) -> Void = { event in
+                let isIt: Bool
+                switch event {
+                case .firstPacket: isIt = wanted == 0
+                case .picture: isIt = screen.record.shown.count == wanted
+                case .failed: isIt = false
+                }
+                guard isIt else { return }
+                holder.receiver.withLock { $0 }?.end()
+                screen.ended()
+            }
+            let session = try Session(film: Self.blank, screen: screen, make: decoder.maker, starts: false,
+                                      tell: endsHere)
+            holder.receiver.withLock { $0 = session.receiver }
+            let ports = session.ports
+            session.mac.start(to: ports)
+            XCTAssertTrue(session.wait { $0.screen.record.hasEnded })
+            for flow in MediaChannel.allCases {
+                XCTAssertTrue(Self.wait { LoopbackSocket.descriptors(port: ports[flow]).isEmpty })
+            }
+            holder.receiver.withLock { $0 = nil }
+            session.end()
+            XCTAssertEqual(session.screen.record.tooLate, 0)
+            XCTAssertEqual(session.screen.record.shown.count, wanted)
+        }
+    }
+
+    /// An owner that lets go without a word leaves no socket open.
+    func testLetGoWithoutAnEnd() throws {
+        let decoder = ScriptedDecoder()
+        decoder.answer { ScriptedDecoder.pixels($0) }
+        let mac = FakeMediaMac(MediaMac(film: Self.blank, begin: FakeMediaMac.now()))
+        let screen = Screen(sums: false)
+        var receiver: MediaReceiver? = try MediaReceiver(
+            path: LoopbackKind.ipv4.path, ports: PerChannel { $0 == .picture ? mac.picture.port : mac.sound.port },
+            wantedPorts: PerChannel { _ in 0 }, limits: Self.patient, make: decoder.maker
+        ) { screen.tell($0) }
+        weak let gone = receiver
+        let ports = PerChannel { receiver!.localPort($0) }
+        receiver!.begin(MediaReceiver.Round(keys: mac.mac.keys.offered, size: Self.smallSize, names: mac.mac.clientNames))
+        receiver!.answered()
+        mac.start(to: ports)
+        XCTAssertTrue(Self.wait { screen.record.shown.count > 3 })
+        receiver = nil
+        XCTAssertTrue(Self.wait { gone == nil })
+        for flow in MediaChannel.allCases {
+            XCTAssertTrue(Self.wait { LoopbackSocket.descriptors(port: ports[flow]).isEmpty })
+        }
+        XCTAssertTrue(Self.wait { decoder.ended == Array(0..<decoder.opened.count) })
+        mac.stop()
+    }
+}
