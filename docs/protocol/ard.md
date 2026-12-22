@@ -5033,6 +5033,19 @@ loopback of macOS 27.2]
   before the opening of the socket or after the reading is not believed, and
   the time of the reading taken instead. [Apple SDK header, `sys/socket.h`,
   lines 139 and 683, SDK 27.2; our choice for the last sentence]
+- **What has not come and what has not been read are two things.** When the
+  receiver's queue stands still for a while, on a busy phone, say, the packets
+  of that time wait in the sockets, those that fill a hole among them. A
+  client that then went by its clock, or by the times of the other flow's
+  packets, gave them up as lost before it had read them. With a queue that
+  stood still again and again, for 80 to 230 milliseconds and with 50 between,
+  and one packet in fifty up to 30 milliseconds late, it asked for 2 key
+  pictures in 13 seconds and left out 41 of 789 pictures, though nothing was
+  lost. So before it acts on the time, the client looks at the clock and then
+  reads both sockets, and the time goes on to what the clock said. When row
+  90's bound leaves something in one of them, it goes only as far as the last
+  packet that was read there. [scratch check, 2026-12-22, with our own receiver
+  on the loopback; our choice]
 - **Room.** The system gave the 4 MiB we ask for (row 89), and up to 8. They
   held 2,953 packets of 1,368 bytes, but no more than 21,846 packets of
   whatever size, so for the sound's small ones it is the number that counts.
@@ -7288,7 +7301,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 73 | every count and length inside an RTCP packet | within the packet; at most 32 blocks; at most 1,500 bytes in all | drop |
 | 74 | a new size that was agreed | 5 seconds until its first whole picture | fall back |
 | 89 | packets that wait in a flow's socket | 4 MiB asked for; if the system refuses, half of that, and so on down to 256 KiB. What it gave is noted | the system drops what finds no room, and says nothing |
-| 90 | packets read from a flow's socket in one go, before everything else on the queue has its turn | 256 readings, and none after 512 KiB. That is all of a flow that is ever in memory and not yet handed on | the rest waits in the socket. If all 256 readings failed, the flow ends: fall back |
+| 90 | packets read from a flow's socket in one go, before everything else on the queue has its turn | 256 readings, and none after 512 KiB; and as many from each flow once more before the time goes on (section 21.5). That is all of a flow that is ever in memory and not yet handed on | the rest waits in the socket. If all 256 readings failed, the flow ends: fall back |
 | 91 | sends of a flow that are refused one after the other, while no packet comes | 5 seconds from the first one | the flow ends: fall back |
 | 93 | a gap in which the receiver did not run, as far as it counts for the waits of section 29.4 | 1 second of each | the wait goes on |
 | 95 | gone: the wait for rectangles after video (section 29.5, "What went, and why") | | |

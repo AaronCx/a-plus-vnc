@@ -241,7 +241,7 @@ actor MediaReceiver {
             self.assumeIsolated { receiver in
                 var actions: [MediaRules.Action] = []
                 work(receiver, &actions)
-                receiver.goOn(receiver.clock(), &actions)
+                receiver.goOn(&actions)
             }
         }
     }
@@ -258,9 +258,7 @@ actor MediaReceiver {
         switch event {
         case .packets(let packets):
             for packet in packets { rules.receive(packet, on: channel, &actions) }
-            // Not to the time it is now: more packets that came before it can
-            // still wait in the socket, and would be given up as lost.
-            goOn(packets.last?.arrival ?? 0, &actions)
+            goOn(&actions)
         case .ended(let end):
             rules.fail(.flowEnded(channel, end), &actions)
             carryOut(actions)
@@ -271,13 +269,13 @@ actor MediaReceiver {
         alarm = nil
         guard !isOver else { return }
         var actions: [MediaRules.Action] = []
-        goOn(clock(), &actions)
+        goOn(&actions)
     }
 
-    /// What is due, what follows from it, and the next alarm.
-    private func goOn(_ now: UInt64, _ actions: inout [MediaRules.Action]) {
+    /// What is due by now, what follows from it, and the next alarm.
+    private func goOn(_ actions: inout [MediaRules.Action]) {
         guard !isOver else { return }
-        rules.pass(to: now, &actions)
+        rules.pass(to: readUntilNow(&actions), &actions)
         let counts = rules.counts
         shared.withLock { $0 = counts }
         carryOut(actions)
@@ -286,6 +284,22 @@ actor MediaReceiver {
         guard !isOver, let deadline = rules.deadline, deadline < alarm ?? .max else { return }
         alarm = deadline
         timer.schedule(deadline: DispatchTime(uptimeNanoseconds: deadline))
+    }
+
+    /// When this queue was busy with something else, packets that came long
+    /// ago still wait in the sockets, and by the time alone they would be given
+    /// up as lost (21.5). Reads them, and says until when nothing is left
+    /// unread.
+    private func readUntilNow(_ actions: inout [MediaRules.Action]) -> UInt64 {
+        // Before the reading: what comes during it can be from after this.
+        var now = clock()
+        guard let flows = flows.withLock({ $0 }) else { return now }
+        for channel in MediaChannel.allCases {
+            let (packets, isEmptied) = flows[channel].read()
+            for packet in packets { rules.receive(packet, on: channel, &actions) }
+            if !isEmptied { now = min(now, packets.last?.arrival ?? 0) }
+        }
+        return now
     }
 
     private func carryOut(_ actions: [MediaRules.Action]) {
@@ -325,7 +339,7 @@ actor MediaReceiver {
             rules.fail(Self.failure(for: failure), &actions)
             return carryOut(actions)
         }
-        goOn(clock(), &actions)
+        goOn(&actions)
     }
 
     private static func failure(for failure: StripDecoder.Failure) -> Failure {

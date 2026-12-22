@@ -68,6 +68,7 @@ struct MediaFlowCounts: Equatable, Sendable {
 /// queue room for everything else on it, and hands them to `handler` within
 /// that same turn: nothing piles up here. While the handler is busy, packets
 /// wait in the socket, and the system drops what finds no room there.
+/// Whoever is about to act on the time asks for those first, with `read`.
 ///
 /// It knows nothing of what is in a packet: that a packet comes from the
 /// Mac's address proves nothing (21.2, item 6).
@@ -127,6 +128,16 @@ final class MediaFlow: Sendable {
     func cancel() {
         socket.end(as: .cancelled)
         source.cancel()
+    }
+
+    /// Reads what waits in the socket, as one turn does, for an owner on the
+    /// flow's queue: `handler` is not called for these packets. `isEmptied` is
+    /// false when the bound was reached and more may be there. When the flow
+    /// turns out to be over, `.ended` follows as ever.
+    func read() -> (packets: [FlowPacket], isEmptied: Bool) {
+        let turn = socket.read()
+        if turn.isOver { source.cancel() }
+        return (turn.packets, turn.isEmptied || turn.isOver)
     }
 
     private func turn(_ handler: (MediaFlowEvent) -> Void) {
@@ -342,9 +353,9 @@ private final class MediaSocket: Sendable {
     /// Row 90: reads until nothing is left or the bound is reached. When
     /// more is left, the source fires again, behind everything that waits
     /// for the queue by then.
-    func read() -> (packets: [FlowPacket], isOver: Bool) {
+    func read() -> (packets: [FlowPacket], isEmptied: Bool, isOver: Bool) {
         state.withLock { state in
-            guard let descriptor = state.descriptor, state.end == nil else { return ([], true) }
+            guard let descriptor = state.descriptor, state.end == nil else { return ([], true, true) }
             var packets: [FlowPacket] = []
             var bytes = 0
             var failures = 0
@@ -374,7 +385,7 @@ private final class MediaSocket: Sendable {
             state.counts.passingErrors += failures
             if !isEmptied, state.end == nil { state.counts.fullTurns += 1 }
             if !packets.isEmpty { state.refusedSince = nil }
-            return (packets, state.end != nil)
+            return (packets, isEmptied, state.end != nil)
         }
     }
 

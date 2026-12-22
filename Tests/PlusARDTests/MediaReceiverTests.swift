@@ -326,6 +326,80 @@ final class MediaReceiverTests: XCTestCase {
         session.end()
     }
 
+    // MARK: A queue that stands still
+
+    /// Holds the receiver's queue until the returned call.
+    private static func hold(_ receiver: MediaReceiver) -> () -> Void {
+        let (isIn, goOn) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        receiver.queue.async {
+            isIn.signal()
+            goOn.wait()
+        }
+        isIn.wait()
+        return { goOn.signal() }
+    }
+
+    /// A packet is late, but not too late, and the queue stands still for longer
+    /// than it would have been waited for. When the queue goes on, the first
+    /// thing on it goes by the clock, and the packet is still in the socket: it
+    /// is no loss, whether it is read in one go or behind others.
+    func testWhatWaitsInTheSocketIsNotLost() throws {
+        for readings in [256, 2] {
+            var limits = Self.veryPatient
+            limits.latePacketWait = 1_000 * Self.ms
+            limits.flowReadings = readings
+            // Until this machine is quick enough for a second.
+            for attempt in 1... {
+                let decoder = ScriptedDecoder()
+                decoder.answer { ScriptedDecoder.pixels($0) }
+                let session = try Session(film: Self.blank, limits: limits, screen: Screen(sums: false), make: decoder.maker,
+                                          starts: false)
+                defer { session.end() }
+                var pictures: [[MediaMac.Datagram]] = []
+                session.mac.change { mac in
+                    mac.sendsReports = false
+                    while pictures.count < 8 {
+                        let sent = mac.send(until: mac.next).map(\.datagram)
+                        if sent.contains(where: { $0.flow == .picture }) { pictures.append(sent) }
+                    }
+                }
+                func send(_ datagrams: [MediaMac.Datagram]) {
+                    for datagram in datagrams {
+                        (datagram.flow == .picture ? session.mac.picture : session.mac.sound)
+                            .send(datagram.bytes, to: session.ports[datagram.flow])
+                    }
+                }
+                send(pictures[0])
+                XCTAssertTrue(session.wait { $0.screen.record.shown.count == 1 })
+                // The first packet of the second picture is late, and the third
+                // picture shows that it is missing.
+                let packets = session.receiver.counts.packets
+                let start = FakeMediaMac.now()
+                let early = Array(pictures[1].dropFirst()) + pictures[2]
+                send(early)
+                XCTAssertTrue(session.wait { $0.receiver.counts.packets == packets + early.count })
+                let goOn = Self.hold(session.receiver)
+                // Whatever this does, it lets time pass.
+                session.receiver.keepDisplay()
+                for picture in pictures[3...] { send(picture) }
+                send([pictures[1][0]])
+                let end = FakeMediaMac.now()
+                guard end - start < limits.latePacketWait else {
+                    goOn()
+                    if attempt < 50 { continue }
+                    return XCTFail("a second for some packets on the loopback, 50 times")
+                }
+                XCTAssertTrue(Self.wait { FakeMediaMac.now() > end + limits.latePacketWait })
+                goOn()
+                XCTAssertTrue(session.wait { $0.receiver.counts.keyPicturesAsked > 0 || $0.screen.record.shown.count == 8 })
+                session.receiver.queue.sync {}
+                XCTAssertEqual(session.receiver.counts.keyPicturesAsked, 0, "\(readings) at a time")
+                XCTAssertEqual(session.screen.record.shown.count, 8, "\(readings) at a time")
+                break
+            }
+        }
+    }
+
     // MARK: Who sends
 
     /// Somebody else sends to our ports, and the Mac's own sockets send what
@@ -410,8 +484,8 @@ final class MediaReceiverTests: XCTestCase {
                 XCTAssertEqual($0 as? MediaFlowFailure, MediaFlowFailure(step: .bind, code: EADDRNOTAVAIL))
             }
         }
-        // The picture's flow is open when that of the sound fails: nobody has
-        // the port 0.
+        // The picture's flow is open when that of the sound fails, because
+        // nobody has the port 0.
         for _ in 0..<20 {
             let free = try XCTUnwrap(LoopbackSocket()).port
             XCTAssertThrowsError(try MediaReceiver(path: LoopbackKind.ipv4.path,
