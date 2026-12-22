@@ -14,6 +14,8 @@ private final class LoopbackServer: Sendable {
         case echo
         /// Accepts and says nothing.
         case silent
+        /// Answers what it receives with these pieces, one each time.
+        case answer([[UInt8]])
     }
 
     /// The connections accepted so far, kept so that `stop` can close them.
@@ -25,9 +27,14 @@ private final class LoopbackServer: Sendable {
     private let listener: NWListener
     private let accepted: Accepted
 
-    init?(_ behaviour: Behaviour) {
+    /// `anyAddress`: at every address of the loopback, IPv6's too.
+    init?(_ behaviour: Behaviour, anyAddress: Bool = false) {
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
+        if anyAddress {
+            parameters.requiredInterfaceType = .loopback
+        } else {
+            parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
+        }
         parameters.allowLocalEndpointReuse = true
         guard let listener = try? NWListener(using: parameters) else { return nil }
 
@@ -52,6 +59,8 @@ private final class LoopbackServer: Sendable {
                 LoopbackServer.echo(on: connection)
             case .silent:
                 break
+            case .answer(let pieces):
+                LoopbackServer.answer(pieces[...], on: connection)
             }
         }
         listener.start(queue: queue)
@@ -70,6 +79,15 @@ private final class LoopbackServer: Sendable {
                 connection.send(content: data, completion: .contentProcessed { _ in })
             }
             if error == nil, !isComplete { echo(on: connection) }
+        }
+    }
+
+    private static func answer(_ pieces: ArraySlice<[UInt8]>, on connection: NWConnection) {
+        guard let next = pieces.first else { return }
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, _ in
+            guard data?.isEmpty == false else { return }
+            connection.send(content: Data(next), completion: .contentProcessed { _ in })
+            answer(pieces.dropFirst(), on: connection)
         }
     }
 
@@ -247,6 +265,81 @@ final class NetworkByteStreamTests: XCTestCase {
             .state(.connecting),
             .state(.disconnected(RemoteBackendError(.connection, message: "Nothing is listening at 127.0.0.1, port 1."))),
         ])
+    }
+
+    // MARK: The path (ard.md 21.5)
+
+    private func path(of stream: NetworkByteStream) -> RemoteStreamPath? {
+        XCTAssertNil(stream.path, "nothing is known before the start")
+        let recorder = StreamRecorder()
+        recorder.start(stream)
+        XCTAssertTrue(recorder.waitUntil { !$0.events.isEmpty })
+        XCTAssertEqual(recorder.events, [.ready])
+        wait { stream.path != nil }
+        defer { stream.cancel() }
+        return stream.path
+    }
+
+    /// Whatever the owner called the host, the path has the numeric address
+    /// that was reached.
+    func testThePathNamesTheAddressReached() throws {
+        let server = try XCTUnwrap(LoopbackServer(.silent, anyAddress: true))
+        defer { server.stop() }
+        let ipv4 = try XCTUnwrap(RemoteAddress(bytes: [127, 0, 0, 1]))
+        let ipv6 = try XCTUnwrap(RemoteAddress(bytes: [UInt8](repeating: 0, count: 15) + [1]))
+        let link = try XCTUnwrap(RemoteAddress(bytes: [0xfe, 0x80] + [UInt8](repeating: 0, count: 13) + [1],
+                                               scope: if_nametoindex("lo0")))
+        for (host, address) in [(loopback, ipv4), ("::ffff:127.0.0.1", ipv4), ("::1", ipv6), ("fe80::1%lo0", link)] {
+            let found = try XCTUnwrap(path(of: XCTUnwrap(NetworkByteStream(host: host, port: server.port))), host)
+            XCTAssertEqual(found, RemoteStreamPath(address: address, ownAddress: address), host)
+            XCTAssertFalse(found.isDirect(), host)
+            XCTAssertTrue(found.isDirect(loopbackCounts: true), host)
+        }
+        // By name. Which of the two the system takes is its business.
+        let named = try XCTUnwrap(path(of: XCTUnwrap(NetworkByteStream(host: "localhost", port: server.port))))
+        XCTAssertTrue([ipv4, ipv6].contains(named.address))
+    }
+
+    /// Through a proxy the address reached is the proxy's, and says nothing
+    /// about where UDP to the host would have to go.
+    func testAPathThroughAProxyIsNotDirect() throws {
+        // A SOCKS proxy that says yes to everything: no login, then
+        // "connected", and then nothing more.
+        let proxy = try XCTUnwrap(LoopbackServer(.answer([[5, 0], [5, 0, 0, 1, 127, 0, 0, 1, 0, 9]])))
+        defer { proxy.stop() }
+        let port = try XCTUnwrap(NWEndpoint.Port(rawValue: UInt16(proxy.port)))
+        let context = NWParameters.PrivacyContext(description: "plusrfb.tests")
+        context.proxyConfigurations = [ProxyConfiguration(socksv5Proxy: .hostPort(host: "127.0.0.1", port: port))]
+        let parameters = NWParameters.tcp
+        parameters.setPrivacyContext(context)
+        // An address for documentation: nobody is there, and nobody is asked.
+        let stream = try XCTUnwrap(NetworkByteStream(host: "192.0.2.7", port: 5_999, limits: .standard,
+                                                     parameters: parameters))
+        let found = try XCTUnwrap(path(of: stream))
+        XCTAssertTrue(found.usesProxy)
+        XCTAssertFalse(found.isDirect())
+        XCTAssertFalse(found.isDirect(loopbackCounts: true))
+    }
+
+    func testWhenAPathIsDirect() throws {
+        let mac = try XCTUnwrap(RemoteAddress(bytes: [192, 0, 2, 1]))
+        let own = try XCTUnwrap(RemoteAddress(bytes: [192, 0, 2, 2]))
+        XCTAssertTrue(RemoteStreamPath(address: mac, ownAddress: own).isDirect())
+        XCTAssertFalse(RemoteStreamPath(address: mac, ownAddress: own, usesProxy: true).isDirect())
+        // This device, by an address of its own.
+        XCTAssertFalse(RemoteStreamPath(address: own, ownAddress: own).isDirect())
+        // The whole block 127 is the loopback.
+        let forward = try XCTUnwrap(RemoteAddress(bytes: [127, 0, 0, 2]))
+        XCTAssertFalse(RemoteStreamPath(address: forward, ownAddress: own).isDirect())
+        // The same address on another link is another device.
+        let link = [0xfe, 0x80] + [UInt8](repeating: 0, count: 13) + [1]
+        let here = try XCTUnwrap(RemoteAddress(bytes: link, scope: 4))
+        let there = try XCTUnwrap(RemoteAddress(bytes: link, scope: 5))
+        XCTAssertTrue(RemoteStreamPath(address: here, ownAddress: there).isDirect())
+        for count in [0, 3, 5, 15, 17] {
+            XCTAssertNil(RemoteAddress(bytes: [UInt8](repeating: 1, count: count)))
+        }
+        XCTAssertNil(ScriptedStream([]).path, "a stream that is no network connection says nothing")
     }
 
     // MARK: Reading

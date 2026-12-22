@@ -3,9 +3,9 @@ import Network
 import Synchronization
 
 /// A `RemoteByteStream` over one TCP connection of the system's own network
-/// stack. The only file of this module that imports Network, and so the only
-/// place where the client opens a socket: one connection, to the host and
-/// port its owner named.
+/// stack. The only file of the package's sources that imports Network, and
+/// the only place where PlusRFB opens a socket: one connection, to the host
+/// and port its owner named.
 ///
 /// What it has to get right about the system's connection, each observed on
 /// loopback before this was written:
@@ -44,6 +44,7 @@ package final class NetworkByteStream: RemoteByteStream {
         var cancelled = false
         /// The connection is being ended in order, and ends itself.
         var isClosing = false
+        var path: RemoteStreamPath?
     }
 
     private let connection: NWConnection
@@ -52,11 +53,15 @@ package final class NetworkByteStream: RemoteByteStream {
 
     /// Nil when `port` is not a port number (1 to 65,535). Nothing is opened
     /// until `start`.
-    package init?(host: String, port: Int, limits: RFBLimits = .standard) {
+    package convenience init?(host: String, port: Int, limits: RFBLimits = .standard) {
+        self.init(host: host, port: port, limits: limits,
+                  parameters: NWParameters(tls: nil, tcp: Self.tcpOptions(limits: limits)))
+    }
+
+    init?(host: String, port: Int, limits: RFBLimits, parameters: NWParameters) {
         guard (1...65_535).contains(port),
               let number = UInt16(exactly: port),
               let endpointPort = NWEndpoint.Port(rawValue: number) else { return nil }
-        let parameters = NWParameters(tls: nil, tcp: Self.tcpOptions(limits: limits))
         // Screen pixels and input are interactive traffic: the system may
         // prefer them to bulk transfers.
         parameters.serviceClass = .interactiveVideo
@@ -197,7 +202,10 @@ package final class NetworkByteStream: RemoteByteStream {
                 state.ready = true
                 return first
             }
-            if first { deliver(.ready) }
+            if first {
+                learnPath()
+                deliver(.ready)
+            }
         case .waiting(let error):
             // The system would wait for the network to change and try again.
             // For this client the attempt is over.
@@ -213,6 +221,39 @@ package final class NetworkByteStream: RemoteByteStream {
             break
         }
     }
+
+    // MARK: The path
+
+    package var path: RemoteStreamPath? { state.withLock { $0.path } }
+
+    /// The addresses are known now. Whether a proxy stands between, the
+    /// system says a moment later, and only then is the path worth anything
+    /// (docs/protocol/ard.md 21.5).
+    private func learnPath() {
+        guard let path = connection.currentPath, let address = Self.address(of: path.remoteEndpoint),
+              let ownAddress = Self.address(of: path.localEndpoint),
+              let queue = state.withLock({ $0.queue }) else { return }
+        connection.requestEstablishmentReport(queue: queue) { [weak self] report in
+            guard let self, let report else { return }
+            let path = RemoteStreamPath(address: address, ownAddress: ownAddress, usesProxy: report.usedProxy)
+            self.state.withLock { $0.path = path }
+        }
+    }
+
+    private static func address(of endpoint: NWEndpoint?) -> RemoteAddress? {
+        guard case .hostPort(let host, _)? = endpoint else { return nil }
+        switch host {
+        case .ipv4(let address):
+            return RemoteAddress(bytes: Array(address.rawValue))
+        case .ipv6(let address):
+            let interface = address.isLinkLocal ? address.interface?.index : nil
+            return RemoteAddress(bytes: Array(address.rawValue), scope: UInt32(interface ?? 0))
+        default:
+            return nil
+        }
+    }
+
+    // MARK: Events
 
     private func deliver(_ event: RemoteByteStreamEvent) {
         let handler = state.withLock { $0.ended ? nil : $0.handler }

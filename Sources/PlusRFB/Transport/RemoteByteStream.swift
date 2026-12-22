@@ -4,7 +4,8 @@ import Foundation
 /// channel, or a test's script (docs/protocol/rfb.md, section 2.1).
 ///
 /// This is the seam between the client and whatever carries its bytes. The
-/// client never learns which it is. An implementation is `Sendable`: its
+/// client never learns which it is, and `path` tells it no more than where a
+/// network connection ended. An implementation is `Sendable`: its
 /// methods are called from the queue it was started on, and `cancel()` from
 /// any thread.
 package protocol RemoteByteStream: AnyObject, Sendable {
@@ -25,6 +26,60 @@ package protocol RemoteByteStream: AnyObject, Sendable {
 
     /// Stops. Safe to call twice and from any thread.
     func cancel()
+
+    /// Where the stream's network connection ended up. Nil for a stream that
+    /// is none, and for one that is, until a moment after `.ready`. From any
+    /// thread.
+    var path: RemoteStreamPath? { get }
+}
+
+extension RemoteByteStream {
+    package var path: RemoteStreamPath? { nil }
+}
+
+/// A numeric IP address.
+package struct RemoteAddress: Sendable, Equatable {
+    /// 4 bytes for IPv4, 16 for IPv6, in the order of the wire.
+    package let bytes: [UInt8]
+    /// The number of the interface that an IPv6 address which holds for one
+    /// link only belongs to; else 0.
+    package let scope: UInt32
+
+    /// Nil when `bytes` is neither kind.
+    package init?(bytes: [UInt8], scope: UInt32 = 0) {
+        guard bytes.count == 4 || bytes.count == 16 else { return nil }
+        self.bytes = bytes
+        self.scope = scope
+    }
+
+    package var isIPv4: Bool { bytes.count == 4 }
+
+    var isLoopback: Bool {
+        isIPv4 ? bytes[0] == 127 : bytes.last == 1 && bytes.dropLast().allSatisfy { $0 == 0 }
+    }
+}
+
+/// The two ends of a stream's network connection, for whoever has to reach
+/// the same host beside it (docs/protocol/ard.md 21.5).
+package struct RemoteStreamPath: Sendable, Equatable {
+    /// What the connection reached: the host, or the proxy it goes through.
+    package let address: RemoteAddress
+    /// The address of this device that it leaves from.
+    package let ownAddress: RemoteAddress
+    package let usesProxy: Bool
+
+    package init(address: RemoteAddress, ownAddress: RemoteAddress, usesProxy: Bool = false) {
+        self.address = address
+        self.ownAddress = ownAddress
+        self.usesProxy = usesProxy
+    }
+
+    /// Whether UDP to `address` can reach the host the stream talks to. Not
+    /// when the connection ends on this device, as an SSH forward does,
+    /// unless a test says that `loopbackCounts`.
+    package func isDirect(loopbackCounts: Bool = false) -> Bool {
+        !usesProxy && (loopbackCounts || !(address.isLoopback || address == ownAddress))
+    }
 }
 
 /// What a `RemoteByteStream` reports, in order, on the queue it was started
