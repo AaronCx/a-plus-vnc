@@ -113,7 +113,11 @@ sentence that introduces a list or a table covers the whole of it too.
   differ, the text says so, and these notes follow the bytes.
 - `[RFC 3711, section N]` and `[RFC 3550, section N]`: allowed on 2026-12-13
   too, read for section 22 on 2026-12-22. `[RFC 7798, section N]`: the same,
-  read so far only where a recording is set beside it, in section 23.
+  read so far only where a recording is set beside it, in section 23, and for
+  the types of section 25.1.
+- `[own observation, 2026-12-22, an iPhone's decoder]` is the check of an
+  iPhone's video decoder in section 33.4. No Mac and no connection was part of
+  it.
 - "rfb.md, section 15.3" is a section of that file. A bare "section 4.2" is a
   section of this one.
 - "E5" is an experiment of section 35.2 and "Q5" a question of section 35.1. A
@@ -5263,9 +5267,10 @@ On the first piece the unit's own 2-byte header is rebuilt from the packet's
 header and the fragment byte. (seen) [write-up, section 10.6, for all three
 shapes]
 
-These wait for RFC 7798: where the type stands in the header, which bits of
-the fragment byte are which, how the unit's header is rebuilt bit by bit, how
-decoding numbers are compared when they start again from zero. (section 36)
+These wait for RFC 7798, but for the type's place in the header, which is in
+section 25.1: which bits of the fragment byte are which, how the unit's header
+is rebuilt bit by bit, how decoding numbers are compared when they start again
+from zero. (section 36)
 [write-up, section 10.6, for what it leaves out]
 
 **Seen in the packets that were opened** (section 22.8), the first 16.5
@@ -5380,9 +5385,12 @@ that came from another source. So: (seen) [write-up, section 10.7]
 - a key picture starts afresh for all four strips.
 
 Every size seen had four strips: 3840 by 2160, and the group after a size
-change. Whether small pictures also have four is not stated. Our client counts
-the sources instead of assuming four. (E38) [write-up, sections 10.7 and 10.9;
-our choice]
+change. Whether small pictures also have four is not stated. Our client does
+not assume four: there are as many strips as it takes to cover the height of
+the picture with the height of one (section 24.3), and more than four end
+video (section 32, row 67). By the rule of section 24.3 that is four for every
+picture higher than 144 rows; in a lower one the fourth could be nothing but
+padding. (E38) [write-up, sections 10.7 and 10.9; our choice; inferred]
 
 ### 24.3 The size of the video, and how high a strip is
 
@@ -5502,12 +5510,56 @@ required, pictures out. It also worked with the parameter sets left in front
 of the key picture's units, and with the same time stamp on every sample.
 [scratch check, 2026-12-13, macOS 27.2.1 on an M4]
 
+What the client has to read of a unit for this is its type: bits 1 to 6 of its
+first byte, the lowest bit being bit 0. [RFC 7798, section 1.1.4] A picture
+whose units have a type from 16 to 23 is one that decoding can start at; these
+notes call it a key picture. [RFC 7798, section 3.1.1, "IRAP picture"; our
+choice of the word]
+
+- Our client takes the parameter sets out of the strip they come with and
+  makes a description only when it has one of each of the three types. The
+  call itself does not insist: with two sets in place of three it reported no
+  error. [our choice; scratch check, 2026-12-22, macOS 27.2.1 on an M4]
+- Making a session takes 40 to 75 milliseconds the first time in a process
+  and about 2 after that. The decoding call, without waiting for the picture,
+  still held its caller for 0.7 milliseconds (median) and up to 2.8, with
+  eight pictures of 3840 by 540 inside. `VTDecompressionSessionInvalidate`
+  held it for 3 to 5: it returned only when all eight had been delivered,
+  without an error, and a picture given after it got -12903. So all three run
+  on a queue of their own, on which nothing else waits. [scratch check,
+  2026-12-22, macOS 27.2.1 on an M4; our choice for the queue]
+- The pictures came back in the order they were given, on one thread. The
+  header promises neither, so the client does not rely on the thread, and a
+  picture that is overtaken is let go, not shown late. [scratch check,
+  2026-12-22, macOS 27.2.1 on an M4; Apple SDK header,
+  `VTDecompressionSession.h`, line 198; our choice]
+
 ### 25.2 Will an iPhone do it?
 
-One does: section 25.5 has what was measured on one phone. It was the question
-that could have stopped stage A4, and it is still asked on every other phone,
-because nothing public answers it. (Q44, E40) [own observation, 2026-12-22, an
-iPhone's decoder; inferred]
+**One does.** This was the question that could have stopped stage A4. An iPhone
+Duo (iPhone19,4) with iOS 27.3 made a session with hardware required for our
+own 4:4:4 streams of 8 bits, said that it used the hardware, and its pixels
+were equal, byte for byte, to a Mac's. The client still asks it on every
+other phone, because nothing public answers it. (Q44, E40) [own observation,
+2026-12-22, an iPhone's decoder; inferred]
+
+| Strips of | At 240 a second, four every sixtieth of a second, for 5 seconds: later than 16.7 ms, of 1,200 | As fast as it goes, a second | One strip, as `444f` | One strip, as BGRA |
+|---|---|---|---|---|
+| 3840 by 540 | 7, none by more than 33.3 ms | 356 | 3.2 ms | 5.4 ms |
+| 2560 by 400 | none | 719 | 1.9 ms | 3.2 ms |
+| 1572 by 448 | none | 1,037 | 1.4 ms | 2.5 ms |
+
+The times are medians. The paced run used one session for all four strips.
+Four sessions were worse at the largest size: 20 late of 1,200, 7 of them by
+more than 33.3 ms. The phone said that its heat was nominal before and after
+the 30 seconds the whole check took. **What minutes of it do to heat and
+battery has not been tried**, nor has another model, nor a picture from a Mac.
+[own observation, 2026-12-22, an iPhone's decoder]
+
+What it means for the client: the largest size a Mac was seen to send fits,
+with little to spare, and A3's sizes fit easily; the colours are left to our
+shader, because BGRA costs more than half as much again (section 25.3). [our
+choice]
 
 - Apple's headers name no 4:4:4 profile for HEVC. The nearest is an encoder's
   4:2:2 profile. Nothing in them says that an iPhone decodes 4:4:4, and
@@ -5522,9 +5574,39 @@ iPhone's decoder; inferred]
 
 So the client asks the only question that counts: it creates a session, with
 hardware required, for a small 4:4:4 stream that it carries with it, and
-decodes one picture. If that fails, High Performance is not offered on this
-phone, and the reason is told. The parameter sets of section 34.10 are such a
-stream's beginning. [our choice]
+decodes one picture. If that fails, High Performance is not offered in this
+session, and the reason is told. [our choice]
+
+That picture is in `Sources/PlusARD/Media/ProbePicture.swift`. It was drawn and
+encoded by us, 1572 by 448, a size the phone above has decoded; its colour
+changes from one pixel to the next in one place, which only 4:4:4 can carry,
+and the client compares a few decoded pixels with what they have to be. It is
+decoded by the same code that decodes a Mac's strips. [our choice]
+
+For a stream the hardware does not decode, a session with hardware required
+was refused with -12906. [scratch check, 2026-12-22, macOS 27.2.1 on an M4,
+with three older codecs; `VideoToolboxSessionTests` tries such a codec in
+every run] The header gives busy hardware as another reason for a refusal, and
+does not say with which number. 64 sessions at a time all worked on the M4, so
+that was never seen. [Apple SDK header, `VTDecompressionProperties.h`, lines
+154 to 172; scratch check, 2026-12-22, macOS 27.2.1 on an M4]
+
+So only three answers hold for the life of the app: [our choice]
+
+| What came | The answer | Kept |
+|---|---|---|
+| the right pixels | yes | yes |
+| other pixels | no: this decoder does not keep the colour of every pixel | yes |
+| -12910, unsupported format | no | yes |
+| -12906, no decoder found | no | no: the hardware may have been busy |
+| any other error; the picture dropped or withheld (section 25.4) | not now | no |
+| nothing within 2 seconds | not now | no |
+
+After an answer that is not kept, the picture is decoded again at the next
+question, which is the next session. That costs a few milliseconds on a queue
+that nobody waits for. A decoder that never answered is not waited for a
+second time: the next question makes a new session, and only its result
+counts. [our choice]
 
 The load is four pictures for each one shown: 240 a second at full rate. The
 display that stage A3 asks for is shaped like the phone's pane and smaller
@@ -5546,12 +5628,23 @@ from section 24.2]
   one surface, or the contract has to learn a second kind of surface (section
   30). [`RemoteFrameSurface` in `Sources/RemoteCore/RemoteFrame.swift`, lines
   17 to 18; scratch check, 2026-12-13, macOS 27.2.1 on an M4]
+  **Decided on 2026-12-22:** the contract has the second kind,
+  `RemoteVideoPicture`, with up to four strips in two planes, a matrix and a
+  range. [our choice]
 - The matrix for the conversion comes from the format description's
   `kCMFormatDescriptionExtension_YCbCrMatrix`; without one, our client uses
   ITU-R 709. Full range is told by
   `kCMFormatDescriptionExtension_FullRangeVideo`, whose absence means the
   narrower range. [Apple SDK header, `CMFormatDescription.h`, lines 788 to
   799; our choice for 709]
+- **The range to draw with is that of the pixel format that came out, not the
+  stream's.** A stream of the narrower range, decoded to `444f`, had been
+  converted: white was 235 in the stream and 255 in the picture. [scratch
+  check, 2026-12-22, macOS 27.2.1 on an M4]
+- **The matrix is not to be read from the picture's attachments.** For a stream
+  without one, VideoToolbox had put ITU-R 601 there, with a note that it was
+  its own guess, for a small picture. The format description had none. [scratch
+  check, 2026-12-22, macOS 27.2.1 on an M4]
 - The decoder may still use a picture it has handed out. It must not be
   changed unless the flag `kVTDecodeInfo_ImageBufferModifiable` is set. [Apple
   SDK header, `VTDecompressionSession.h`, lines 73 to 77]
@@ -5564,12 +5657,25 @@ from section 24.2]
 | -12909, bad data | on the Mac, when a picture in the middle had been left out, and for every picture after it | the same: it cannot be told from damage |
 | -12903, invalid session; -12911, decoder malfunction; -17691, session malfunction | in the header | a new session with the same description, and a key picture |
 | -12913, not available now | in the header | the same, twice; then Standard |
-| -12906, no decoder found; -12910, unsupported format; -12916, change of format not supported | in the header | Standard, with the reason |
-| any other | | a key picture; after the time of section 32, row 68, Standard |
+| -12906, no decoder found | on the Mac, for codecs its hardware does not decode (section 25.2). It may also be what busy hardware brings | the same, twice; then Standard, with the reason |
+| -12910, unsupported format; -12916, change of format not supported | in the header | Standard, with the reason |
+| any other | -4 and 305 on the Mac, for parameter sets with one wrong bit | a key picture; after the time of section 32, row 68, Standard |
+| no error and no picture, with the flag for an interrupted picture (bit 4) | in the header: it was decoded and is not handed out. The header says the picture may also be all black | nothing is asked for, because what follows can be decoded, and the picture is not shown. If that goes on for the time of section 32, row 68, without one whole picture: Standard |
+| no error and no picture, without that flag | in the header: it was dropped | a key picture |
+| a strip that never came: the next picture has begun, and this one has a hole | a strip that was lost: the Mac sends all four of every picture, also those in which nothing has changed (section 24.2) | a key picture, so that a whole picture comes; after the time of row 68, Standard, and not a picture that stands still |
 
-[Apple SDK header, `VTErrors.h`, lines 28 to 73, for the numbers; scratch
-check, 2026-12-13, macOS 27.2.1 on an M4, for the first two rows; our choice
-for the last column]
+[Apple SDK header, `VTErrors.h`, lines 28 to 73, for the numbers, and lines 103
+to 130 for the two rows without an error; scratch check, 2026-12-13, macOS
+27.2.1 on an M4, for the first two rows, and 2026-12-22 for the one with -4
+and 305; our choice for the last column]
+
+A new session is made at the next strip, but not sooner than 250 milliseconds
+after the last one was: it is of use only with a new key picture, and that
+cannot be asked for more often (section 32, row 84). The same pause keeps a
+host that sends new parameter sets with every picture from making the client
+do nothing else. A strip that needs a new session before the pause is over is
+let go, and a key picture is asked for. New parameter sets that the session
+accepts need no new one, and so no pause. [our choice]
 
 After such errors the same session went on correctly with the next key
 picture, so it is not thrown away. [scratch check, 2026-12-13, macOS 27.2.1 on
@@ -5603,11 +5709,7 @@ Performance sessions, for all of this section unless a note says otherwise]
   with hardware required too. [scratch check, 2026-12-22, macOS 27.2.1 on an
   M4]
 
-What a phone does was measured in the same night without a Mac's video: an
-iPhone with iOS 27.3 decoded 4:4:4 strips of 3840 by 540 from Apple's encoder
-in hardware, four every sixtieth of a second for five seconds, and 7 of the
-1,200 came late. (Q44, E40; section 25.2) [own observation, 2026-12-22, an
-iPhone's decoder]
+What a phone does with strips of our own is in section 25.2. (Q44, E40)
 
 ## 26. Loss, reports and bandwidth
 
@@ -5894,6 +5996,13 @@ How the client gets from the old stream to the new one: [our choice]
 5. While one change is under way, further layouts are only remembered. The
    last one is handled when the change is done.
 
+The layout comes by TCP and the video by UDP, so a key picture of the old
+stream can still arrive after the layout with the new size. The strip decoder
+therefore goes by the parameter sets: until some come that fit the new size, a
+picture has the old one, whether its sets are the old ones again or others for
+the old size. Sets that fit neither end video (section 32, row 67). [our
+choice]
+
 ## 28. Sound (stage A5)
 
 ### 28.1 What is known
@@ -6095,15 +6204,31 @@ Our client therefore has two ways back: [our choice]
 | What happened | How the client knows | What the mode line says (the app may word it) |
 |---|---|---|
 | The path is an SSH forward | from the start | High Performance needs a direct connection; using Standard |
-| The phone cannot decode the format | the test of section 25.2 | This iPhone cannot decode High Performance video; using Standard |
+| The phone cannot decode the format | the test of section 25.2 says no | This iPhone cannot decode High Performance video; using Standard |
+| The phone's decoder is not to be had | the same test says "not now", also when nothing came of it within 2 seconds; or section 25.4, after two more tries | High Performance is not available at the moment; using Standard |
 | The Mac did not answer the media offer | 5 seconds without one | This Mac did not offer High Performance; using Standard |
 | It answered, and no packet came that passes its check | 5 seconds after the answer | High Performance needs UDP ports 5900 and 5901; using Standard |
 | Packets came and none passed its check | the same, with a count of failures | High Performance did not start (protocol change); using Standard |
 | Packets passed, and no picture could be decoded | 5 seconds after the first one | High Performance video could not be read; using Standard |
 | Media worked and stopped | 5 seconds without a valid packet while the control stream lives | High Performance stopped; using Standard |
-| Decoding fails again and again | section 32, row 68 | The same as "could not be read" |
+| Decoding fails again and again, or the system withholds what it decoded | section 32, row 68 | The same as "could not be read" |
 
 [our choice]
+
+**A still screen is no failure of decoding.** A strip that is lost just before
+the picture stands still leaves the client without a whole one. Nothing more
+comes by itself, and the key picture that is asked for then (section 24.2) can
+be lost as well. So row 68 counts only time in which strips come, and of a gap
+between two of them at most a quarter of a second. A screen that moves once in
+ten seconds, and whose host sends no key picture for it, so has
+an end as well, after eight pictures in vain. The strip decoder asks for a key
+picture with every strip that is in trouble, and says nothing while none come:
+whoever sends the requests repeats one that brought no key picture, also then
+(section 26.3). [our choice]
+
+**The first whole picture has 5 seconds, not the 2 of row 68,** and so has the
+first one of another size (section 32, row 74): its key picture can be lost,
+and what the way to the next one takes is added up below. [our choice]
 
 After a fallback the client does not try media again in the same connection.
 The app can keep the reason per host and try again at the next connection.
@@ -6155,7 +6280,7 @@ unless a note says otherwise]
 | 8 | Display request | It can be sent in the middle of the session, and its form is a value: the recorded one for the first request and for a later one, the changeable one if a turn should need it (sections 18.3 and 18.5) |
 | 9 | Pointer | The cursor shape is drawn by us, from the first version on. The size that positions are counted in is one value (section 15.2). Both stay the same during media |
 | 10 | Picture source | The frame sink is told one source. Rectangles and video must be able to take turns behind the same source, with `framebufferDidChange` for the new surface, and without `detach` in between. The last picture stays until the first one of the other kind is complete |
-| 11 | Frame contract | `RemoteFrameSurface` knows one BGRA surface with exact rows. Before its interface is declared settled, decide whether A4 draws its strips into such a surface or whether the contract gets a second kind: several strips, brightness and colour in two planes, with range and matrix. (section 25.3) |
+| 11 | Frame contract | `RemoteFrameSurface` knows one BGRA surface with exact rows. Before its interface is declared settled, decide whether A4 draws its strips into such a surface or whether the contract gets a second kind: several strips, brightness and colour in two planes, with range and matrix. (section 25.3) **Decided:** the second kind, `RemoteVideoPicture` |
 | 12 | Mode and reason | `RemoteConnectionState` has no place for "which mode, and why not the better one". The backend interface needs an event for it, now, because stage A2 already falls back to plain VNC. [`Sources/RemoteCore/RemoteConnectionState.swift`, lines 5 to 16] |
 | 13 | Statistics | `RemoteUpdateStats` is made for updates with rectangles. Leave room for packets received, lost, repaired and refused, for the number of key pictures asked for, and for the age of the picture |
 | 14 | Credential | It stays available, in memory that is wiped, for one silent reconnect (section 29.4) |
@@ -6375,9 +6500,9 @@ Every number here can change when a real session has been seen. [our choice]
 | 64 | one unit put together from pieces | 4 MiB | drop the unit, ask for a key picture |
 | 65 | one picture of one strip | 64 units, 4 MiB | the same |
 | 66 | parameter sets | 4 KiB each; 16 in all | drop the set |
-| 67 | size of a strip, before a decoder is made | width equal to that of the video; height between a quarter of the height of the video and that plus 64 rows; the video itself within the framebuffer limits of `rfb.md`, section 19, row 5. The size of the video is the display's logical size times its own scale, never the layout's size in pixels, which a host scale changes (section 24.3). Seen at three widths, all multiples of 16; whether a Mac widens the strips of another one is not known (section 18.4) | fall back |
-| 68 | decoder errors | 2 seconds in a row without one decoded picture, with requests going out | fall back |
-| 69 | pictures in the decoder | 8; new ones wait | no error |
+| 67 | size of a strip, before a decoder is made | width equal to that of the video; one to four strips cover the height of the video, and a strip has at most 64 rows more than an equal share of it; the video itself within the framebuffer limits of `rfb.md`, section 19, row 5. The size of the video is the display's logical size times its own scale, never the layout's size in pixels, which a host scale changes (section 24.3). Seen at three widths, all multiples of 16. A width that is no multiple of 16 is untried: if the Mac makes the strips wider than the video, they are refused here (section 18.4) | fall back to Standard |
+| 68 | decoder errors | 2 seconds in a row without one decoded picture, with requests going out where a key picture can help; 5 before the first picture of a size (section 29.4). Only time in which strips come counts, of a gap between two at most 250 milliseconds. A picture counts when all its strips are there; strips let go under row 69 or for a session's pause, strips that never came and strips that the system withheld (section 25.4) count as errors | fall back to Standard |
+| 69 | pictures of one strip in the decoder | 8; new ones wait, at most 64 of them and 16 MiB | beyond that the decoder is too slow for the stream: everything before the newest key picture that waits is let go. If none waits, or it is still too much, all is, with what follows until a key picture comes, and one is asked for |
 | 70 | layouts that change the size of the video (section 24.3) | one round at a time, at most one a second; after 10 in one minute the size stays | Standard for the session |
 | 71 | sound packet | 2,048 bytes | drop |
 | 72 | sound waiting to be played | 200 milliseconds; the oldest goes first | no error |
@@ -6387,6 +6512,11 @@ Every number here can change when a real session has been seen. [our choice]
 Row 65 in figures: key pictures of strips of 3840 by 540, made by Apple's
 encoder from a busy pattern with no rate limit, took about 330 KB; those of
 1,920 by 270 about 79 KB. [scratch check, 2026-12-13, macOS 27.2.1 on an M4]
+
+Row 67 looks at the size that the system reads out of the parameter sets, the
+only one it tells. Whether a stream makes the decoder store more than that,
+beyond a crop, is not checked, because we do not read the sets ourselves.
+[Apple SDK header, `CMFormatDescription.h`, lines 1338 to 1341; our choice]
 
 **These rows beside real sessions,** those of 2026-12-22:
 
@@ -6527,6 +6657,35 @@ appendices B.2 and B.3, with their 128-bit keys; the vectors P1 to P4 of
 section 34.8; and the vectors there that were added on that day. The RFC's own
 numbers are not in this package. To do it again: write the tables of section
 22 down as a program and feed it both. [scratch check, 2026-12-22]
+
+**On the phone, E40.** On 2026-12-22 the owner ran a small app of ours on an
+iPhone Duo (iPhone19,4, iOS 27.3) with low power mode off. It carried four
+streams of 180 strips each, made by the encoder of an M4 Mac from drawn,
+moving content (a page of text that scrolls, a window that moves over
+it, a gradient, and waves with grain that no motion can predict): 3840 by 540,
+2560 by 400 and 1572 by 448 in 4:4:4, and 3840 by 540 in 4:2:0 for comparison,
+at 13 to 36 Mbit/s for one strip at 60 a second. The strips were consecutive
+pictures of one stream. For each the app made sessions with and without
+hardware required, decoded 30 strips one at a time to `444f` and to BGRA,
+compared a sum over the pixels of the thirtieth with the Mac's, decoded as fast
+as it could for half a second, and then gave four strips every sixtieth of a
+second for 5 seconds from a thread that the system wakes on time. A strip was
+late when it was not decoded 16.7 milliseconds after its turn. The figures are
+in section 25.2; the 4:2:0 stream of the largest size went twice as fast as the
+4:4:4 one. The same program on the M4 found nothing late and 1,336, 2,668 and
+3,880 strips a second. [own observation, 2026-12-22, an iPhone's decoder]
+
+**Machines without the hardware.** What tests can expect of them, found on the
+M4 by asking for the software parts: [scratch check, 2026-12-22, macOS 27.2.1
+on an M4]
+
+| Part | Finding |
+|---|---|
+| encoder, software | The system has one for HEVC, and its list of profiles has none for 4:4:4. Without the hardware encoder no 4:4:4 stream can be made |
+| decoder, software (`EnableHardwareAcceleratedVideoDecoder` set to false) | It decodes 4:4:4, and its pixels were equal to the hardware's. A stream that is carried along can be decoded without the hardware |
+
+Whether a virtual machine has these two parts was not tried. The tests of the
+package say it when they run on one.
 
 ### 33.5 A type 33 login that was refused, recorded, and the key request tried
 
@@ -8446,8 +8605,9 @@ RFC 2945 (SRP), RFC 3526 (the groups for key exchange), RFC 8017 and RFC 8018
 five were read on 2026-12-16 for section 5, RFC 3711 and parts of RFC 3550 on
 2026-12-22 for section 22. On the same day a recording was set beside parts of
 RFC 3550 and RFC 7798, in sections 22.8, 23.1, 23.2 and 26.5 and in the rows
-58 and 59 of section 31. The others wait for stages A4 and A5, and nothing
-from them is in this file yet. Every other standard named below is still not
+58 and 59 of section 31, and the types of section 25.1 were taken from RFC
+7798. The others wait for stages A4 and A5, and nothing from them is in this
+file yet. Every other standard named below is still not
 on the list, and nothing from it was filled in from memory
 (question 4 of section 37). Each has the questions it must answer before the
 code of its stage can be finished. "From memory" marks a document that no
@@ -8482,7 +8642,7 @@ sections 4.2 and 5.2]
 | RFC 3550 (RTP), not in the write-up's list of references; read for the picture | The header with its optional parts, the marker, the padding; its smallest size; where the type stands, in RTP and in RTCP; the layouts of the report types 200, 201, 202 and 204; how often to report. Also for stage A5 |
 | RFC 3711 (SRTP), named by the write-up; allowed, **read on 2026-12-22** | Answered in section 22: the derivation, the rollover count and the window, the protected RTCP packet from end to end. Also for stage A5 |
 | the document that adds AES-256 to SRTP; from memory RFC 6188 | **Not needed:** RFC 3711, section 4.3.3, defines the derivation for a 256-bit master key itself (section 22.2) |
-| RFC 7798 (HEVC in RTP), named by the write-up; allowed, read in part (sections 23.1 and 23.2) | The bits of the unit header and of the fragment byte; how a unit's header is put together again; how decoding numbers are compared when they start again from zero, and whether the units of one packet use up one number or one each; the marker bit |
+| RFC 7798 (HEVC in RTP), named by the write-up; allowed, read in part (sections 23.1, 23.2 and 25.1) | The bits of the unit header and of the fragment byte; how a unit's header is put together again; how decoding numbers are compared when they start again from zero, and whether the units of one packet use up one number or one each; the marker bit |
 | ITU-T H.265, named by the write-up | Which unit types are key pictures; where a new picture starts; the cropping of a padded height; the colour description |
 | RFC 2032, RFC 4585 and RFC 5104, named by the write-up; the last two allowed, not yet read | The layouts of the requests for a key picture and for lost packets: type 192; types 205 and 206; type 206 with format 4 |
 | the document on RTP and RTCP sharing a port; from memory RFC 5761 | How to tell them apart |
