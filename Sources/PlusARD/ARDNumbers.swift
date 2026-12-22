@@ -220,6 +220,39 @@ enum ARDNumbers {
     /// The control mode, always 1: a viewer that controls (7.4; design 3.1).
     static let controlMode: [UInt8] = [0x0a, 0x00, 0x00, 0x01]
 
+    /// The protection of media packets (22).
+    enum MediaProtection {
+        /// The two parts of a 46-byte key (22.1).
+        static let masterKeyBytes = 32
+        static let masterSaltBytes = 14
+        /// What the label is combined into, counted from the block's first
+        /// byte (22.2).
+        static let labelAt = 7
+        /// The tag at the end of every packet (22.4, 22.6).
+        static let tagBytes = 10
+        /// A media packet's header without its optional parts (22.3).
+        static let headerBytes = 12
+        /// The part of a report packet that stays readable, and the word
+        /// with its number behind it (22.6).
+        static let reportHeadBytes = 8
+        static let reportWordBytes = 4
+        static let reportEncrypted: UInt32 = 1 << 31
+    }
+
+    /// The labels of the six keys made from one 46-byte key (22.2).
+    enum MediaKeyLabel: UInt8, CaseIterable {
+        case packetKey, packetTag, packetSalt
+        case reportKey, reportTag, reportSalt
+
+        var bytes: Int {
+            switch self {
+            case .packetKey, .reportKey: return 32
+            case .packetTag, .reportTag: return 20
+            case .packetSalt, .reportSalt: return 14
+            }
+        }
+    }
+
     // MARK: Writing numbers
 
     static func append(_ value: UInt16, to bytes: inout [UInt8]) {

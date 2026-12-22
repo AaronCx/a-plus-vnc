@@ -7,8 +7,9 @@ import XCTest
 
 /// Seeded fuzzing of what PlusARD reads from a Mac (design 10.5): the
 /// challenge's reader, the opening fed a mutated login whole and cut at
-/// random, the records reader fed flipped bits and random cuts, and
-/// Standard mode's dialect, readers and decoder fed mutated vectors. Each
+/// random, the records reader fed flipped bits and random cuts, protected
+/// media packets lost, doubled, shuffled and mutated, and Standard mode's
+/// dialect, readers and decoder fed mutated vectors. Each
 /// input is named `<target>:<seed>:<case>`; a failing one prints its name,
 /// and `PLUSARD_FUZZ_ONLY=<name>` runs it alone. `PLUSARD_FUZZ_CASES` sets
 /// how many inputs each target tries (a few hundred by default).
@@ -164,6 +165,94 @@ final class ARDFuzzTests: XCTestCase {
             let cut = read(pieces: 1 + Int(random.next() % 50))
             XCTAssertTrue(whole.0 == cut.0, name)
             XCTAssertEqual(whole.1, cut.1, name)
+        }
+    }
+
+    // MARK: Protected media packets
+
+    /// Packets and reports of three sources, made by the tests' own second
+    /// way, then lost, doubled, shuffled and mutated on the way. A packet
+    /// opens to what was sent, once, exactly when a simple list of what has
+    /// been accepted says that it may; a mutated one never does.
+    func testProtectedMediaPackets() {
+        fuzz("protection") { random, name in
+            let mediaKey = (0..<46).map { _ in UInt8(truncatingIfNeeded: random.next()) }
+            let maker = PacketMaker(mediaKey: mediaKey)
+            guard let opener = PacketOpener(mediaKey: PacketProtectionTests.secret(mediaKey), sources: 3,
+                                            limits: .standard) else { return XCTFail(name) }
+            struct Sent {
+                let source: UInt32
+                let place: Int
+                let isReport: Bool
+                let clear: [UInt8]
+                let wire: [UInt8]
+            }
+            // Three sources that begin anywhere, often near the restart.
+            var next = (0..<3).map { _ in
+                random.next() % 2 == 0 ? 65_500 + Int(random.next() % 36) : Int(random.next() % 65_536)
+            }
+            var numbers = [0, 0, 0]
+            var stream: [Sent] = []
+            for _ in 0..<60 {
+                let which = Int(random.next() % 3)
+                let source = 0x1000 + UInt32(which)
+                let content = (0..<(1 + Int(random.next() % 40))).map { _ in UInt8(truncatingIfNeeded: random.next()) }
+                if random.next() % 5 == 0 {
+                    let clear = [0x80, 200, 0, 1] + PacketMaker.bytes(UInt64(source), 4) + content
+                    let number = numbers[which]
+                    numbers[which] += random.next() % 10 == 0 ? 1_500 : 1
+                    stream.append(Sent(source: source, place: number, isReport: true, clear: clear,
+                                       wire: maker.report(clear, number: UInt32(number),
+                                                          encrypted: random.next() % 4 != 0)))
+                } else {
+                    let place = next[which]
+                    let step = random.next() % 20
+                    next[which] += step == 0 ? 60_000 : step == 1 ? 1_020 : 1
+                    let count = Int(random.next() % 3)
+                    let header = PacketMaker.header(source: source, sequence: UInt16(place & 0xffff),
+                                                    first: 0x80 | UInt8(count)) + [UInt8](repeating: 7, count: 4 * count)
+                    stream.append(Sent(source: source, place: place, isReport: false, clear: header + content,
+                                       wire: maker.media(header, content, rollover: UInt32(place >> 16))))
+                }
+            }
+            for index in stream.indices {
+                stream.swapAt(index, min(stream.count - 1, index + Int(random.next() % 6)))
+            }
+            // What has been accepted, by source, media at 0 and reports at 1.
+            var accepted: [[UInt32: Set<Int>]] = [[:], [:]]
+            func mayOpen(_ sent: Sent) -> Bool {
+                guard let before = accepted[sent.isReport ? 1 : 0][sent.source], let newest = before.max() else {
+                    return sent.isReport || sent.place < 2 * 65_536
+                }
+                if sent.place <= newest { return newest - sent.place <= 1_024 && !before.contains(sent.place) }
+                if sent.isReport || sent.place - newest < 32_768 { return true }
+                // A whole restart ahead of one that has come, it looks like
+                // that one again (22.5).
+                return sent.place - newest < 98_304 && !before.contains(sent.place - 65_536)
+            }
+            func deliver(_ sent: Sent, _ bytes: [UInt8]) -> [UInt8]? {
+                var copy = bytes
+                return copy.withUnsafeMutableBytes { raw -> [UInt8]? in
+                    if sent.isReport {
+                        guard let opened = try? opener.openReport(raw) else { return nil }
+                        return Array(raw[..<opened.bytes])
+                    }
+                    guard let opened = try? opener.openMedia(raw) else { return nil }
+                    return Array(raw[..<opened.content.upperBound])
+                }
+            }
+            for sent in stream {
+                if random.next() % 8 == 0 { continue }
+                if random.next() % 3 == 0 {
+                    let changed = Self.mutate(sent.wire, &random)
+                    if changed != sent.wire { XCTAssertNil(deliver(sent, changed), name) }
+                }
+                for _ in 0..<(random.next() % 6 == 0 ? 2 : 1) {
+                    let expected = mayOpen(sent)
+                    XCTAssertEqual(deliver(sent, sent.wire), expected ? sent.clear : nil, "\(name) at \(sent.place)")
+                    if expected { accepted[sent.isReport ? 1 : 0][sent.source, default: []].insert(sent.place) }
+                }
+            }
         }
     }
 

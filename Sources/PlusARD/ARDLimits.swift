@@ -60,6 +60,18 @@ package struct ARDLimits: Sendable, Equatable {
     /// kept.
     var noticeLengthMaximum = 65_535
 
+    // MARK: Protected media packets (32.4)
+
+    /// Row 56: a UDP packet, its tag included.
+    var mediaPacketBytes = 9_216
+    /// Row 60: tags computed for one media packet, the first with the
+    /// rollover count that brings it nearest, the next with one more (22.5).
+    var mediaPacketChecks = 2
+    /// Row 61: how far behind the newest of its source a packet may be.
+    var mediaPacketWindow = 1_024
+    /// Section 22.7: the last number a report of ours is sent with.
+    var reportNumberMaximum: UInt32 = 0x7fff_ffff
+
     // MARK: The Standard session (32.2, 32.5)
 
     /// Rows 32 to 36: a unit of the layout, the extra keysyms, the input
