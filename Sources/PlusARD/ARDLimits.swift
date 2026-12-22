@@ -215,6 +215,10 @@ package struct ARDLimits: Sendable, Equatable {
     var mediaAnswerWait: UInt64 = 5_000_000_000
     var firstMediaPacketWait: UInt64 = 5_000_000_000
     var mediaSilenceWait: UInt64 = 5_000_000_000
+    /// Row 96: the same for the picture's flow alone. Row 97: a key picture
+    /// that is needed, and no packet of one comes.
+    var pictureSilenceWait: UInt64 = 10_000_000_000
+    var keyPictureWait: UInt64 = 10_000_000_000
     /// Row 94: how long a decoder that is in trouble has to show a picture
     /// from the last key picture on, before another one is asked for.
     var decoderDoubtWait: UInt64 = 200_000_000

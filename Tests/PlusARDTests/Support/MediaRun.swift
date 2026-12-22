@@ -96,6 +96,13 @@ final class MediaRun {
         carryOut(actions)
     }
 
+    /// The Mac sends so many packets of each strip while the client does not
+    /// run, and none of them finds room in its sockets.
+    func skip(packets: Int) {
+        mac.skip(packets: packets)
+        damaged.append((mac.last?.number ?? -1) + 1)
+    }
+
     func problem(_ text: String) { if problems.count < 20 { problems.append("\(text) at \((now - Self.begin) / Self.ms) ms") } }
 
     /// Until so long after the beginning.
@@ -152,17 +159,15 @@ final class MediaRun {
     }
 
     private func receive() {
-        // By flows, as two sockets are read.
+        // By flows, as two sockets are read, and the time behind both.
         let packets = road.take(until: now)
-        for flow in MediaChannel.allCases {
-            let own = packets.filter { $0.datagram.flow == flow }
-            guard let last = own.last else { continue }
-            var actions: [MediaRules.Action] = []
-            for (time, datagram) in own {
-                rules.receive(FlowPacket(bytes: datagram.bytes, arrival: time), on: flow, &actions)
+        guard !packets.isEmpty else { return }
+        act { run, actions in
+            for flow in MediaChannel.allCases {
+                for (time, datagram) in packets where datagram.flow == flow {
+                    run.rules.receive(FlowPacket(bytes: datagram.bytes, arrival: time), on: flow, &actions)
+                }
             }
-            rules.pass(to: last.time, &actions)
-            carryOut(actions)
         }
     }
 

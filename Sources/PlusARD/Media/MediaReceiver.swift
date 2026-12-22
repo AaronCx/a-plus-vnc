@@ -70,7 +70,8 @@ actor MediaReceiver {
         case noneValid(Int)
         /// Packets passed, and no whole picture came of them.
         case noPicture
-        /// Nothing valid has come for too long, reports included.
+        /// Nothing valid has come for too long, reports included, or nothing
+        /// of a key picture that is needed.
         case stopped
         /// Row 68: packets of the picture come, and none can be shown.
         case unreadable

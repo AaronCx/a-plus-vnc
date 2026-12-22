@@ -257,6 +257,16 @@ struct MediaMac {
         nextReport = time + 905_000_000
     }
 
+    /// As if it had gone on for so many packets of each strip, and nobody had
+    /// been there to see them.
+    mutating func skip(packets: Int) {
+        for place in 0..<4 as Range<UInt32> { sequences[firstSource &+ place]? += UInt64(packets) }
+        sentPackets.picture &+= UInt32(truncatingIfNeeded: packets)
+        // Not the picture behind the last one that was seen.
+        number &+= 4
+        inGroup = min(inGroup + 1, film.groups[group].count - 1)
+    }
+
     // MARK: What it sends
 
     /// When it has something to do.
