@@ -48,6 +48,11 @@ package struct ARDLimits: Sendable, Equatable {
     var mediaAnswerListEntries = 64
     /// Row 55: the lowest port a Mac may name.
     var mediaPortMinimum = 1_024
+    /// Section 18.4: the longer side of a display asked for, its pixels, and
+    /// the modes in one request (five were seen).
+    var displaySide = 3_840
+    var displayPixels = 3_840 * 2_160
+    var displayModes = 16
     /// Row 87: waiting for the key reply, and for the challenge.
     var answerWait: UInt64 = 5_000_000_000
     /// Row 87: waiting for what follows our proof, and for SecurityResult.
@@ -139,7 +144,11 @@ package struct ARDLimits: Sendable, Equatable {
     /// Row 80: a layout after a display choice, or a layout or DesktopSize
     /// after a host scale.
     var displayAnswerWait: UInt64 = 3_000_000_000
-    /// Row 88: the first layout after the follow-up.
+    /// Rows 80 and 88: a layout after a display request, for which the Mac
+    /// first makes the display; also the first one of a session.
+    var displayRequestWait: UInt64 = 5_000_000_000
+    /// Row 88: the first layout after the follow-up, in a session that began
+    /// without a display request.
     var firstLayoutWait: UInt64 = 1_000_000_000
     /// 11.3: after the first picture, an arm without a picture for this
     /// long is sent again, and after as long again the session ends.

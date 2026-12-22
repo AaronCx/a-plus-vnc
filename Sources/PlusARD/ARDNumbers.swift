@@ -120,6 +120,8 @@ enum ARDNumbers {
         /// Mac, which the notes expected as its answer and which has not
         /// been seen, ends with its record (20.7, 30 row 2).
         static let media: UInt8 = 28
+        /// Ours: the display request (18.2).
+        static let displayRequest: UInt8 = 29
         /// Ours: the host scale (17.3), automatic updates (11.2), the
         /// display choice (17.2), the clipboard watch (16.3).
         static let hostScale: UInt8 = 8
@@ -212,6 +214,20 @@ enum ARDNumbers {
         /// The two items of each property list in an answer (20.7).
         static let mediaBlobName = "avcMediaStreamNegotiatorMediaBlob"
         static let endpointInfoName = "avcMediaStreamOptionRemoteEndpointInfo"
+    }
+
+    /// The display request (18.2).
+    enum DisplayRequest {
+        static let version: UInt16 = 1
+        /// The free room for a name; its last byte is 0.
+        static let nameBytes = 120
+        /// One display's description without its modes, and one mode.
+        static let descriptionBytes = 156
+        static let modeBytes = 28
+        /// Logical points to the inch, as Apple's viewer counts them, and
+        /// the millimetres of one.
+        static let pointsPerInch = 132.0
+        static let millimetresPerInch = 25.4
     }
 
     /// The viewer description, as the table of 7.2 has Apple's viewer send
