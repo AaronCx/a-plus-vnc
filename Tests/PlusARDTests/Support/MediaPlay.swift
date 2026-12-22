@@ -16,6 +16,9 @@ final class MediaPlay: @unchecked Sendable {
         case withoutPicture
         /// It will not: two numbers in the place of an answer's (20.7).
         case refusal
+        /// The packed parts alone, as a Mac answers proposals like our own
+        /// (20.7).
+        case bare
     }
 
     /// Set before the connection.
@@ -29,7 +32,17 @@ final class MediaPlay: @unchecked Sendable {
         var offersTaken = Int.max
         /// Where the client's identifiers come from: its proposals name them.
         var names: PerChannel<UInt32>? = MediaPlay.names
+        /// The client makes its proposals itself. Then they are read as a Mac
+        /// would read them, and it listens to the identifiers they name.
+        var readsProposals = false
     }
+
+    /// For a client that is handed no proposals.
+    static let own: Habits = {
+        var habits = Habits()
+        (habits.replies, habits.names, habits.readsProposals) = ([.bare], nil, true)
+        return habits
+    }()
 
     /// What the proposals of `proposals` name, and their made-up bytes.
     static let names = PerChannel<UInt32> { $0 == .picture ? 0x0a0b_0c0d : 0x0102_0304 }
@@ -45,6 +58,7 @@ final class MediaPlay: @unchecked Sendable {
     private var isStarted = false
     private var isSilent: (@Sendable (UInt64) -> Bool)?
     private var offered: [[UInt8]] = []
+    private var proposed: [(sound: ReadProposal, picture: ReadProposal)] = []
     private var complaints: [String] = []
 
     /// `films`: what it shows on a display of so many rows of pixels. On any
@@ -72,6 +86,8 @@ final class MediaPlay: @unchecked Sendable {
             return Set(keys).count != keys.count
         }
     }
+    /// The proposals of each offer, for a Mac that reads them.
+    var proposals: [(sound: ReadProposal, picture: ReadProposal)] { locked { proposed } }
     /// What was wrong with an offer.
     var problems: [String] { locked { complaints } + fake.mac.problems }
 
@@ -107,7 +123,9 @@ final class MediaPlay: @unchecked Sendable {
                 return []
             }
             let proposals = Self.proposals
-            if message[128..<(128 + proposals.sound.count)] != proposals.sound[...]
+            if habits.readsProposals {
+                guard take(proposalsOf: message) else { return [] }
+            } else if message[128..<(128 + proposals.sound.count)] != proposals.sound[...]
                 || message.suffix(proposals.picture.count) != proposals.picture[...] {
                 complaints.append("proposals that are not ours")
             }
@@ -119,17 +137,32 @@ final class MediaPlay: @unchecked Sendable {
         }
     }
 
+    /// Under the lock. Reads both proposals out of an offer (20.3).
+    private func take(proposalsOf message: [UInt8]) -> Bool {
+        let sizes = [10, 12].map { Int(message[$0]) << 8 | Int(message[$0 + 1]) }
+        guard message.count == 220 + sizes[0] + sizes[1],
+              let sound = try? ReadProposal(Array(message[128..<(128 + sizes[0])])), sound.isSound,
+              let picture = try? ReadProposal(Array(message.suffix(sizes[1]))), !picture.isSound else {
+            complaints.append("proposals that cannot be read")
+            return false
+        }
+        proposed.append((sound, picture))
+        return true
+    }
+
     /// Under the lock.
     private func send(_ film: Film, under keys: MediaMac.Keys) {
         guard let clientPorts else { return complaints.append("an offer before the sockets are open") }
         let now = FakeMediaMac.now() + 5_000_000
         let isFirst = !isStarted
         let number = UInt64(offered.count)
+        let names = proposed.last.map { last in PerChannel { $0 == .picture ? last.picture.source : last.sound.source } }
+            ?? habits.names
         fake.change { mac in
             if let isSilent { mac.isSilent = isSilent }
             if isFirst {
                 mac.film = film
-                mac.take(keys, names: habits.names, at: now)
+                mac.take(keys, names: names, at: now)
             } else {
                 mac.restart(film: film, seed: 100 + number, at: now, keys: keys)
             }
@@ -164,6 +197,7 @@ final class MediaPlay: @unchecked Sendable {
         }
         switch reply {
         case .answer: return MediaAnswerTests.answer(list(142), list(289))
+        case .bare: return MediaAnswerTests.answer(MediaAnswerTests.bare(145), MediaAnswerTests.bare(187))
         case .withoutPicture: return MediaAnswerTests.answer(list(142), [])
         case .refusal:
             // What stood behind the two numbers was not written down.

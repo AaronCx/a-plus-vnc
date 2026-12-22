@@ -127,8 +127,8 @@ final class ARDAttempts: AttemptPolicy {
             // first offer (29.5).
             let memory = self.memory
             let tools = mediaTools
-            let proposals = configuration.mediaProposals
             let isVideoWanted = !basic && configuration.highPerformance && memory.now.offersVideo
+            let proposals = isVideoWanted ? configuration.mediaProposals ?? tools.propose() : nil
             let encodings = basic ? ARDNumbers.basicEncodings : ARDNumbers.standardEncodings
             var dialect = StandardDialect.make(limits: limits, rfbLimits: rfbLimits, clipboard: configuration.clipboard)
             var makeSession: RFBLink.SessionFactory = {

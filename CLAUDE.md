@@ -287,8 +287,9 @@ High Performance against a real Mac, by its owner or with the owner's leave.
 It is the only live test that leaves this machine: it takes the Mac's own
 address in numbers and refuses a loopback one, because video needs a direct
 path. The README, "Trying it against a real Mac", has its command, its files
-and what it prints. Never put a proposal, an address or its output into the
-repository.
+and what it prints. The client makes its own proposals; proposals recorded
+from Apple's viewer hold the data of the computer that made them, so never
+put one, an address or the test's output into the repository.
 
 By hand, optimised, before a change to `MediaFlow.swift`: what a flow loses
 while its consumer is away, on the loopback. The lines that begin `bench-row:`

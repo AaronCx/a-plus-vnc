@@ -1,5 +1,6 @@
 import Foundation
 import RemoteCore
+import Synchronization
 import VideoToolbox
 import XCTest
 @testable import PlusARD
@@ -133,6 +134,73 @@ final class HighPerformanceTests: XCTestCase {
         session.finish()
     }
 
+    /// What an app gets: nothing is handed in, and the client proposes what
+    /// it has made itself. The Mac here reads it with the tests' own reader,
+    /// listens to the two identifiers it finds, and answers in the short form.
+    func testAClientWithNoProposalsFromOutsideMakesItsOwn() throws {
+        XCTAssertNil(PlusARDConfiguration(host: "mac.example.invalid").mediaProposals)
+        let session = VideoSession(MediaPlay.own, proposals: nil, prepare: { mac, _ in
+            mac.displays = 2
+            mac.pointsOfTheOthers = (64, 96)
+        })
+        session.connectWithVideo()
+        session.waitUntilTheMacHearsUs()
+        XCTAssertTrue(session.watcher.stats.notes.contains {
+            $0.code == "media.announcement" && $0.detail == "answer, options 1, sound 145 bytes, picture 187 bytes"
+        }, "\(session.watcher.stats.notes)")
+        // Another size is another offer with the same two proposals (27).
+        XCTAssertTrue(session.backend.chooseDisplay(8))
+        session.wait { $0.screen.shown == .video(width: 128, height: 192) }
+        let proposals = session.play.proposals
+        XCTAssertEqual(proposals.count, 2)
+        let (first, second) = (try XCTUnwrap(proposals.first), try XCTUnwrap(proposals.last))
+        XCTAssertNotEqual(first.sound.source, first.picture.source)
+        XCTAssertNotEqual(first.sound.call, first.picture.call)
+        XCTAssertEqual([first.sound.source, first.picture.source], [second.sound.source, second.picture.source])
+        XCTAssertEqual([first.sound.call, first.picture.call], [second.sound.call, second.picture.call])
+        // Neither the identifiers nor the calls are in what is logged.
+        for text in session.watcher.stats.notes.map(\.detail) {
+            for secret in ["\(first.sound.source)", "\(first.picture.source)", first.sound.call, first.picture.call] {
+                XCTAssertFalse(text.contains(secret), text)
+            }
+        }
+        session.finish()
+    }
+
+    /// Another connection of the same client is another client to the Mac.
+    func testAConnectionMadeAnewProposesUnderOtherIdentifiers() throws {
+        let session = VideoSession(MediaPlay.own, proposals: nil, displaySize: Self.tall)
+        session.connect { $0.isVideoOn && $0.screen.shown == .video(width: 128, height: 192) }
+        // 18.5: a turn is a new connection.
+        XCTAssertTrue(session.backend.askForDisplay(Self.wide))
+        session.wait { $0.macs.count == 2 && $0.play.offers == 1 }
+        let made = try session.macs.map { try XCTUnwrap($0.media?.proposals.first) }
+        XCTAssertEqual(Set(made.flatMap { [$0.sound.source, $0.picture.source] }).count, 4)
+        XCTAssertEqual(Set(made.flatMap { [$0.sound.call, $0.picture.call] }).count, 4)
+        session.finish()
+    }
+
+    /// What is handed in goes before what the client could make, and a client
+    /// that wants no video makes nothing.
+    func testProposalsAreMadeOnlyWhenTheyAreNeeded() {
+        let made = Mutex(0)
+        let propose: @Sendable () -> MediaProposals? = {
+            made.withLock { $0 += 1 }
+            return .own()
+        }
+        let handed = VideoSession(propose: propose)
+        handed.connectWithVideo()
+        handed.finish()
+        let off = VideoSession(proposals: nil, propose: propose, isOn: false)
+        off.connect { $0.screen.isShowingSurface }
+        off.finish()
+        XCTAssertEqual(made.withLock { $0 }, 0)
+        let own = VideoSession(MediaPlay.own, proposals: nil, propose: propose)
+        own.connectWithVideo()
+        own.finish()
+        XCTAssertEqual(made.withLock { $0 }, 1)
+    }
+
     func testWithoutIdentifiersTheyAreLearnedFromTheMac() {
         var proposals = MediaPlay.proposals
         proposals.names = nil
@@ -209,7 +277,7 @@ final class HighPerformanceTests: XCTestCase {
             ("not now", .unavailable, "High Performance is not available at the moment; using Standard",
              { VideoSession(answer: .notNow(-12_903)) }),
             ("no proposals", .unavailable, "High Performance is not available at the moment; using Standard",
-             { VideoSession(proposals: nil) }),
+             { VideoSession(proposals: nil, propose: { nil }) }),
         ]
         for (name, reason, sentence, make) in cases {
             let session = make()

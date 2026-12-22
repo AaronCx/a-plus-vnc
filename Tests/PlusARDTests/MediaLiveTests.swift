@@ -7,12 +7,13 @@ import XCTest
 /// High Performance against a real Mac, by hand, by its owner or with the
 /// owner's leave (README, "Trying it against a real Mac").
 ///
-/// Skipped, and reported as skipped, unless the Mac, the login file and the
-/// file of proposals are all named (`MediaLiveSettings`). It signs in once,
-/// shows Standard mode, offers video, watches it, asks for the displays it
-/// was told to ask for, and closes. It sends no key, no pointer event, no
-/// clipboard text and no display choice of its own, and prints what
-/// `MediaProbe` says in lines that begin `live-media:`.
+/// Skipped, and reported as skipped, unless the Mac and the login file are
+/// both named (`MediaLiveSettings`). It signs in once, shows Standard mode,
+/// offers video with the client's own proposals or with those of a file,
+/// watches it, asks for the displays it was told to ask for, and closes. It
+/// sends no key, no pointer event, no clipboard text and no display choice
+/// of its own, and prints what `MediaProbe` says in lines that begin
+/// `live-media:`.
 ///
 /// The rest of this file runs everywhere: the reader of the settings, and the
 /// same probe against a Mac that the tests play.
@@ -20,8 +21,7 @@ import XCTest
 final class MediaLiveTests: XCTestCase {
     func testARealMacShowsVideo() throws {
         guard let settings = try MediaLiveSettings.read(ProcessInfo.processInfo.environment) else {
-            throw XCTSkip("\(MediaLiveSettings.mac), \(MediaLiveSettings.login) and \(MediaLiveSettings.proposals) "
-                + "are not all set: no Mac to try.")
+            throw XCTSkip("\(MediaLiveSettings.mac) and \(MediaLiveSettings.login) are not both set: no Mac to try.")
         }
         let probe = MediaProbe(settings) { line in
             print("live-media: \(line)")
@@ -38,7 +38,7 @@ final class MediaLiveTests: XCTestCase {
     // MARK: The same probe, here
 
     func testTheProbeTellsAWholeSessionWithoutAnAddressOrASecret() throws {
-        let play = MediaPlay()
+        let play = MediaPlay(MediaPlay.own)
         let fake = FakeMac(password: "pass-w8")
         fake.points = (64, 64)
         fake.media = play
@@ -53,7 +53,6 @@ final class MediaLiveTests: XCTestCase {
                                probe: { $0(.yes) }, makeDecoder: decoder.maker, opened: { play.opened($0) })
         let settings = MediaLiveSettings(host: "127.0.0.1", port: mac.port,
                                          credential: .usernamePassword(username: "user-q7", password: "pass-w8"),
-                                         proposals: MediaPlay.proposals,
                                          displays: [RemotePixelSize(width: 128, height: 192),
                                                     RemotePixelSize(width: 128, height: 128)], seconds: 5)
         var lines: [String] = []
@@ -68,7 +67,9 @@ final class MediaLiveTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(lines.filter { $0.contains("; rectangles ") }.count, 3, text)
         let offer = try XCTUnwrap(fake.seen.first { $0.first == 28 })
-        for secret in ["127.0.0.1", "user-q7", "pass-w8", "\(MediaPlay.names.picture)",
+        let proposed = try XCTUnwrap(play.proposals.first)
+        for secret in ["127.0.0.1", "user-q7", "pass-w8", "\(proposed.picture.source)", "\(proposed.sound.source)",
+                       proposed.picture.call, proposed.sound.call,
                        offer[36..<40].map { String(format: "%02x", $0) }.joined()] {
             XCTAssertFalse(text.contains(secret), "\(secret) in\n\(text)")
         }
@@ -97,7 +98,7 @@ final class MediaLiveTests: XCTestCase {
         return try MediaLiveSettings.read(all.compactMapValues { $0 })
     }
 
-    func testTheSettingsAreReadAndWithoutOneOfThreeThereAreNone() throws {
+    func testTheSettingsAreReadAndWithoutTheMacOrTheLoginThereAreNone() throws {
         let settings = try XCTUnwrap(try read([MediaLiveSettings.displays: "2000x1408,1408x2000",
                                                MediaLiveSettings.seconds: "90"]))
         XCTAssertEqual(settings.host, "192.0.2.7")
@@ -109,10 +110,12 @@ final class MediaLiveTests: XCTestCase {
         XCTAssertEqual(settings.seconds, 90)
         XCTAssertEqual(try read([MediaLiveSettings.mac: "[2001:db8::7]:5901"])?.host, "2001:db8::7")
         let nameless = try file(#"{"sound": "AQID", "picture": "BA=="}"#)
-        XCTAssertNil(try XCTUnwrap(try read([MediaLiveSettings.proposals: nameless])).proposals.names)
-        for name in [MediaLiveSettings.mac, MediaLiveSettings.login, MediaLiveSettings.proposals] {
-            XCTAssertNil(try read([name: nil]))
-            XCTAssertNil(try read([name: ""]))
+        let others = try XCTUnwrap(try read([MediaLiveSettings.proposals: nameless])?.proposals)
+        XCTAssertNil(others.names)
+        // Without the file the client proposes its own.
+        for nothing in [nil, ""] as [String?] {
+            XCTAssertNil(try XCTUnwrap(try read([MediaLiveSettings.proposals: nothing])).proposals)
+            for name in [MediaLiveSettings.mac, MediaLiveSettings.login] { XCTAssertNil(try read([name: nothing])) }
         }
     }
 

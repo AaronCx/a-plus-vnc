@@ -18,6 +18,8 @@ struct MediaTools: Sendable {
     var makeDecoder: DecoderMaker = VideoToolboxSession.hardware
     /// Is told of each receiver, before its first offer leaves.
     var opened: @Sendable (MediaReceiver) -> Void = { _ in }
+    /// Makes the proposals of a connection when none are handed in.
+    var propose: @Sendable () -> MediaProposals? = { .own() }
 }
 
 /// What a Standard session leaves for the next one of the same backend, so
