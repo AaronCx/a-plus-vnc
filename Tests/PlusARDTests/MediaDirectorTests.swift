@@ -135,6 +135,10 @@ final class MediaDirectorTests: XCTestCase {
         }
     }
 
+    private func notes(_ effects: [SessionEffect]) -> [String] {
+        effects.compactMap { if case .note(let note) = $0 { "\(note.code): \(note.detail)" } else { nil } }
+    }
+
     /// Offers, and nothing else.
     private func offers(_ effects: [SessionEffect]) -> Int { words(effects).filter { $0.hasPrefix("offer") }.count }
 
@@ -472,6 +476,61 @@ final class MediaDirectorTests: XCTestCase {
         XCTAssertEqual(offers(bench.layout((1_440, 900), (1_000, 600), current: 2)), 1)
         _ = bench.hear(.firstPicture)
         XCTAssertEqual(bench.director.stage, .showing)
+    }
+
+    /// Also when it names what the offer was for, display and size: the Mac has
+    /// been asked for a display since, and the video before that is over.
+    func testTheSameDisplayBehindOurChoiceIsOfferedForAgainUnlessItsPictureIsHere() {
+        let sizes = ((1_440, 900), (1_000, 600))
+        let bench = Bench()
+        bench.offer(sizes.0, sizes.1)
+        _ = bench.session.ownerRequested(.display(2), bench.context)
+        XCTAssertEqual(offers(bench.layout(sizes.0, sizes.1, current: 1)), 1)
+        XCTAssertEqual(offers(bench.layout(sizes.0, sizes.1, current: 1)), 0, "nobody asked for this one")
+    }
+
+    /// While the Mac owes us a display the first offer waits: with the one that
+    /// goes the Mac would end the video of it, before its first picture. It goes
+    /// out for what is there afterwards, also when the Mac does not answer.
+    func testTheFirstOfferWaitsForADisplayWeAskedFor() {
+        for isAnswered in [true, false] {
+            for asked in ["before the picture", "while the decoder is asked for"] {
+                let name = "\(isAnswered), \(asked)"
+                let bench = Bench()
+                bench.start((1_440, 900), (1_000, 600))
+                if asked != "before the picture" { _ = bench.session.pictureShown(bench.context) }
+                XCTAssertEqual(words(bench.session.ownerRequested(.display(2), bench.context)).first, "send 13", name)
+                if asked == "before the picture" { _ = bench.session.pictureShown(bench.context) }
+                XCTAssertEqual(offers(bench.hear(.probed(.yes))), 0, name)
+                XCTAssertEqual(bench.director.stage, .waiting, name)
+                bench.now += Self.second
+                let answer = isAnswered ? bench.layout((1_440, 900), (1_000, 600), current: 2)
+                    : bench.fire(StandardSession.Timer.displayAnswer)
+                XCTAssertEqual(offers(answer), 0, name)
+                let offer = bench.hear(.probed(.yes))
+                XCTAssertEqual(offers(offer), 1, name)
+                XCTAssertTrue(notes(offer).contains { $0.hasSuffix(isAnswered ? "for 2000x1200" : "for 2880x1800") },
+                              "\(name) \(notes(offer))")
+                // One that comes later has its own.
+                bench.now += 5 * Self.second
+                _ = bench.hear(.firstPicture)
+                XCTAssertEqual(offers(bench.layout((1_440, 900), (1_000, 600), current: isAnswered ? 1 : 2)), 1, name)
+            }
+        }
+    }
+
+    /// Nor does it wait for one that the start asked for (row 22): that one is
+    /// here before the first arm.
+    func testADisplayThatTheStartAskedForHoldsNothingUp() {
+        let bench = Bench()
+        _ = bench.session.begin(bench.context)
+        let sizes = ((8_000, 1_000), (1_000, 8_000))
+        XCTAssertTrue(words(bench.layout(sizes.0, sizes.1)).contains("send 13"), "too large together")
+        for _ in 0..<2 { _ = bench.layout(sizes.0, sizes.1, current: 1) }
+        XCTAssertEqual(bench.session.stage, .armed)
+        _ = bench.session.pictureBegan(bench.context)
+        _ = bench.session.pictureShown(bench.context)
+        XCTAssertEqual(offers(bench.hear(.probed(.yes))), 1)
     }
 
     /// 27: whose video it is counts as much as its size.

@@ -111,8 +111,9 @@ final class MediaDirector {
     private var showingSince: UInt64 = 0
     /// A layout came meanwhile.
     private var hasLayoutWaiting = false
-    /// The receiver was told that the display changes, and since then neither
-    /// that it stays nor of a new offer.
+    /// The Mac was asked for another display, or another size, and has not
+    /// answered: the receiver knows, if there is one, and the first offer
+    /// waits.
     private var isNewDisplayExpected = false
     /// When offers for a display that changed were made, for row 70.
     private var rounds: [UInt64] = []
@@ -181,8 +182,9 @@ final class MediaDirector {
 
     /// Both sockets, and then the offer (21.2, item 2).
     private func open(_ context: SessionContext) -> [SessionEffect] {
-        // The layout can have become one without a size meanwhile.
-        guard let size = videoSize else {
+        // The layout can have become one without a size meanwhile. And with a
+        // display that goes the Mac would end the video of it (27).
+        guard let size = videoSize, !isNewDisplayExpected else {
             stage = .waiting
             return []
         }
@@ -274,7 +276,8 @@ final class MediaDirector {
     /// The session has read a layout, after its first arm.
     func layoutCame(_ context: SessionContext) -> [SessionEffect] {
         switch stage {
-        case .waiting:
+        case .waiting, .probing:
+            isNewDisplayExpected = false
             return consider(context)
         case .offered, .showing:
             // While an offer is without its picture a layout only waits,
@@ -283,7 +286,7 @@ final class MediaDirector {
             guard isWithoutPicture, !isNewDisplayExpected else { return follow(context) }
             hasLayoutWaiting = true
             return []
-        case .probing, .over:
+        case .over:
             return []
         }
     }
@@ -294,14 +297,10 @@ final class MediaDirector {
     /// Video of the display in the newest layout (27).
     private func follow(_ context: SessionContext) -> [SessionEffect] {
         hasLayoutWaiting = false
-        guard let wanted = videoSize else {
-            displayStays()
-            return []
-        }
+        guard let wanted = videoSize else { return displayStays(context) }
         // The same size says nothing: with its display the Mac ends its video.
         guard wanted != size || shownDisplay != display || isWithoutPicture && isNewDisplayExpected else {
-            displayStays()
-            return [.cancelTimer(Timer.nextRound)]
+            return displayStays(context) + [.cancelTimer(Timer.nextRound)]
         }
         // From here to the picture of the new display nothing has to come.
         displayWillChange()
@@ -321,17 +320,18 @@ final class MediaDirector {
 
     /// The Mac is about to be asked for another display, or another size.
     func displayWillChange() {
-        guard let receiver, !isNewDisplayExpected else { return }
+        guard !isNewDisplayExpected else { return }
         isNewDisplayExpected = true
-        receiver.expectNewDisplay()
+        receiver?.expectNewDisplay()
     }
 
     /// It has sent no layout in time, or one that changes nothing for the
     /// video.
-    func displayStays() {
-        guard isNewDisplayExpected else { return }
+    func displayStays(_ context: SessionContext) -> [SessionEffect] {
+        guard isNewDisplayExpected else { return [] }
         isNewDisplayExpected = false
         receiver?.keepDisplay()
+        return consider(context)
     }
 
     // MARK: What comes back
