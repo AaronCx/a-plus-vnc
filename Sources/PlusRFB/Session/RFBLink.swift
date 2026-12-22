@@ -204,6 +204,15 @@ package actor RFBLink {
     /// follows when the stream has ended.
     func stop() {
         if outcome == nil { outcome = .ended }
+        // What the owner did before the close is given to the stream now,
+        // not when the write before it has been taken: the releases of held
+        // keys, for one, which the close in order (rfb.md 19, row 36) then
+        // brings to the host. Not in the handshake: a login that is given
+        // up says no more.
+        while phase == .running, !waiting.isEmpty {
+            inFlight = 0
+            write()
+        }
         close()
     }
 

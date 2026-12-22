@@ -136,6 +136,15 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     /// Answers the choice of all displays with a layout too. Whether a real
     /// Mac does is not known (17.2).
     var answersAllDisplays = false
+    /// While set, no write of the client's is reported as sent, as on a
+    /// link that is held up. Only with the lock held.
+    private var isHeldUp = false
+
+    func holdUp() {
+        lock.lock()
+        defer { lock.unlock() }
+        isHeldUp = true
+    }
 
     static var primeBytes: [UInt8] {
         // ard.md 5.6, copied here from the notes at run time.
@@ -182,7 +191,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         lock.lock()
         let piece = [UInt8](bytes)
         record.writes.append(piece)
-        if let queue, let handler, !ended { queue.async { handler(.sent(piece.count)) } }
+        if let queue, let handler, !ended, !isHeldUp { queue.async { handler(.sent(piece.count)) } }
         inbox += piece
         while !closing, step() {}
         flush()
