@@ -664,9 +664,12 @@ final class StandardSessionTests: XCTestCase {
         for choice in 1...2 {
             let updates = watcher.stats.updates
             XCTAssertTrue(backend.chooseDisplay(nil))
-            // The notice, the main display asked for, and a picture of it.
+            // The notice, the main display asked for, the session armed for
+            // it, and a picture. Without the arming a picture still on its
+            // way from before would do, and the next choice would come while
+            // the main display is awaited.
             watcher.wait { (watcher.modes.count == 2 + choice && mac.seen.filter { $0 == main }.count == 1 + choice
-                && watcher.stats.updates > updates) || watcher.end != nil || watcher.modes.last?.name != "Standard" }
+                && mac.automaticUpdates == 1 + choice && watcher.stats.updates > updates) || watcher.end != nil || watcher.modes.last?.name != "Standard" }
             XCTAssertEqual(mac.seen.filter { $0 == main }.count, 1 + choice)
         }
         XCTAssertEqual(watcher.modes.map(\.name), ["Standard", "Standard", "Standard", "Standard"])
