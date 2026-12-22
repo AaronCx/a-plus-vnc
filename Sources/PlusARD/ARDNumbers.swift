@@ -191,6 +191,13 @@ enum ARDNumbers {
 
     /// The media offer, and what the Mac says with encoding 1010 (20).
     enum MediaExchange {
+        /// The version Apple's viewer was seen to send (20.4).
+        static let offerVersion: UInt16 = 3
+        /// The offer in front of its identifier (20.3).
+        static let offerHeadBytes = 20
+        static let identifierBytes = 16
+        /// One media key (20.5): a master key and its salt (22.1).
+        static let keyBytes = MediaProtection.masterKeyBytes + MediaProtection.masterSaltBytes
         /// The four bytes behind the length field of 1010: the ports a Mac
         /// names before any offer (20.1), and its answer to one (20.7).
         static let portsVersion: UInt32 = 0x0001_0001
