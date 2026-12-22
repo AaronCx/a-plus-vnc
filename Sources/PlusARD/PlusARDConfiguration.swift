@@ -73,12 +73,12 @@ public struct PlusARDConfiguration: Sendable, Equatable {
     /// of them, or when video ends, the session goes on in Standard mode and
     /// `RemoteSessionMode.videoFailure` says why.
     ///
-    /// **It does nothing yet in an app.** What the client has to propose to
-    /// a Mac is not part of the package, so every session with this on says
-    /// `unavailable`.
+    /// What the client proposes to the Mac says nothing about the device or
+    /// about who holds it. It was tried with one Mac; the README says how far
+    /// that goes.
     public var highPerformance: Bool
-    /// What is proposed: handed in from outside until the package has its
-    /// own.
+    /// What is proposed in place of the client's own proposals: for tests,
+    /// and for trying others against a Mac.
     package var mediaProposals: MediaProposals?
     /// The size in pixels of a display that the Mac makes for the session
     /// and shows in place of its own (docs/protocol/ard.md 18), or nil.

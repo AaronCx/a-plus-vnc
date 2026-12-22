@@ -62,13 +62,15 @@ final class VideoSession {
     let decoder = ScriptedDecoder()
 
     /// `habits`: what the Mac of each connection does with offers, the last
-    /// one again when they run out. `prepare`: anything else about that Mac,
-    /// with its number from 0. `makeMac`: the Mac itself, for one that is not
-    /// as it should be. `noWay`: how the connection of this number, counted
-    /// from 0 with those that reach no Mac, ends before it has begun.
+    /// one again when they run out. `proposals`: nil for a client that makes
+    /// its own, with `propose`. `prepare`: anything else about that Mac, with
+    /// its number from 0. `makeMac`: the Mac itself, for one that is not as it
+    /// should be. `noWay`: how the connection of this number, counted from 0
+    /// with those that reach no Mac, ends before it has begun.
     init(_ habits: MediaPlay.Habits..., limits: ARDLimits = .patient, screen: ScreenRecorder = ScreenRecorder(),
          path: RemoteStreamPath? = LoopbackKind.ipv4.path, proposals: MediaProposals? = MediaPlay.proposals,
-         isOn: Bool = true, displaySize: RemotePixelSize? = nil, films: [Int: Film] = MediaPlay.films,
+         propose: @escaping @Sendable () -> MediaProposals? = MediaTools().propose, isOn: Bool = true,
+         displaySize: RemotePixelSize? = nil, films: [Int: Film] = MediaPlay.films,
          answer: DecoderProbe.Answer = .yes, make: DecoderMaker? = nil,
          mode: PlusARDConfiguration.Mode = .automatic, options: RFBOptions = .patient,
          prepare: @escaping @Sendable (FakeMac, Int) -> Void = { _, _ in },
@@ -86,7 +88,8 @@ final class VideoSession {
                                macPorts: { shared.macs.last!.media!.ports }, probe: { told in
                                    shared.asked()
                                    told(answer)
-                               }, makeDecoder: make ?? decoder.maker, opened: { shared.add($0) })
+                               }, makeDecoder: make ?? decoder.maker, opened: { shared.add($0) },
+                               propose: propose)
         let all = habits.isEmpty ? [MediaPlay.Habits()] : habits
         backend = PlusARDBackend(configuration: configuration, options: options, limits: limits, mediaTools: tools) {
             if let end = noWay(shared.next()) { return DeadEnd(end) }

@@ -12,7 +12,7 @@ called `PlusRemote`.
 |---|---|---|
 | `RemoteCore` | The interface every backend is written against: connection state, input events, keysyms, the keyboard layer, frame surfaces, statistics. | In use by a+Terminal. |
 | `PlusRFB` | Our own RFB (VNC) client. | A whole client, written from `docs/protocol/rfb.md`. In a+Terminal's test builds, behind a switch; not in an App Store build yet. It has: no login, the VNC password, and the account login of a Mac (security type 30, with our own small integer arithmetic); Raw, CopyRect, Hextile and ZRLE; pointer shapes; changes of size; the clipboard. Still to come: Tight with JPEG, continuous updates, and asking a host for a size. |
-| `PlusARD` | Our own Apple Screen Sharing client. | Written from `docs/protocol/ard.md`, for Standard mode. In a+Terminal's test builds, behind a switch of its own; not in an App Store build. It has: the login of type 33, Apple's encrypted records, the basic session (a still picture refreshed by requests), Standard mode with moving pictures, the cursor, input, the Mac's clipboard and the choice of displays, the attempt policy with the way back to the basic session, and new tries when a Mac closes before its greeting. High Performance, the Mac's screen as video, is written and tested against a Mac that the tests play, but no app can use it yet: see [High Performance](#high-performance). Still to come: what it proposes to a Mac, sound, and what `docs/protocol/ard.md` 35 still asks of real Macs. |
+| `PlusARD` | Our own Apple Screen Sharing client. | Written from `docs/protocol/ard.md`, for Standard mode. In a+Terminal's test builds, behind a switch of its own; not in an App Store build. It has: the login of type 33, Apple's encrypted records, the basic session (a still picture refreshed by requests), Standard mode with moving pictures, the cursor, input, the Mac's clipboard and the choice of displays, the attempt policy with the way back to the basic session, and new tries when a Mac closes before its greeting. High Performance, the Mac's screen as video, is written, off by default, and has shown the video of one real Mac: see [High Performance](#high-performance). Still to come: sound, and what `docs/protocol/ard.md` 35 still asks of real Macs. |
 
 ## Using it
 
@@ -233,7 +233,7 @@ host, so that no user-interface framework is needed to describe either.
   `RemoteVideoPicture.Strip` has `pixels` (a `CVPixelBuffer`), `firstRow`
   and `rowCount`, set through `init(pixels:firstRow:rowCount:)`;
   `RemoteVideoPicture.Matrix` is `itu601`, `itu709` or `itu2020`. `PlusARD`
-  makes such pictures, once it can offer video in an app.
+  makes such pictures.
 - `RemotePixelSize`: a size in whole pixels. `init(width:height:)`, `width`
   and `height`.
 
@@ -337,10 +337,8 @@ In the module `PlusARD`:
 
 Apple's name for a Mac's screen sent as video over UDP, instead of rectangles
 over TCP. `PlusARDConfiguration.highPerformance` turns it on; it is off by
-default. **In an app it does nothing yet:** the package has no proposal of its
-own to make to a Mac, so every session with it on says `unavailable` and goes
-on in Standard mode. What follows is what the client does with proposals
-handed to it from outside, as its tests do.
+default. It is young, and has been tried with one Mac: read what is proved,
+below, before you turn it on for anybody.
 
 A session starts in Standard mode. After its first picture the client offers
 video, and the first whole picture of it takes the screen's place
@@ -360,6 +358,14 @@ stopped, the new connection offers it once more, and its login does not count.
 The login for a display that turns (below) does not count either.
 `docs/protocol/ard.md` 29.4 and 29.5 have every step, wait and reason.
 
+What the client proposes to the Mac, for the sound and for the picture, it
+makes itself (`docs/protocol/ard.md` 20.6): fixed numbers, and random
+identifiers that are drawn anew for each connection. Apple's viewer also
+names the model of its computer, the version of its system and its clock
+there. This client leaves them out: its proposals say nothing about the device
+or about who holds it. When the system's random generator fails there is no
+proposal, and the session says `unavailable`.
+
 What it needs and does not do:
 
 - A frame sink whose `canShowVideo` is true.
@@ -367,18 +373,32 @@ What it needs and does not do:
   loopback address it is not tried. A forward that ends on another machine
   looks direct, and there only the waits find out.
 - UDP ports 5900 and 5901, open in both directions between the two.
-- A device that decodes HEVC with 4:4:4 colour in hardware.
-- Sound is received and counted, and not played.
+- A device that decodes HEVC with 4:4:4 colour in hardware. The Mac can send
+  4:2:0 too; the client does not ask for it.
+- A network that carries the video: up to 60 Mbit/s, the limit that the client
+  names. There is no setting for a slower one.
+- Sound, about 21 kbit/s, is received and counted, and not played. No clean
+  way to tell the Mac to leave it out is known.
 - When the display turns from lying to upright, the client connects again.
 - The host scale is not sent again for a display the Mac makes during the
   session.
 
-**Not proved against a real Mac.** The waits, the rules for lost packets, the
-media's keys and the way back rest on `docs/protocol/ard.md` and were tested
-against a Mac that the tests play, over the loopback. That the offer goes out
-only after the first picture, and that rectangles come back only in a new
-connection, was seen on one Mac (`docs/protocol/ard.md` 33.15). Open above
-all: a Mac with several displays, and how a real network treats the ports.
+**Seen with one real Mac,** with Apple silicon and macOS 27.3, over a local
+network, on 2026-12-22, in sessions of some seconds. Their proposals were made
+by a script of ours and not by the package, and differed from the package's in
+some fields. The sessions went over from Standard mode to video. In the one
+that was timed, the first packet came 0.6 seconds after the offer, and 404
+pictures of 2880 by 1800 pixels were shown in 7.1 seconds. When the client
+makes its offer, and that it leaves by a new connection, follows from what
+this Mac did (`docs/protocol/ard.md` 33.15). An offer with the fields and
+numbers of the package's own, sent by the script, brought video too (33.14).
+
+**Not tried with any:** the proposals that the package makes itself; another
+Mac or version of macOS, and what one says that cannot do it; several
+displays; a session of minutes; a slow network, a gap in one, a router or a
+tunnel. The waits, the rules for lost packets and the tries after a gap rest
+on `docs/protocol/ard.md` and were tested against a Mac that the tests play,
+over the loopback.
 
 ### Trying it against a real Mac
 
@@ -391,21 +411,22 @@ text.
 ```sh
 PLUSARD_LIVE_MEDIA_MAC=<the Mac's address>:5900 \
 PLUSRFB_LIVE_MAC_LOGIN=<path of the login file> \
-PLUSARD_LIVE_PROPOSALS=<path of the proposals> \
 PLUSARD_LIVE_DISPLAY=2000x1408,1600x1152 PLUSARD_LIVE_SECONDS=60 \
 swift test --filter MediaLiveTests/testARealMacShowsVideo
 ```
 
 - The address is in numbers, `[...]` around one of IPv6, and never one of the
   loopback: a direct path is what is tried.
-- The login file has two lines, the account's name and its password.
-- The file of proposals is JSON:
+- The login file has two lines, the account's name and its password. It
+  belongs to the user who runs the test, has mode 600 and is kept outside this
+  folder. Anything else is refused before a connection is made.
+- The client offers its own proposals. `PLUSARD_LIVE_PROPOSALS=<path>` is
+  optional and names a file with others to try in their place, kept like the
+  login file, in JSON:
   `{"sound": "<base64>", "picture": "<base64>", "soundName": <number>, "pictureName": <number>}`.
   The two names are the identifiers inside the proposals; leave both out if
-  they are not known. The package has none to give you, and none may be put
-  into this repository.
-- Both files belong to the user who runs the test, have mode 600 and are kept
-  outside this folder. Anything else is refused before a connection is made.
+  they are not known. No such file may be put into this repository: proposals
+  recorded from Apple's viewer name the computer that made them.
 - `PLUSARD_LIVE_DISPLAY` is optional: sizes in pixels of displays to ask the
   Mac for. The first leads the session, the others follow at equal
   distances. `PLUSARD_LIVE_SECONDS` is optional too, from 5 to 3600.
@@ -414,7 +435,7 @@ Lines that begin `live-media:` say each step with its time, and every second
 the counters: pictures shown, rectangles, packets, what was refused, late or
 lost, key pictures asked for, and what each socket took and dropped. They
 name no address, no account, no key and no byte of a proposal. Without the
-first three variables the test is skipped, and a skip is not a pass.
+first two variables the test is skipped, and a skip is not a pass.
 
 ## Where the protocol knowledge comes from
 

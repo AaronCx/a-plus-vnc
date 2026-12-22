@@ -14,7 +14,8 @@ struct MediaLiveSettings {
     static let mac = "PLUSARD_LIVE_MEDIA_MAC"
     /// The login file of the other live tests: two lines, name and password.
     static let login = "PLUSRFB_LIVE_MAC_LOGIN"
-    /// What to propose: a file of JSON, `{"sound": "<base64>", "picture":
+    /// Optional: what to propose in place of the client's own proposals, for
+    /// trying others. A file of JSON, `{"sound": "<base64>", "picture":
     /// "<base64>", "soundName": <number>, "pictureName": <number>}`. The two
     /// names are the identifiers inside the proposals, and can be left out.
     static let proposals = "PLUSARD_LIVE_PROPOSALS"
@@ -28,24 +29,26 @@ struct MediaLiveSettings {
     var host: String
     var port: Int
     var credential: RemoteCredential
-    var proposals: MediaProposals
+    /// Nil for the client's own.
+    var proposals: MediaProposals?
     var displays: [RemotePixelSize] = []
     var seconds = 20
 
     struct Refusal: Error, CustomStringConvertible, Equatable { let description: String }
 
-    /// Nil when one of the three it needs is not set.
+    /// Nil when one of the two it needs is not set.
     static func read(_ environment: [String: String]) throws -> MediaLiveSettings? {
         func value(_ name: String) -> String? { environment[name].flatMap { $0.isEmpty ? nil : $0 } }
-        guard let mac = value(mac), let login = value(login), let proposals = value(proposals) else { return nil }
+        guard let mac = value(mac), let login = value(login) else { return nil }
         guard let (host, port) = address(mac) else {
             throw Refusal(description: "\(Self.mac) has to be another computer's address in numbers and a port, such "
                 + "as <address>:5900 or [<address>]:5900. Nothing was connected to.")
         }
-        let (account, offered) = (try OwnerFile.read(login, named: Self.login),
-                                  try OwnerFile.read(proposals, named: Self.proposals))
-        var settings = MediaLiveSettings(host: host, port: port, credential: try credential(in: account),
-                                         proposals: try Self.proposals(in: offered))
+        var settings = MediaLiveSettings(host: host, port: port,
+                                         credential: try credential(in: OwnerFile.read(login, named: Self.login)))
+        if let file = value(proposals) {
+            settings.proposals = try proposals(in: OwnerFile.read(file, named: proposals))
+        }
         if let list = value(displays) {
             settings.displays = try list.split(separator: ",", omittingEmptySubsequences: false).map { text in
                 let sides = text.split(separator: "x", omittingEmptySubsequences: false).map { Int($0) }

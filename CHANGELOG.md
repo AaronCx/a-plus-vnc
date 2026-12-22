@@ -16,9 +16,15 @@ listed here.
   Apple's High Performance mode: the Mac's screen as video over UDP. The
   session begins in Standard mode, goes over when the first whole picture of
   the video is there, and comes back by itself when video does not start or
-  ends. It does nothing in an app yet: the package has no proposal of its own
-  to make to a Mac, and a session with it on says so. Nothing of it has been
-  tried against a real Mac (README, "High Performance").
+  ends. One real Mac has sent it video, at sixty pictures a second; the way
+  back has only been tested against a Mac that the tests play (README, "High
+  Performance").
+- `PlusARD`: a session with `highPerformance` on makes its own proposals to the
+  Mac, so it no longer says `unavailable` in every app. They hold fixed
+  numbers and random identifiers, new ones for each connection, and nothing
+  about the device, its system, the program or the time
+  (`docs/protocol/ard.md` 20.6). A Mac answers them in a shorter form than it
+  answers Apple's viewer, and the client reads both (20.7).
 - `RemoteCore`: `RemoteSessionMode.videoFailure`, a
   `RemoteSessionMode.VideoFailure`, says why a session shows no video although
   it was asked for, beside the sentence in `notice`. The new parameter of the
