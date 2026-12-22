@@ -33,7 +33,7 @@ package has to decide.
 | A1 | Can be written, every message of it. Each step has worked on a real Mac: scratch programs of ours, made from these notes, logged in with type 33, opened the key change, read the Mac's records and had their requests answered (sections 33.6 to 33.8). That was seven accepted logins, the relay's own of section 33.8 among them, but all with one account on one Mac, and what Apple's viewer sends is known from one version of it. The SRP standard confirms the group and the shape of the arithmetic, and says what a client must check (section 5.12). What another macOS does differently is the open part (E2, E9) |
 | A2 | Can be written, with the pictures plain VNC has. A picture that moves has come in ZRLE and in the zlib picture, by itself after the automatic updates message, in one compression stream for the session; the cursor has come as RFB's own shape and as Apple's; the first display layouts, the host scale and the order of a whole Standard session of Apple's viewer have been recorded (sections 33.7 and 33.8); and our own start, with our list, was sent to a Mac and brought the layout, Apple's cursor and pictures, whose ZRLE tiles were decoded in memory, with a compact pixel of 3 bytes and the bytes of red and blue moving as the format moves them; nobody looked at a picture (section 33.9). What has not been tried yet is everything the client sends when a person types, points or copies, a second display, and a Mac that locks (section 35.2 has the list). Apple's adaptive tiles (section 12.6), which Apple's viewer lives on in Standard mode, its three reduced pictures (section 12.5) and the message that asks for the clipboard (section 16.3) cannot be written: their layouts are not known |
 | A3 | Can be written. Which sizes and shapes a Mac accepts is not known (section 18.4) |
-| A4 | Cannot be written yet. The content of the proposals is not known (section 20.6), and several published standards have to be read first (section 36). That an iPhone decodes the video in hardware, and fast enough, has been measured on one phone (section 25.2) |
+| A4 | Can be written but for one thing: what is in the packed part of the two proposals is not known (section 20.6), so our client cannot make an offer of its own yet. The published standards behind the packets are allowed, and each is read when its part is written (section 36). That an iPhone decodes the video in hardware, and fast enough, has been measured on one phone (section 25.2) |
 | A5 | As A4, and the parameters of the sound are not known either (section 28.1) |
 
 [inferred from the sections named]
@@ -4166,6 +4166,16 @@ it is a multiple of 16, and the strips carry no padding (section 24.3). [own
 observation, 2026-12-22, our first High Performance sessions; inferred; our
 choice]
 
+**Widths that are no multiple of 16 are untried.** The three widths at which
+the video was measured, 3840, 2880 and 2000, are all multiples of 16, and so
+are the 1408 and 1600 asked for since. Our client rounds a width to an even
+number only. If a Mac should round the width of a strip up, as it does with
+the height, the strip is wider than the video, and row 67 of section 32 ends
+the video: the person gets Standard and not a wrong picture. E27 asks for such
+a width before anybody relies on it. [own observation, 2026-12-22, our first
+High Performance sessions; own observation, 2026-12-22, our later High
+Performance sessions; inferred]
+
 ### 18.5 Changing the size in mid-session
 
 The pane has a new shape, and the client sends another display request. There
@@ -5197,7 +5207,7 @@ When a packet is late, the client waits for it for at most the time of section
 | Range | full range: decoders give the pixel format `444f`, 8 bits, two planes, full range | (seen) [write-up, section 10.7; own capture, 2026-12-22, Apple's viewer in a High Performance session; scratch check, 2026-12-22] |
 | Colour matrix and primaries | the matrix of ITU-R 709, the primaries P3 with the white D65, the curve of sRGB, by the parameter sets of a Mac (section 34.10). The write-up does not mention them | [own capture, 2026-12-22, Apple's viewer in a High Performance session; scratch check, 2026-12-22, macOS 27.2.1 on an M4: what the system reads out of these sets] |
 | A High Dynamic Range picture | not mentioned for media. A mode in the display request has a bit for it (section 18.2) | [write-up, section 7.2; needs our own observation] |
-| Parameter sets | in the video itself, sent with the key picture at the start and after each size change; one set of three for all four strips, in front of the strips 1, 2 and 3 (the beginning of strip 0 was not recorded) | (seen) [write-up, section 10.9; own capture, 2026-12-22, Apple's viewer in a High Performance session; own observation, 2026-12-22, our first High Performance sessions] |
+| Parameter sets | in the video itself, sent with the key picture at the start and after each size change; one set of three for all four strips, in front of each of the four strips (the beginning of strip 0 is missing from the recording; in our own sessions the sets stood there too) | (seen) [write-up, section 10.9; own capture, 2026-12-22, Apple's viewer in a High Performance session; own observation, 2026-12-22, our first High Performance sessions] |
 
 ### 24.2 Four strips
 
@@ -5215,9 +5225,10 @@ that runs past ffffffff stays in order. [our choice]
 a key picture; the other three begin beside it with predicted units that refer
 to it (section 23.2). One decoder, fed with the strips of all four in the
 order of their decoding numbers, decoded all 1,714 strips of a session in
-which nothing was lost. (E38) [own capture, 2026-12-22, Apple's viewer in a
-High Performance session; own observation, 2026-12-22, our first High
-Performance sessions]
+which nothing was lost: 428 whole pictures, and the first two strips of the
+next, in the middle of which our program stopped reading. (E38) [own capture,
+2026-12-22, Apple's viewer in a High Performance session; own observation,
+2026-12-22, our first High Performance sessions]
 
 **A strip that is absent is a hole, and never means "unchanged".** The Mac
 sends all four strips of every picture: each one that was absent in the
@@ -5231,6 +5242,17 @@ picture (section 26.3), and does not put the old rows in its place and call
 the picture whole. [own capture, 2026-12-22, Apple's viewer in a High
 Performance session; own observation, 2026-12-22, our first High Performance
 sessions; inferred that the tiny strips are the unchanged ones; our choice]
+
+**A third case is the last picture before a still screen.** If its last strip,
+or the end of one, is lost, nothing comes that could go past it: a still
+screen sends no picture packets (section 29.4), for 5.9 seconds once. The
+sequence numbers show no gap, no next picture begins, and the old rows would
+stay on the screen until something moves. It is no rare case: 73 of the 1,809
+recorded pictures lacked strip 3 or its end. So when no packet of the picture
+has come from any source for 200 milliseconds (section 32, row 63) and the
+newest picture lacks a strip or the end of one, the client takes that for a
+loss too, and asks for a key picture. [own capture, 2026-12-22, Apple's viewer
+in a High Performance session; inferred; our choice]
 
 The strips are **not** independent. A strip may be predicted from pictures
 that came from another source. So: (seen) [write-up, section 10.7]
@@ -5365,8 +5387,10 @@ of the key picture's units, and with the same time stamp on every sample.
 
 ### 25.2 Will an iPhone do it?
 
-That is the open question that can stop stage A4. (Q44, E40) [needs our own
-observation]
+One does: section 25.5 has what was measured on one phone. It was the question
+that could have stopped stage A4, and it is still asked on every other phone,
+because nothing public answers it. (Q44, E40) [own observation, 2026-12-22, an
+iPhone's decoder; inferred]
 
 - Apple's headers name no 4:4:4 profile for HEVC. The nearest is an encoder's
   4:2:2 profile. Nothing in them says that an iPhone decodes 4:4:4, and
@@ -5453,6 +5477,7 @@ Performance sessions, for all of this section unless a note says otherwise]
   the strips of all four sources. It ran in hardware, and gave 4:4:4 pictures
   of 8 bits in full range, each of the size of a strip.
 - Without loss everything was decoded: 1,714 strips of 1,714, of 2000 by 352.
+  Those are 428 whole pictures and half of one, with which the file ends.
 - The first strip that was missing brought -12909 for the next one and for
   every strip after it, of all four sources, until a key picture came. That is
   the second row of the table in section 25.4, and shows that the four depend
@@ -5974,12 +5999,19 @@ and then the video went on as before; the sound's packets and the Mac's
 reports had not stopped. So "a valid packet" in the table is any packet that
 passes its check, reports and sound included, on either flow, and the picture
 alone may be silent for as long as it likes. With the sound switched off
-(section 28.4) only the reports may be left, one a second. The recorded
-session lost three of them in a row, and 4.2 seconds went by between two that
-arrived; one more lost, and a Mac that is well would have run into the 5
-seconds. So this wait is tight on a bad network, and E39 has to look at it.
-[own capture, 2026-12-22, Apple's viewer in a High Performance session;
-inferred; our choice]
+(section 28.4) only the reports may be left, one a second on each flow. On the
+picture's flow alone the recorded session lost three of them in a row, and 4.2
+seconds went by between two that arrived. The wait counts both flows, and
+across the two the longest silence between reports was 3.10 seconds. So on
+that network the 5 seconds had room to spare, though not much, and E39 has to
+look at a worse one. [own capture, 2026-12-22, Apple's viewer in a High
+Performance session; inferred; our choice]
+
+**After a second display request the picture's silence is expected** (section
+27). From the request to the layout row 80 of section 32 counts, and from the
+layout to the first whole picture of the new size row 74; "media worked and
+stopped" does not. [own observation, 2026-12-22, our later High Performance
+sessions; our choice]
 
 ## 30. What the early stages must leave room for
 
@@ -6202,7 +6234,7 @@ Every number here can change when a real session has been seen. [our choice]
 
 | # | Value from the Mac | Bound | Beyond it |
 |---|---|---|---|
-| 51 | length of the announcement rectangle (section 20.1) | the field's own range; read and skipped. Below 10 nothing is read from it | skip |
+| 51 | length of the announcement rectangle (section 20.1) | the field's own range. When it ends in front of the picture's port, or its two first numbers are not 1 and 1, nothing is read from it | skip |
 | 52 | length of a media answer | at most the record that holds it; the block lengths in it must add up to it exactly | log, take nothing from it |
 | 53 | a property list in the answer, and the packed part in it | the list: at most 16 KiB and 64 entries, one flat dictionary; the packed part, unpacked: 64 KiB of output, at most 8 levels deep, at most 256 fields | log, take nothing from it |
 | 54 | media answers | one for each offer we sent, and 4 more in a session | ignore the rest |
@@ -6214,11 +6246,11 @@ Every number here can change when a real session has been seen. [our choice]
 | 60 | work for packets that fail | 2 checks per packet. Failures are counted and do nothing else | drop |
 | 61 | age of a packet | not more than 1,024 sequence numbers behind the newest of its source | drop |
 | 62 | jump ahead | any. More than 1,024 ahead throws away what was waiting and asks for a key picture |  |
-| 63 | waiting for a late packet | 50 milliseconds. Together 4,096 packets or 8 MiB, whichever comes first | treat as lost |
+| 63 | waiting for a late packet | 50 milliseconds. Together 4,096 packets or 8 MiB, whichever comes first. When no packet of the picture comes any more: 200 milliseconds before an unfinished picture is given up (section 24.2) | treat as lost |
 | 64 | one unit put together from pieces | 4 MiB | drop the unit, ask for a key picture |
 | 65 | one picture of one strip | 64 units, 4 MiB | the same |
 | 66 | parameter sets | 4 KiB each; 16 in all | drop the set |
-| 67 | size of a strip, before a decoder is made | width equal to that of the video; height between a quarter of the height of the video and that plus 64 rows; the video itself within the framebuffer limits of `rfb.md`, section 19, row 5. The size of the video is the display's logical size times its own scale, never the layout's size in pixels, which a host scale changes (section 24.3) | fall back |
+| 67 | size of a strip, before a decoder is made | width equal to that of the video; height between a quarter of the height of the video and that plus 64 rows; the video itself within the framebuffer limits of `rfb.md`, section 19, row 5. The size of the video is the display's logical size times its own scale, never the layout's size in pixels, which a host scale changes (section 24.3). Seen at three widths, all multiples of 16; whether a Mac widens the strips of another one is not known (section 18.4) | fall back |
 | 68 | decoder errors | 2 seconds in a row without one decoded picture, with requests going out | fall back |
 | 69 | pictures in the decoder | 8; new ones wait | no error |
 | 70 | layouts that change the size of the video (section 24.3) | one round at a time, at most one a second; after 10 in one minute the size stays | Standard for the session |
@@ -8070,7 +8102,8 @@ observation, 2026-12-13, a whole screen; inferred]
    second prime would send every new user of such a Mac to type 30 (section
    5.6). It needs no password, and by what we saw no real account.
 4. The variations of E5, the four tries of section 7.2 among them.
-5. Without a Mac: E40, which can stop stage A4. E36 needs no code of ours.
+5. For stage A4, E37: what is in the packed part of a proposal. Nothing else
+   stops that stage any more (section 20.6).
 
 **What still stops the first two stages.** Stage A1: nothing stops its code.
 E4, E5, E6 and E7 have each been done as far as their rows say (sections 33.6
