@@ -47,9 +47,9 @@ final class MediaAnswerTests: XCTestCase {
 
     // MARK: The refusal
 
-    /// 20.7 and 33.15: the Mac's no is known by its first two numbers, 3 and 1.
+    /// 20.7: the Mac's no is known by its first two numbers, 3 and 1.
     func testARefusalIsKnownByItsTwoNumbers() {
-        XCTAssertEqual(MediaPlay.data(.refusal).count, 20)
+        XCTAssertEqual(MediaPlay.data(.refusal).count, 16)
         for bytes in [MediaPlay.data(.refusal), [0, 4, 0, 3, 0, 1], [0, 6, 0, 3, 0, 1, 9, 9]] as [[UInt8]] {
             XCTAssertEqual(read(bytes), .refusal, "\(bytes.count)")
             XCTAssertEqual("\(read(bytes))", "refused")

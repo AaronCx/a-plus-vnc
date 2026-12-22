@@ -545,6 +545,10 @@ final class FakeMediaMac: Sendable {
 
     var mac: MediaMac { state.withLock { $0.mac } }
     func change(_ body: (inout MediaMac) -> Void) { state.withLock { body(&$0.mac) } }
+    /// From now on these do not arrive.
+    func loses(_ isLost: @escaping @Sendable (MediaMac.Datagram) -> Bool) {
+        state.withLock { $0.road.fate = { datagram, _ in isLost(datagram) ? .lost : .arrives } }
+    }
 
     /// Sends to these ports from now on, until `stop`. Like the Mac it does
     /// not wait to hear from the client (21.2).

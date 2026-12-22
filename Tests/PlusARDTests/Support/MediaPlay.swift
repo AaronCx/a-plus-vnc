@@ -200,8 +200,9 @@ final class MediaPlay: @unchecked Sendable {
         case .bare: return MediaAnswerTests.answer(MediaAnswerTests.bare(145), MediaAnswerTests.bare(187))
         case .withoutPicture: return MediaAnswerTests.answer(list(142), [])
         case .refusal:
-            // What stood behind the two numbers was not written down.
-            return [0, 18, 0, 3, 0, 1] + [UInt8](repeating: 0, count: 14)
+            // 16 bytes. What a Mac has behind the two numbers was not
+            // written down.
+            return [0, 14, 0, 3, 0, 1] + [UInt8](repeating: 0, count: 10)
         case .nonsense:
             var data = MediaAnswerTests.answer(list(142), list(289))
             // The sound's block says that it is longer than it is.
