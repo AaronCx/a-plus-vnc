@@ -112,6 +112,22 @@ final class ReportPacketsTests: XCTestCase {
         XCTAssertEqual(read(names + vectors["sender report"]!), [expected])
     }
 
+    /// The Mac's own reports have one block, which names the source it listens
+    /// to: ours (26.5).
+    func testTheSenderReportNamesTheOneItHears() throws {
+        var report = try vector("sender report")
+        XCTAssertNil(read(report)?.first?.about)
+        report[0] = 0x81
+        report[3] = 12
+        report += [0x5e, 0x1f, 0x0a, 0x0b] + [UInt8](repeating: 0xff, count: 20)
+        XCTAssertEqual(read(report)?.first?.about, us)
+        XCTAssertEqual(read(report)?.first?.packets, 1_000)
+        // Of two blocks the first.
+        report[0] = 0x82
+        report[3] = 18
+        XCTAssertEqual(read(report + [UInt8](repeating: 0, count: 24))?.first?.about, us)
+    }
+
     func testReportsThatDoNotAddUp() throws {
         let report = try vector("sender report")
         for count in 0..<report.count { XCTAssertNil(read(Array(report[..<count])), "\(count)") }
@@ -192,6 +208,39 @@ final class ReportPacketsTests: XCTestCase {
         block = reception.blocks(at: 0)[0]
         XCTAssertEqual(block.lost, -1)
         XCTAssertEqual(block.lostShare, 0)
+    }
+
+    /// The numbers left out between those that came, all sources together:
+    /// never below zero, and never less again because a source has gone.
+    func testWhatIsLostInAll() {
+        var reception = Reception()
+        XCTAssertEqual(reception.lost, 0)
+        for sequence in [10, 11, 13, 14] as [UInt16] { reception.count(packet(sequence), at: 0) }
+        for sequence in [7, 9] as [UInt16] { reception.count(packet(sequence, source: 1), at: 0) }
+        XCTAssertEqual(reception.lost, 2)
+        reception.count(packet(12), at: 0)
+        XCTAssertEqual(reception.lost, 1)
+        // One from before the first that was heard opens a hole of its own.
+        reception.count(packet(8), at: 0)
+        XCTAssertEqual(reception.lost, 2)
+        for _ in 0..<5 { reception.count(packet(8), at: 0) }
+        XCTAssertEqual(reception.lost, 1)
+        for source in 20..<28 as Range<UInt32> { reception.count(packet(1, source: source), at: 1) }
+        XCTAssertNil(reception.numbers(of: 1))
+        XCTAssertEqual(reception.lost, 1)
+    }
+
+    /// One count over the end of the sequence numbers, in both directions.
+    func testTheNumbersOfASource() {
+        var reception = Reception()
+        XCTAssertNil(reception.numbers(of: mac))
+        reception.count(packet(1), at: 0)
+        XCTAssertEqual(reception.numbers(of: mac), Reception.Numbers(lowest: 0x1_0001, highest: 0x1_0001))
+        reception.count(packet(0xffff), at: 0)
+        reception.count(packet(3), at: 0)
+        reception.count(packet(2), at: 0)
+        XCTAssertEqual(reception.numbers(of: mac), Reception.Numbers(lowest: 0xffff, highest: 0x1_0003))
+        XCTAssertEqual(reception.lost, 1)
     }
 
     func testTheHighestNumberCountsItsRounds() {
