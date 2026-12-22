@@ -1,10 +1,13 @@
 # Changelog
 
-Changes to the package's public API and behaviour, newest first. The package
-has no release yet; the first tag will be `0.1.0`. Until then the public API
-can change in any commit, and each change is listed here.
+Changes to the package's public API and behaviour, newest first. Before
+version 1.0 the public API can change with any version, and each change is
+listed here.
 
-## Unreleased
+## 0.1.0 (2026-12-21)
+
+The first release. The entries below were written while the package grew
+inside a+Terminal, so "before" means an earlier state of that repository.
 
 - `PlusRFB` and `PlusARD`: no new try of a host that closes before its first
   byte begins later than 20 seconds after the first one. Before, a host that
