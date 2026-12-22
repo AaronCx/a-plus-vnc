@@ -69,6 +69,8 @@ final class BackendCoreTests: XCTestCase {
     /// Records states and modes in one order.
     private final class Recorder: RemoteDesktopBackendDelegate {
         private(set) var lines: [String] = []
+        /// Called inside the owner's call, after the line was noted.
+        var onMode: (() -> Void)?
         func backend(_ backend: any RemoteDesktopBackend, didChangeState state: RemoteConnectionState) {
             lines.append("state \(state)")
         }
@@ -81,6 +83,7 @@ final class BackendCoreTests: XCTestCase {
         func backend(_ backend: any RemoteDesktopBackend, didMovePointerTo position: CGPoint) {}
         func backend(_ backend: any RemoteDesktopBackend, didChangeMode mode: RemoteSessionMode) {
             lines.append("mode \(mode.name) \(mode.notice ?? "")")
+            onMode?()
         }
     }
 
@@ -318,6 +321,29 @@ final class BackendCoreTests: XCTestCase {
             wait { recorder.lines.last?.hasPrefix("state disconnected") == true }
             XCTAssertEqual(queue.asked.count, 2 * tries, "a host that closes after \(seconds) s")
             XCTAssertEqual(policy.failures, [.closedBeforeGreeting, .closedBeforeGreeting])
+        }
+    }
+
+    /// The app sleeps during a wait and wakes long after it: the wait's end
+    /// is late, and no try follows it.
+    func testNoTryBeginsWhenTheWaitEndsTooLate() {
+        for (seconds, tries) in [(0, 2), (19, 2), (21, 1), (600, 1)] as [(UInt64, Int)] {
+            let clock = HandClock()
+            var options = RFBOptions.standard
+            options.clock = { clock.now }
+            let (backend, recorder, queue, sink) = plainBackend((0..<2).map { _ in ScriptedStream([Self.closed]) },
+                                                                waits: [1], options: options)
+            recorder.onMode = { clock.advance(seconds: seconds) }
+            backend.connect()
+            wait { recorder.lines.last?.hasPrefix("state disconnected") == true }
+            let error = RemoteBackendError(.connection, message: "example.invalid closed the connection each time before "
+                                           + "it answered. Try again in a moment.")
+            XCTAssertEqual(recorder.lines, ["state connecting", tryingAgain,
+                                            "state \(RemoteConnectionState.disconnected(error))"], "\(seconds) s")
+            XCTAssertEqual(queue.asked.count, tries, "\(seconds) s")
+            // The sink keeps the last attempt's picture until the owner closes.
+            backend.disconnect()
+            XCTAssertEqual(sink.recorded, Array(repeating: [.attach, .detach], count: tries).flatMap { $0 })
         }
     }
 

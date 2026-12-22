@@ -362,10 +362,16 @@ package final class BackendCore {
         let limits = options.limits
         guard greetingTries < limits.greetingWaits.count else { return nil }
         let wait = limits.greetingWaits[greetingTries]
+        return mayTryAgain(in: wait) ? wait : nil
+    }
+
+    /// Whether a try that begins `wait` milliseconds from now is still
+    /// within the time for them.
+    private func mayTryAgain(in wait: Int) -> Bool {
         let now = options.clock()
         let passed = now > greetingTriesBeganAt ? now - greetingTriesBeganAt : 0
-        let time = UInt64(max(0, limits.greetingTrySeconds)) * 1_000_000_000
-        return passed + UInt64(max(0, wait)) * 1_000_000 <= time ? wait : nil
+        let time = UInt64(max(0, options.limits.greetingTrySeconds)) * 1_000_000_000
+        return passed + UInt64(max(0, wait)) * 1_000_000 <= time
     }
 
     /// The attempt in hand once more, `wait` milliseconds from now. Not an
@@ -381,6 +387,8 @@ package final class BackendCore {
             MainActor.assumeIsolated {
                 guard let self, self.isWaiting, attempt == self.attempt else { return }
                 self.isWaiting = false
+                // An app that slept meanwhile wakes long after the wait.
+                guard self.mayTryAgain(in: 0) else { return self.ended(.closedBeforeGreeting) }
                 _ = self.begin(self.parts)
                 self.link?.post { $0.start() }
             }
