@@ -160,6 +160,22 @@ enum ARDNumbers {
         static let desktopSize: Int32 = -223
     }
 
+    /// What tells the packets of a media flow apart, in their first two
+    /// bytes (21.1, 23.1).
+    enum MediaType {
+        static let version: UInt8 = 2
+        static let picture: UInt8 = 100
+        static let sound: UInt8 = 101
+        /// The units of their time stamps in a second (23.1).
+        static let pictureClock = 24_000.0
+        static let soundClock = 48_000.0
+        /// Every picture is so many strips, each from a source of its own
+        /// (24.2).
+        static let strips = 4
+        /// Apple's old request for a key picture, and the other reports.
+        static func isReport(_ type: UInt8) -> Bool { type == 192 || (200...207).contains(type) }
+    }
+
     /// The list of the basic session, the first step of the way back
     /// (29.3).
     static let basicEncodings: [Int32] = [6, 1, 0]
