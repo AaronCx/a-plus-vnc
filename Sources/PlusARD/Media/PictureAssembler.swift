@@ -171,8 +171,16 @@ struct PictureAssembler {
         var isNeeded = followsLoss
         for picture in pictures { isNeeded = picture.isBroken || isNeeded && !picture.hasKey }
         return isNeeded || sources.contains {
-            $0.isAstray || $0.next == .behindHole && place($0.id) != nil
+            ($0.isAstray || $0.next == .behindHole && place($0.id) != nil) && !isAwaited($0.id)
         }
+    }
+
+    /// Whether a strip of this source is still to come for a key picture that
+    /// is here. Then what was in front of it does not matter, and the wait for
+    /// that picture says whether the strip is lost.
+    private func isAwaited(_ id: UInt32) -> Bool {
+        guard let place = place(id) else { return false }
+        return pictures.contains { $0.hasKey && $0.parts[place].isMissing }
     }
 
     /// The source to ask for one: the first of the group (24.2). Before

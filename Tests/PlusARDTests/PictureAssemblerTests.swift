@@ -536,6 +536,42 @@ final class PictureAssemblerTests: XCTestCase {
         XCTAssertEqual(run.taken(), whole(5))
     }
 
+    /// The end of a strip is missing, and a key picture has made that good
+    /// before the wait for it is over. The same source's strip of the key
+    /// picture is still on its way: until that is lost as well, nobody has to
+    /// ask.
+    func testAHoleInFrontOfAStripThatAKeyPictureWaitsFor() {
+        for comes in [true, false] {
+            var run = started()
+            run.picture(lost: [0])
+            run.picture()
+            run.pass(50)
+            // The second of three packets of a strip at place 2.
+            let broken = run.maker.picture(sizes: [[1_500], [1_500], [2_500], [1_500]])
+            let piece = broken.firstIndex { $0.place == 2 }! + 1
+            run.send(broken.indices.filter { $0 != piece }.map { broken[$0] })
+            XCTAssertTrue(run.assembler.needsKeyPicture)
+            run.pass(16)
+            let key = run.maker.picture(key: true)
+            run.send(key.filter { $0.place != 2 })
+            XCTAssertFalse(run.assembler.needsKeyPicture)
+            _ = run.taken()
+            run.pass(40)
+            XCTAssertFalse(run.assembler.needsKeyPicture)
+            XCTAssertEqual(run.taken(), [])
+            if comes {
+                run.send(key.filter { $0.place == 2 })
+                XCTAssertEqual(run.taken(), ["5.2", "5.3", "5 whole"])
+                run.picture()
+                XCTAssertEqual(run.taken(), whole(6))
+            } else {
+                run.pass(160)
+                XCTAssertEqual(run.taken(), ["absent", "5.3!", "5 broken"])
+                XCTAssertTrue(run.assembler.needsKeyPicture)
+            }
+        }
+    }
+
     /// Whether the strip behind a hole has its beginning shows in its first
     /// unit.
     func testAStripBehindAHoleWithoutItsBeginning() {
