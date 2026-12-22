@@ -13,6 +13,8 @@ inside a+Terminal, so "before" means an earlier state of that repository.
   quality, begins 1 second after the last session with it at the earliest.
   Before, it was made at once; a Mac could greet it, hang up, and give no
   greeting for 7 seconds or more (`docs/protocol/ard.md` 33.10).
+- `PlusARD`: the mode's notice for a computer that did not answer as a Mac
+  does says that the password may go to it.
 - `PlusRFB` and `PlusARD`: a host that closes with nothing sent but its
   greeting is tried again like one that sends nothing. Before, the
   connection ended with "The host closed the connection while choosing a
