@@ -37,7 +37,7 @@ test_targets='PlusARDTests PlusRFBTests RemoteCoreTests'
 # Modules a source, test or script file may import. Extend it in the commit
 # that needs the framework; a module that is not Apple's or ours never goes
 # here.
-allowed_imports='CommonCrypto CoreGraphics CryptoKit Foundation IOSurface Network PlusARD PlusRFB RemoteCore Security Synchronization XCTest zlib'
+allowed_imports='CommonCrypto CoreGraphics CoreVideo CryptoKit Foundation IOSurface Network PlusARD PlusRFB RemoteCore Security Synchronization XCTest zlib'
 forbidden_sources='LibVNC TigerVNC noVNC UltraVNC Marionette iShareScreen Pippin OrchardScreen OpenScreens'
 
 fail=0

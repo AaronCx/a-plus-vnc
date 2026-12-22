@@ -204,7 +204,21 @@ host, so that no user-interface framework is needed to describe either.
   `framebufferDidUpdate(_:x:y:width:height:source:)`,
   `framebufferUpdateDidEnd(source:)` and `detach(source:)`. The frame calls
   come from the backend's decoding thread; a frame on screen is always one
-  whole update.
+  whole update. For a host that sends its screen as video: `canShowVideo`,
+  the sink's word that it can show that, `videoPictureDidArrive(_:source:)`
+  and `videoDidEnd(source:)`. These three have default implementations: the
+  word is false, and the calls, which are then never made, do nothing.
+- `RemoteVideoPicture`: one whole picture of a video stream, still in the
+  decoder's own buffers and colours. `pixelWidth`, `pixelHeight`, `strips`
+  (up to `maximumStripCount`, four, from the top down), `matrix`,
+  `isFullRange`, `timeStamp` (the host's own) and `arrivalTime` (on the
+  system's uptime clock). Its
+  `init(pixelWidth:pixelHeight:strips:matrix:timeStamp:arrivalTime:)` gives
+  nil for strips that do not cover the picture. A
+  `RemoteVideoPicture.Strip` has `pixels` (a `CVPixelBuffer`), `firstRow`
+  and `rowCount`, set through `init(pixels:firstRow:rowCount:)`;
+  `RemoteVideoPicture.Matrix` is `itu601`, `itu709` or `itu2020`. No backend
+  makes such pictures yet.
 - `RemotePixelSize`: a size in whole pixels. `init(width:height:)`, `width`
   and `height`.
 
