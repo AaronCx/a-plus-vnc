@@ -339,6 +339,96 @@ final class StripDecoderTests: XCTestCase {
         XCTAssertEqual(run.told.first, "key fellBehind")
     }
 
+    /// When the key picture is the oldest strip that waits, nothing is before
+    /// it that could be let go, and the marks hold all the same. So they do
+    /// when it is too much by itself.
+    func testTheMarksHoldBehindAKeyPictureThatWaits() {
+        let run = StripRun()
+        run.send(1, key: true)
+        run.send(2)
+        run.send(3, key: true)
+        for picture in 4...18 { run.send(picture) }
+        XCTAssertEqual(run.told, [], "8 inside and 64 waiting are within the marks")
+        run.send(19)
+        XCTAssertEqual(run.told, Array(repeating: "key fellBehind", count: 4))
+        run.forget()
+        run.answerAtOnce()
+        run.script.finishAll()
+        run.send(20, key: true)
+        XCTAssertEqual(run.told, ["picture 1", "picture 2", "picture 20"])
+        XCTAssertEqual(run.script.tags, ([1, 2, 20] as [Int]).flatMap { picture in
+            (0..<4).map { StripRun.tag(picture, $0) }
+        }, "nothing of what waited is tried")
+
+        var limits = ARDLimits.standard
+        limits.stripBytesWaiting = 10_000
+        let heavy = StripRun(limits: limits)
+        heavy.send(1, key: true)
+        for picture in 2...3 { heavy.send(picture) }
+        heavy.send(4, [0], key: true, padding: 10_000)
+        XCTAssertEqual(heavy.told, ["key fellBehind"])
+    }
+
+    /// A decoder that takes strips and gives none back. As long as key
+    /// pictures come there is always a newer one to go on at and nothing to
+    /// ask for, and the last picture would stand for good without a word.
+    /// Falling behind is trouble all the same (row 68), so that ends, as it
+    /// does when no key picture comes.
+    func testADecoderThatNeverAnswersEndsVideo() {
+        for keyEvery in [15, 1_000] {
+            let run = StripRun()
+            run.answerAtOnce()
+            run.send(0, key: true)
+            run.settle()
+            run.script.answer(nil)
+            // Three seconds at 60 pictures a second.
+            for picture in 1...180 {
+                run.pass(milliseconds: 17)
+                run.send(picture, key: picture % keyEvery == 0)
+            }
+            XCTAssertEqual(run.told.filter { $0 != "key fellBehind" },
+                           ["picture 0", "failed unreadable(PlusARD.StripDecoder.Trouble.fellBehind)"],
+                           "a key picture every \(keyEvery)")
+            XCTAssertEqual(run.told.contains("key fellBehind"), keyEvery == 1_000, "asked for only when none is there")
+            XCTAssertEqual(run.script.ended, [0], "the decoder is let go")
+        }
+    }
+
+    /// A phone that is too slow for the stream is no such decoder. It gets
+    /// through a quarter of the strips, and once through none for a second
+    /// and a half: it falls behind again and again, and each whole picture in
+    /// between begins the time anew. When it is fast again, it is as if
+    /// nothing had been.
+    func testADecoderThatIsOnlyTooSlowGoesOn() {
+        // Key pictures that come by themselves, and one that comes half a
+        // second after it was asked for.
+        for comeByThemselves in [true, false] {
+            let run = StripRun()
+            var keyPicture: Int? = 0
+            var toldBefore = 0
+            for picture in 0..<900 {
+                if picture == 800 {
+                    run.answerAtOnce()
+                    run.script.finishAll()
+                }
+                let isKey = comeByThemselves ? picture % 15 == 0 : picture == keyPicture
+                run.send(picture, key: isKey)
+                if isKey { keyPicture = nil }
+                if !(300..<390).contains(picture), run.script.inside > 0 { run.script.finish() }
+                let told = run.told
+                if told[toldBefore...].contains("key fellBehind") { keyPicture = keyPicture ?? picture + 30 }
+                toldBefore = told.count
+                run.pass(milliseconds: 17)
+            }
+            let told = run.told
+            XCTAssertFalse(told.contains { $0.hasPrefix("failed") }, "\(told.last ?? "")")
+            XCTAssertEqual(Set(told.filter { !$0.hasPrefix("picture") }), comeByThemselves ? [] : ["key fellBehind"])
+            let shown = run.pictures.map { Int($0.timeStamp) }
+            XCTAssertLessThan(shown.filter { $0 < 800 }.count, 400, "it was too slow")
+            XCTAssertEqual(shown.suffix(50), Array(850..<900), "every one of the last")
+        }
+    }
+
     // MARK: Parameter sets (25.1, row 66)
 
     func testStripsBeforeTheParameterSetsAskForAKeyPicture() {
