@@ -33,8 +33,8 @@ package has to decide.
 | A1 | Can be written, every message of it. Each step has worked on a real Mac: scratch programs of ours, made from these notes, logged in with type 33, opened the key change, read the Mac's records and had their requests answered (sections 33.6 to 33.8). That was seven accepted logins, the relay's own of section 33.8 among them, but all with one account on one Mac, and what Apple's viewer sends is known from one version of it. The SRP standard confirms the group and the shape of the arithmetic, and says what a client must check (section 5.12). What another macOS does differently is the open part (E2, E9) |
 | A2 | Can be written, with the pictures plain VNC has. A picture that moves has come in ZRLE and in the zlib picture, by itself after the automatic updates message, in one compression stream for the session; the cursor has come as RFB's own shape and as Apple's; the first display layouts, the host scale and the order of a whole Standard session of Apple's viewer have been recorded (sections 33.7 and 33.8); and our own start, with our list, was sent to a Mac and brought the layout, Apple's cursor and pictures, whose ZRLE tiles were decoded in memory, with a compact pixel of 3 bytes and the bytes of red and blue moving as the format moves them; nobody looked at a picture (section 33.9). What has not been tried yet is everything the client sends when a person types, points or copies, a second display, and a Mac that locks (section 35.2 has the list). Apple's adaptive tiles (section 12.6), which Apple's viewer lives on in Standard mode, its three reduced pictures (section 12.5) and the message that asks for the clipboard (section 16.3) cannot be written: their layouts are not known |
 | A3 | Can be written. Which sizes and shapes a Mac accepts is not known (section 18.4) |
-| A4 | Can be written but for one thing: what is in the packed part of the two proposals is not known (section 20.6), so our client cannot make an offer of its own yet. The published standards behind the packets are allowed, and each is read when its part is written (section 36). That an iPhone decodes the video in hardware, and fast enough, has been measured on one phone (section 25.2) |
-| A5 | As A4, and the parameters of the sound are not known either (section 28.1) |
+| A4 | Can be written, the media offer included: since noon of 2026-12-22 the fields of the two proposals are known as far as one Mac needs them, and our client makes its own (section 20.6). Offers of our own brought video from that Mac, to a bench program and to PlusARD (section 33.14). The published standards behind the packets are allowed, and each is read when its part is written (section 36). That an iPhone decodes the video in hardware, and fast enough, has been measured on one phone (section 25.2). Open are other Macs, and what brings rectangles back after video (section 35.2) |
+| A5 | Not yet: the offer for the sound is known and is sent (sections 20.6 and 28.4), but not the parameters that a decoder needs (section 28.1) |
 
 [inferred from the sections named]
 
@@ -45,12 +45,14 @@ sixty pictures a second, which were decoded, and the Mac made it a display of
 the size it asked for (sections 33.11 and 33.12). An hour later the same
 program found out under which identifier the Mac listens to it, that a session
 already running goes over to video, and what a second display request does
-(section 33.13). What stage A4 still lacks is the packed part inside the two
-proposals (section 20.6), which our client cannot make itself yet. All of this
-is one pair of Macs in one night. [own capture, 2026-12-22, Apple's viewer in
-a High Performance session; own observation, 2026-12-22, our first High
-Performance sessions; own observation, 2026-12-22, our later High Performance
-sessions; inferred]
+(section 33.13). At noon of the same day offers whose every field was our own
+brought video too (section 33.14); until then these notes had the content of
+the proposals as the one thing that stage A4 lacked. All of this is one pair
+of Macs in one night and one Mac at noon. [own capture, 2026-12-22, Apple's
+viewer in a High Performance session; own observation, 2026-12-22, our first
+High Performance sessions; own observation, 2026-12-22, our later High
+Performance sessions; own observation, 2026-12-22, our own media offers;
+inferred]
 
 ## How to read these notes
 
@@ -85,13 +87,17 @@ sentence that introduces a list or a table covers the whole of it too.
   after. All of them were made in one night with one pair of Macs: the second
   Mac of section 33.1, with an M1 and macOS 27.3, was watched from the first,
   with an M4 and macOS 27.2.1, over Wi-Fi.
+- `[own observation, 2026-12-22, our own media offers]` is section 33.14: about
+  45 offers that a bench program of ours made to one Mac at noon of the next
+  day, one thing changed at a time.
 - `[own observation, 2026-12-22, our own Swift client]` are the sessions of
-  section 33.15: PlusARD itself with a real Mac, from the login over Standard
-  mode to video, and what it tried to get back.
-- `[own observation, 2026-12-22, our own media offers]` are about 45 offers that
-  a bench program of ours made to the same Mac on the same day, one thing
-  changed at a time. What is taken from them here is the refusal of section
-  20.7.
+  section 33.15: PlusARD itself with the same Mac, from the login over
+  Standard mode to video, and what it tried to get back. Its proposals were
+  made by the bench program.
+- `[protobuf encoding guide, "Section title"]` is Google's public description
+  of protobuf's wire format, a page of its documentation, and `[ITU-T H.265,
+  section N]` the standard of HEVC. The owner of this package allowed both on
+  2026-12-22 (section 36). The page was read that day for section 20.6.
 - Ten notes of our own come up again and again.
   `[own capture, 2026-12-13, Apple's viewer and a Mac]` is the recording of a
   refused login in section 33.5, and
@@ -169,7 +175,7 @@ Four warnings hold for every statement that carries its name:
 - The sessions its authors watched were High Performance sessions. Section 1.4
   says what may be different in a Standard one. [write-up, sections 3.4 and
   10.2; inferred]
-- On sixteen points that we could check, a real Mac or Apple's own viewer did
+- On eighteen points that we could check, a real Mac or Apple's own viewer did
   something else than it says: the group of login type 30 and its cipher mode
   (section 6.3); the moment at which the key request of login type 33 goes out
   (section 5.2), the frame around what the Mac sends in that login (section
@@ -181,18 +187,21 @@ Four warnings hold for every statement that carries its name:
   17.1), and the bytes that end the adaptive tiles (section 12.6); and, in
   High Performance, the layout of the media announcement (section 20.1), the
   order of the bytes in the option bits of the media offer (section 20.3),
-  what a proposal is made of (section 20.6) and what the media answer is
-  (section 20.7). So either the macOS its authors read is not the one we meet,
-  or they misread it, or, for some points of 2026-12-16, a High Performance
-  session differs from a Standard one. For the place of SetEncodings and for
-  the display request that is so: in High Performance Apple's viewer did as
-  the write-up says (section 3.1). The same can hold for anything else below.
-  [write-up, sections 4.2.3, 4.2.4.1, 4.2.4.4, 4.2.4.6, 5.5, 6.5, 8.2.1, 8.4,
-  8.8, 8.9.4, 8.11, 10.3 and 11.1; own capture, 2026-12-13, Apple's viewer and
-  a Mac; own capture, 2026-12-13, Apple's viewer logged in; own observation,
-  2026-12-13, our first session; own observation, 2026-12-13, a type 30 login;
-  own capture, 2026-12-16, Apple's viewer in a Standard session; own capture,
-  2026-12-22, Apple's viewer in a High Performance session; inferred]
+  what a proposal is made of (section 20.6), what the media answer is (section
+  20.7), what the first of the option bits does (section 20.4) and what field
+  4 of the sound's proposal is (section 28.4). So either the macOS its authors
+  read is not the one we meet, or they misread it, or, for some points of
+  2026-12-16, a High Performance session differs from a Standard one. For the
+  place of SetEncodings and for the display request that is so: in High
+  Performance Apple's viewer did as the write-up says (section 3.1). The same
+  can hold for anything else below. [write-up, sections 4.2.3, 4.2.4.1,
+  4.2.4.4, 4.2.4.6, 5.5, 6.5, 8.2.1, 8.4, 8.8, 8.9.4, 8.11, 10.3 and 11.1; own
+  capture, 2026-12-13, Apple's viewer and a Mac; own capture, 2026-12-13,
+  Apple's viewer logged in; own observation, 2026-12-13, our first session;
+  own observation, 2026-12-13, a type 30 login; own capture, 2026-12-16,
+  Apple's viewer in a Standard session; own capture, 2026-12-22, Apple's
+  viewer in a High Performance session; own observation, 2026-12-22, our own
+  media offers; inferred]
 
 What we have seen ourselves is little, and nearly all of it is from one Mac. Of
 two Macs we know the greeting and the list of logins (section 33.1). The second
@@ -226,11 +235,13 @@ On 2026-12-22 High Performance was added, with the same Mac: two sessions of
 Apple's viewer, one of them through our relay, and seven of our own program,
 whose video was decoded; one of the pictures was looked at, and it was right
 and sharp (sections 33.11 and 33.12). A second round with the same program
-followed (section 33.13). Again no key, no pointer event and no clipboard text
-of ours was sent. [own capture, 2026-12-22, Apple's viewer in a High
-Performance session; own observation, 2026-12-22, Apple's viewer straight to a
-Mac; own observation, 2026-12-22, our first High Performance sessions; own
-observation, 2026-12-22, our later High Performance sessions]
+followed (section 33.13), and at noon about 45 offers of our own and some
+seven sessions of PlusARD (section 33.14). Again no key, no pointer event and
+no clipboard text of ours was sent. [own capture, 2026-12-22, Apple's viewer
+in a High Performance session; own observation, 2026-12-22, Apple's viewer
+straight to a Mac; own observation, 2026-12-22, our first High Performance
+sessions; own observation, 2026-12-22, our later High Performance sessions;
+own observation, 2026-12-22, our own media offers]
 
 ### 1.2 The words for how sure the write-up is
 
@@ -356,7 +367,7 @@ part. [our choice for the list]
 | 22 | The display request, its form, and the 7 in its rotation field | 18.2, 18.3 | the sizes seen, the checks read, the 7 contradicted inside the write-up | done for the recorded form, which Apple's viewer and our own program sent: not changeable, kind 0, and the 7 (section 18.3); and for a second request in that form while video ran (section 18.5). E27 for other sizes, E28 for a turn and for the changeable form |
 | 23 | The Mac answers a display request with a layout that may be smaller than the wish | 18.5 | seen, with video running | done in part (sections 33.11 to 33.13): it answered with a layout, at the start of a session and later, and the size was the one asked for, but for a turn in mid-session, which came out smaller and wrong (section 18.5). E27, E28 for the rest |
 | 24 | The clipboard watch, and the layout of the pasteboard data | 16.3, 16.4 | read; stated, with examples | done for the bytes of the watch, which Apple's viewer sends (section 33.8); E17 for the rest |
-| 25 | The layout of the media offer. Its option bits have the most significant byte first, like every other number; the write-up has it the other way round | 20.3, 20.4 | read; one recorded message had the length the layout gives | done (sections 33.11 and 33.12) |
+| 25 | The layout of the media offer, and since 2026-12-22 the fields of its two proposals (section 20.6). Its option bits have the most significant byte first, like every other number; the write-up has it the other way round | 20.3, 20.4, 20.6 | read; one recorded message had the length the layout gives. Of the proposals it has next to nothing | done (sections 33.11, 33.12 and 33.14) |
 | 26 | The second key of each stream protects what comes down, the first what goes up | 20.5 | read, and seen | done for both ways (sections 22.8 and 26.5) |
 | 27 | How a 46-byte key is split, the cipher, the counter block, the tag and what it covers | 22 | seen: the authors decrypted recorded packets | done (section 22.8): 30,075 packets of a Mac passed and were opened |
 | 28 | The two UDP ports and the two payload types | 21.1 | seen | done (section 21.1) |
@@ -364,7 +375,7 @@ part. [our choice for the list]
 | 30 | Four strips from four sources, all for one decoder, key pictures only from the first | 24.2 | seen | done (section 24.2) |
 | 31 | HEVC, 4:4:4, 8 bits, full range | 24.1 | seen | E38; done for one phone, which decodes it in hardware (section 25.2) |
 | 32 | After a change of size the client has to send a new media offer, or the media stops | 27 | seen, and done | done (section 33.13): the media stopped, and a new offer with new keys brought it back |
-| 33 | The sound block is not optional, and a very low bit rate silences it | 28.4 | seen, and read | E44 |
+| 33 | The sound block is not optional. These notes had here too that a very low bit rate silences it: the field is no bit rate | 28.4 | seen, and read | done for the field (section 28.4): what silences the sound also makes the Mac report an error 50 times a second. That the block is needed was not tried |
 | 34 | The Mac takes both styles of reports about loss | 26.1 | seen for the older one, stated for the other | done for two of them, type 206 with format 1 and with format 4 (section 26.5). E39 for the older style |
 | 35 | The host scale is answered by a display layout, or by DesktopSize when 1101 is not listed, and a request that reaches the Mac before that answer brings nothing | 17.3 | read for the scale; the write-up does not say what answers it | done (sections 33.8 and 33.9). With 1105 listed and 1101 not, DesktopSize came; with neither 1101 nor -223 listed, nothing told the client the new size |
 | 36 | ZRLE's compact pixel has 3 bytes in our format, and the colours of ZRLE and Raw are where the pixel format puts them | 12.2 | the write-up says nothing; the RFC asks for 3 bytes at our depth of 24 | done in part (section 33.9): the 3 bytes, and that the bytes of red and blue move as the format moves them, in ZRLE as in Raw, by arithmetic. Which byte holds red nobody looked at. The Mac sent 3 bytes at a depth of 32 too, where the RFC asks for 4 |
@@ -4434,7 +4445,7 @@ sessions]
 | Apple silicon | Only the work plan for this client says so. The write-up never mentions the chip. Both Macs we have looked at are Apple silicon, so we have no counterexample; the one that sent us video is an M1 [needs our own observation] |
 | macOS 14 or later | The same: only that work plan. The write-up names no version; the Mac that sent us video runs macOS 27.3 [needs our own observation] |
 | UDP between client and Mac, both ways, on the two ports of section 21 | (seen) [write-up, section 10.4] |
-| A client that decodes HEVC with full chroma (4:4:4), 8 bits | (seen) [write-up, section 10.7]; see section 25 for what iOS says |
+| A client that decodes HEVC with full chroma (4:4:4), 8 bits | (seen) [write-up, section 10.7]; see section 25 for what iOS says. Not strictly: without one field of the proposal the Mac sent 4:2:0 (section 20.6), which our client does not ask for [own observation, 2026-12-22, our own media offers] |
 | A login that worked and an encrypted control stream | (seen) [write-up, sections 3.1 and 10.3] |
 
 How a Mac that cannot do it behaves, whether it refuses, stays silent or
@@ -4649,13 +4660,21 @@ pictures a second in the first stream, and no pointer in the picture. Bit 1
 was clear, as fits an offer without a second stream. (Q45) [own capture,
 2026-12-22, Apple's viewer in a High Performance session]
 
-Our client sends the same, version 3 and `00 00 00 05`: we draw the pointer
-ourselves from the cursor shapes (section 13), as this viewer does. The
-example of the write-up is `07 00 00 00`, in its order of the bytes. Whether
-the Mac leaves the pointer out for bit 2 was not looked at, nor what a clear
-bit 0 brings. Bit 3 stays clear; which name belongs to which value is not
-said. [write-up, section 10.3; own capture, 2026-12-22, Apple's viewer in a
-High Performance session; our choice]
+**Bit 0 is no switch between sixty pictures a second and fewer.** The table has
+the write-up's word for it. With the bit clear, in an offer of our own, the
+video still had sixty at 2880 by 1800 pixels, at 36.8 Mbit/s, and its
+parameter sets named level 5 in place of 5.1. So on this Mac the bit chooses
+another of the rates that the proposal names (section 20.6). (section 31, row
+62) [own observation, 2026-12-22, our own media offers; RFC 7798, section 7.1,
+for the level; inferred]
+
+Our client sends what Apple's viewer sends, version 3 and `00 00 00 05`: we
+draw the pointer ourselves from the cursor shapes (section 13), as this viewer
+does. The example of the write-up is `07 00 00 00`, in its order of the bytes.
+Whether the Mac leaves the pointer out for bit 2 was not looked at. Bit 3
+stays clear; which name belongs to which value is not said. [write-up, section
+10.3; own capture, 2026-12-22, Apple's viewer in a High Performance session;
+our choice]
 
 ### 20.5 The keys
 
@@ -4677,41 +4696,200 @@ reports asked, which were protected with the first key of the picture stream.
 (Q45) [own capture, 2026-12-22, Apple's viewer in a High Performance session;
 own observation, 2026-12-22, our first High Performance sessions]
 
-### 20.6 The proposals: the largest gap of these notes
+### 20.6 The proposals
+
+Until noon of 2026-12-22 this was the largest gap of these notes. Then the
+recorded offer was taken apart once, to learn its fields, and a bench program
+of ours built offers of its own, field by field, and sent about 45 of them to
+a Mac, one thing changed at a time (section 33.14). So it is known what that
+Mac needs. What many of the numbers mean is not, and the tables say which.
+(Q45) [own capture, 2026-12-22, Apple's viewer in a High Performance session;
+own observation, 2026-12-22, our own media offers]
 
 The Mac's screen-sharing program does not look inside the proposals. It hands
 them to a private media framework of macOS, AVConference. (read) [write-up,
 section 10.3]
 
-**The outer layer is known.** A proposal is a property list in Apple's binary
-form, with one dictionary of four entries, in this order in both: [own
-capture, 2026-12-22, Apple's viewer in a High Performance session]
+**The outer layer.** A proposal is a property list in Apple's binary form,
+with one dictionary. Apple's viewer has four entries in it, in this order in
+both:
 
-| Entry | Kind | Sound, 436 bytes | Picture, 560 bytes |
+| Entry | Kind | Sound, 436 bytes | Picture, 560 bytes | When it was left out or changed |
+|---|---|---|---|---|
+| `avcMediaStreamOptionRemoteEndpointInfo` | bytes: a message about the viewer's device, in the form of the packed part | 33 | 33 | video all the same. The answer has another form then (section 20.7) |
+| `avcMediaStreamNegotiatorMode` | a number of one byte | the number 8 | the number 7 | without it, no answer within 4 seconds, and a refusal later (section 20.7); with 7 in place of the sound's 8, no answer within 3 seconds |
+| `avcMediaStreamNegotiatorMediaBlob` | bytes: the packed part, zlib around a message | 152; 168 unpacked | 275; 407 unpacked | not tried |
+| `avcMediaStreamOptionCallID` | text, a UUID | 36 | 36 | video all the same. The Mac writes into its log that it is missing |
+
+The two packed parts sent bare, without a list around them, brought no answer.
+[own capture, 2026-12-22, Apple's viewer in a High Performance session; own
+observation, 2026-12-22, our own media offers, for the last column and the
+sentence below the table]
+
+**Corrected: the mode is 8 for the sound and 7 for the picture.** These notes
+had 7 in both, from the note made in the night of the recording. That was
+wrong, and the write-up's 8 for the sound was right (section 31, row 56). [own
+capture, 2026-12-22, Apple's viewer in a High Performance session; own
+observation, 2026-12-22, our own media offers; write-up, section 10.3]
+
+**The entry about the remote end says what device somebody holds.** Its field
+1 is 0 and its field 2 is 1; the fields 3, 4 and 5 are texts: the hardware
+model of the viewer's computer, the version of its system and the build of
+that system. In the Mac's answer the same three stand about the Mac. Our
+client leaves the entry out. [own capture, 2026-12-22, Apple's viewer in a
+High Performance session; our choice]
+
+**The call identifier** of ours is a random UUID, another one in each of the
+two proposals, so that the Mac has what it logs. It is of version 4, the kind
+the system makes from random bytes. In 2,000 that `uuidgen` made, the
+thirteenth digit was always 4 and the seventeenth 8, 9, A or B, so ours have
+that too, and the other 122 bits are random. [Apple SDK header, `NSUUID.h`,
+lines 19 to 35; scratch check, 2026-12-22, macOS 27.2.1; our choice]
+
+Our client leaves the order of the entries to the system's writer, because
+whoever reads such a list gets a dictionary, which has no order. A Mac has
+only been sent the order of the table. [inferred; our choice]
+
+**How the packed part is written.** What zlib gives back is a message in the
+form that Google's protobuf has on the wire. A message is a row of records and
+nothing else, and it ends where its bytes end. Each record begins with a tag:
+the field's number times 8, plus the kind of the value. Two kinds are needed
+here. Kind 0 is a number. Kind 2 is a length and so many bytes, which are a
+text or another message. Tags, numbers and lengths are written seven bits to a
+byte, the low ones first, and the top bit of each byte says that another one
+follows; a number of 64 bits takes ten bytes at most. A field that is left out
+is simply not there, one that comes several times has a record for each, and
+the order counts only among records of one field. [protobuf encoding guide,
+"Base 128 Varints", "Message Structure", "Length-Delimited Records",
+"Submessages", "Missing Elements", "Repeated Elements" and "Field Order"]
+
+**The message** is built the same way for both streams:
+
+| Field | Kind | Apple's viewer | When it was left out | Ours |
+|---|---|---|---|---|
+| 1 | number | 1 | video; it was left out together with 2 | 1 |
+| 2 | number | 1 | the same | 1 |
+| 3 | message | the sound's stream; only in the sound's proposal | not tried | see below |
+| 5 | message | the picture's stream; only in the picture's proposal | not tried | see below |
+| 6 | text | name and version of Apple's media engine | video | none |
+| 8 | number | 0 | video | none |
+| 9, ten times | message | the rates | an answer, but no picture | six of them, see below |
+| 13 | number of 64 bits | the clock of the viewer's computer, as the time stamps of RFC 3550, section 4, have it | video | none |
+| 14 | number | 2 | video | none |
+| 16 | number | 0 | video | none |
+| 18 | number | 1 | video | none |
+
+What 1, 2, 8, 14, 16 and 18 mean is not known. The fields 6, 8, 13, 14, 16 and
+18 were also left out all at once, and with them the entry about the remote
+end, the call identifier, the codec H.264 and the words about features: the
+video came at sixty pictures a second, and its parameter sets were the same as
+with everything, to the last byte. [own capture, 2026-12-22, Apple's viewer in
+a High Performance session; own observation, 2026-12-22, our own media offers;
+our choice for the last column]
+
+**The sound's stream (field 3)** has six numbers:
+
+| Field | Apple's viewer | Meaning | Ours |
 |---|---|---|---|
-| `avcMediaStreamOptionRemoteEndpointInfo` | bytes; by their look a protobuf message, not taken apart | 33 | 33 |
-| `avcMediaStreamNegotiatorMode` | a number of one byte, 7 in both | 1 | 1 |
-| `avcMediaStreamNegotiatorMediaBlob` | bytes, packed with zlib; inside, by the look, a protobuf message | 152 | 275; 407 unpacked |
-| `avcMediaStreamOptionCallID` | text, a UUID | 36 | 36 |
+| 1 | a number | our source identifier for the sound's flow | drawn at random |
+| 2, 3 | 0 | not known | 0 |
+| 4 | 7,807 | a set of bits, not a bit rate (section 28.4) | 7,807 |
+| 5, 6 | 0 | in the answer numbers that go with field 4 (section 28.4) | 0 |
 
-The recording, from which every value was taken out before it was kept, shows
-the entries, their kinds and their sizes, which add up to the 436 and 560
-bytes. The 7, the 407 and the look of the contents are not in it: they are
-from the note made that night, when the offer was read before it was scrubbed.
-[own capture, 2026-12-22, Apple's viewer in a High Performance session]
+[own capture, 2026-12-22, Apple's viewer in a High Performance session; own
+observation, 2026-12-22, our own media offers, for the meaning; our choice for
+the last column]
 
-What the write-up has about them: [write-up, section 10.3, all of it]
+**The picture's stream (field 5):**
 
-- The sound proposal is a protobuf message packed with zlib. That fits the
-  third entry, not the whole. Inside it, in the part that describes the sound
-  stream, field 4 is the bit rate the client asks for (section 28.4). The
-  framework handles it as its negotiation mode 8 (read); the number we have is
-  7.
-- The picture proposal's content is unknown (gap).
-- None of the other fields is described, in either.
+| Field | Apple's viewer | Meaning, as far as trying showed it | Ours |
+|---|---|---|---|
+| 1 | a number | our source identifier for the picture's flow: the Mac listens to it, and named it in its reports in every session | drawn at random |
+| 2 | 0 | not known | 0 |
+| 3, twice | message | a codec that the client can decode, see below | once |
+| 4, 5 | not there | only in an answer: the width and the height in pixels | none |
+| 6 | 4 | the number of strips (section 24.2). With 1 the Mac sent the whole picture from one source | 4 |
+| 7 | 1 | not known; video came without it | 1 |
+| 8 | 255 | which kinds of colour the client takes. With 255 the video was 4:4:4, and its parameter sets named profile 4, the extensions; without the field it was 4:2:0, with profile 1, Main | 255 |
+| 9 | 1 | not known; video came without it | 1 |
+| 12 | 1 | not known; video came without it, and the answer then had 0 there | 1 |
 
-(section 31, row 56) [own capture, 2026-12-22, Apple's viewer in a High
-Performance session, for the two comparisons]
+Field 8 is a way for a device that cannot decode 4:4:4. It is not built. [own
+capture, 2026-12-22, Apple's viewer in a High Performance session; own
+observation, 2026-12-22, our own media offers; ITU-T H.265, section 7.3.2.2.1,
+for reading the profile and the colour format; RFC 7798, section 7.1, for the
+names of the two profiles; our choice for the last column]
+
+**A codec (field 3 of the picture's stream):**
+
+| Field | H.264 | HEVC | When it was left out or changed |
+|---|---|---|---|
+| 1 | 123 | 100 | not tried |
+| 2 | four messages | two messages | no answer within 2 seconds |
+| 3 | text: features in short words with numbers | the same with others | video |
+| 4 | 1 | 14 | no answer within 2 seconds |
+
+The number 100 is also the type of the picture's packets (section 21.1). Each
+of the messages in field 2 is {1: 1, 2: n, 3: 50,115, 4: 0}, with n = 1 in one
+of the pair and 2 in the other. With 128 in place of 50,115 nothing changed.
+What these numbers mean is not known. Video came with HEVC alone and with
+H.264 alone. Our client names HEVC alone, without the words: then the Mac
+cannot choose anything that our decoder does not read. [own capture,
+2026-12-22, Apple's viewer in a High Performance session; own observation,
+2026-12-22, our own media offers; our choice]
+
+**The rates (field 9)** are messages of up to three numbers: field 1 is a set
+of bits or a kind, 2 a number and 3 a set of bits. Apple's viewer has these
+ten, and each answer had the same ten in an order that changed: [own capture,
+2026-12-22, Apple's viewer in a High Performance session; own observation,
+2026-12-22, our own media offers]
+
+| | Field 1 | Field 2 | Field 3 | Ours |
+|---|---|---|---|---|
+| a | 4,074 | 0 | 16,384 | |
+| b | 1 | 299 | | |
+| c | 0 | 60,000,000 | 262,144 | yes |
+| d | 0 | 20,000,000 | 98,304 | yes |
+| e | 0 | 40,000,000 | 12,288 | yes |
+| f | 4 | 6,500 | | |
+| g | 16 | 4,100 | | |
+| h | 0 | 6,000,000 | 131,072 | yes |
+| i | 0 | 100,000,000 | 1,048,576 | yes |
+| j | 0 | 75,000,000 | 524,288 | yes |
+
+| Sent | What came |
+|---|---|
+| none | an answer, and no picture |
+| c alone | video, at 1408 by 2000, 2880 by 1800 and 3840 by 2160 pixels |
+| d, e, h, i or j alone | an answer, and no picture |
+| c, d, e, h, i and j | video |
+| a, b, f and g | an answer, and no picture |
+| c alone, with 20,000,000 in field 2 | video, 16.0 Mbit/s for our moving page; with all ten rows it took 15 to 17 |
+| c alone, with 8,000,000 | video, 6.9 Mbit/s for the same page, still at sixty pictures a second |
+
+So field 2 is an upper limit in bits a second, and 262,144 marks the row that
+counts for this video. Which row another Mac or another size goes by is not
+known. Our client therefore sends all six that begin with 0, with the numbers
+of Apple's viewer. A lower number would spare a slow network (section 26.4).
+[own observation, 2026-12-22, our own media offers; inferred for the meaning
+of the two fields; our choice]
+
+**What our client sends,** all of it (section 34.7 has the bytes):
+
+| | Sound | Picture |
+|---|---|---|
+| mode | 8 | 7 |
+| packed part | {1: 1, 2: 1, 3: {1: identifier, 2: 0, 3: 0, 4: 7,807, 5: 0, 6: 0}, 9: the six rates} | {1: 1, 2: 1, 5: {1: identifier, 2: 0, 3: {1: 100, 2: {1: 1, 2: 1, 3: 50,115, 4: 0}, 2: {1: 1, 2: 2, 3: 50,115, 4: 0}, 4: 14}, 6: 4, 7: 1, 8: 255, 9: 1, 12: 1}, 9: the six rates} |
+| call identifier | a random UUID | another one |
+
+Nothing in it comes from the device or from its owner: no model, no version of
+a system, no name of a program and no clock. But for the two source
+identifiers and the two call identifiers it is the same in every connection.
+The numbers without which video came, and which say nothing about anybody, are
+sent all the same where Apple's viewer sends them inside the two streams and
+in the fields 1 and 2, because another Mac may look at them. The bench program
+sent just this offer, and video came. [own observation, 2026-12-22, our own
+media offers; our choice]
 
 **A proposal is not bound to a session, a key or a size.** Our own program
 gave the Mac the two recorded proposals back, in seven sessions. The Mac took
@@ -4719,43 +4897,42 @@ them with other keys and another identifier in the offer, with new call
 identifiers, a different one in each proposal, and with a display of 3840 by
 2160 pixels, one of 2000 by 1408 and the Mac's own of 2880 by 1800; the video
 always had the size of the display. So the size does not come from the
-proposal. [own observation, 2026-12-22, our first High Performance sessions;
-inferred]
+proposal, and now it is known that no field of an offer has it. [own
+observation, 2026-12-22, our first High Performance sessions; own observation,
+2026-12-22, our own media offers; inferred]
 
-**A proposal names our source identifier.** The identifier under which the Mac
+**A proposal names our source identifier:** the one under which the Mac
 listens to the client on a flow, and which it names in its own reports
-(section 26.5), was the same in every session with the recorded offer,
-although the keys, the identifier in the offer and in some of them the call
-identifiers were new each time. So it stands in what stayed the same: in the
-packed part of the flow's proposal or in its 33 bytes about the remote end. It
-is another one for the picture than for the sound. Our client will choose both
-when it makes its proposals, so it knows them before the Mac has said
-anything. (E37) [own observation, 2026-12-22, our later High Performance
-sessions; own capture, 2026-12-22, Apple's viewer in a High Performance
-session, for the two being different; inferred]
+(section 26.5). It is field 1 of the stream. Our client draws both at random,
+as the standard wants it, and not again before the connection ends: every
+offer of a connection has the same two (section 27). Neither is 0, and they
+differ from each other. If a draw gives 0 or the other one's number, it is
+drawn again (section 32, row 100). When the system's generator fails there are
+no proposals, and no video. [own observation, 2026-12-22, our later High
+Performance sessions; own observation, 2026-12-22, our own media offers; RFC
+3550, section 5.1; our choice]
 
-That was a means to measure. **The recorded proposals are in no file of this
-repository and in no client of ours:** they were made by one computer for
-itself and carry its data. What is left before our client can make its own is
-what stands in the two packed parts and in the 33 bytes. The framework that
-makes them is not among the frameworks of the iOS SDK, so our client cannot
-ask the system for them. It has to be written down here first, field by field,
-before any code of ours writes one. (Q45, E37) [scratch check, 2026-12-13: the
-list of frameworks in the iOS 27.2 SDK; own capture, 2026-12-22, Apple's
+**The recorded proposals are in no file of this repository and in no client of
+ours:** they were made by one computer for itself and carry its data. Playing
+them back was a means to measure. The framework that makes them is not among
+the frameworks of the iOS SDK, so our client cannot ask the system for them.
+It makes its own from the tables of this section. [scratch check, 2026-12-13:
+the list of frameworks in the iOS 27.2 SDK; own capture, 2026-12-22, Apple's
 viewer in a High Performance session; our choice]
 
 ### 20.7 The media answer
 
-**It is a rectangle and not a message 28.** In the recorded session and in the
-seven of our own the Mac answered the offer with a framebuffer update of one
+**It is a rectangle and not a message 28.** In the recorded session and in all
+of our own the Mac answered the offer with a framebuffer update of one
 rectangle, with encoding 1010, the number of the announcement (section 20.1).
 The write-up says that the answer has the message type of the offer, and that
 its layout is not known (gap). (section 31, row 57) [write-up, section 10.3;
 own capture, 2026-12-22, Apple's viewer in a High Performance session; own
-observation, 2026-12-22, our first High Performance sessions]
+observation, 2026-12-22, our first High Performance sessions; own observation,
+2026-12-22, our own media offers]
 
-The rectangle's data, the same in all eight answers but for the sizes and the
-contents of the two lists. A' and P' stand for the sizes of these lists:
+The rectangle's data, the same in every answer but for the sizes and the
+contents of the two blocks. A' and P' stand for the sizes of these blocks:
 
 | Offset | Size | Value | Meaning |
 |---|---|---|---|
@@ -4763,48 +4940,85 @@ contents of the two lists. A' and P' stand for the sizes of these lists:
 | 2 | 2 | 2 | the announcement has 1 here |
 | 4 | 2 | 2 | the announcement has 1 here |
 | 6 | 4 | 1 | not known; the announcement has 0 |
-| 10 | 2 | A' | size of the sound's list |
-| 12 | 2 | P' | size of the picture's list |
-| 14 | 6 | zeros | by the layout of the offer, the size of a second picture's list in the first two |
-| 20 | A' | | the sound's list |
-| 20 + A' | P' | | the picture's list, up to the end |
+| 10 | 2 | A' | size of the sound's block |
+| 12 | 2 | P' | size of the picture's block |
+| 14 | 6 | zeros | by the layout of the offer, the size of a second picture's block in the first two |
+| 20 | A' | | the sound's block |
+| 20 + A' | P' | | the picture's block, up to the end |
 
 [own capture, 2026-12-22, Apple's viewer in a High Performance session; own
 observation, 2026-12-22, our first High Performance sessions; inferred for the
 six zeros]
 
-In the recorded answer A' is 317 and P' 465, so the data has 802 bytes and the
-update 818. In ours A' was 319 to 321 and P' 464 to 467. [own capture,
-2026-12-22, Apple's viewer in a High Performance session; own observation,
-2026-12-22, our first High Performance sessions]
+**A block has one of two forms,** and the offer decides which. These notes
+knew the first alone, because every offer until then had been made of the
+recorded proposals: [own observation, 2026-12-22, our own media offers]
 
-Each list is a property list in Apple's binary form again, with two entries:
+| The offer's proposals | A block of the answer | Sizes seen |
+|---|---|---|
+| with the entry about the remote end (section 20.6), as Apple's viewer has it | a property list | sound 317 to 321, picture 464 to 467 |
+| without it, as ours | the packed part alone, with no list around it. It began with `78 da` | sound 145, picture 187 to 289 |
+
+[own capture, 2026-12-22, Apple's viewer in a High Performance session; own
+observation, 2026-12-22, our first High Performance sessions; own observation,
+2026-12-22, our own media offers]
+
+*The first form.* In the recorded answer A' is 317 and P' 465, so the data has
+802 bytes and the update 818. In our sessions with the recorded proposals A'
+was 319 to 321 and P' 464 to 467. Each list is one in Apple's binary form
+again, with two entries: [own capture, 2026-12-22, Apple's viewer in a High
+Performance session; own observation, 2026-12-22, our first High Performance
+sessions]
 
 | Entry | Kind | Sound | Picture |
 |---|---|---|---|
-| `avcMediaStreamNegotiatorMediaBlob` | bytes, packed with zlib, another content in every answer | 142 to 146, always 161 unpacked | 288 to 291, always 388 unpacked |
-| `avcMediaStreamOptionRemoteEndpointInfo` | bytes, the same in both lists and in all eight answers | 37 | 37 |
+| `avcMediaStreamNegotiatorMediaBlob` | bytes: the packed part, another content in every answer | 142 to 146, always 161 unpacked | 288 to 291, always 388 unpacked |
+| `avcMediaStreamOptionRemoteEndpointInfo` | bytes, the same in both lists and in all eight answers: the entry of section 20.6 about the Mac, so its model and its system | 37 | 37 |
 
 [own capture, 2026-12-22, Apple's viewer in a High Performance session; own
 observation, 2026-12-22, our first High Performance sessions]
 
-There is no key in the answer, no identifier of the offer and no call
-identifier. The numbers of its fixed part name no port and no size. The
-write-up speaks of a size that the answer names, beside the one in the display
-layout; if there is one, it is in the packed part, which we have not taken
-apart. (Q45) [write-up, section 10.9; own capture, 2026-12-22, Apple's viewer
-in a High Performance session; own observation, 2026-12-22, our first High
-Performance sessions]
+*The second form* has the same two bytes at its front that a new zlib stream
+can have, and nothing else in it says what it is. The Mac then names neither
+itself nor its system. [own observation, 2026-12-22, our own media offers;
+section 12.4, for the two bytes]
 
-What our client does: it knows the answer by the two 2s, checks that the sizes
-add up to the length, and that both lists can be read as far as their entries,
-within the bounds of section 32, row 53; then the Mac has answered. By the
-numbers 3 and 1 in the same two places it knows a refusal, whatever stands
-behind them (section 29.4), and ends its wait at once. It takes
-no decision from the packed parts. Anything that does not fit is logged with
-its sizes, and the client goes on waiting. A message 28 from the Mac, should
-one ever come, ends with its record (section 10.3); its size is logged and
-nothing is read from it. [our choice]
+**What is in the packed part** was read by our bench program and is not read
+by our client. It is a message like that of section 20.6. In the sound's
+stream the fields 4, 5 and 6 are numbers (section 28.4). The picture's stream
+repeats the codecs, the ten rates come in an order that changes, and its
+fields 4 and 5 are the width and the height of the video in pixels. That is
+the size the write-up says the answer names; these notes had left open whether
+there is one. [own observation, 2026-12-22, our own media offers; write-up,
+section 10.9]
+
+There is no key in the answer, no identifier of the offer and no call
+identifier. The numbers of its fixed part name no port and no size. [own
+capture, 2026-12-22, Apple's viewer in a High Performance session; own
+observation, 2026-12-22, our first High Performance sessions]
+
+**A refusal looks almost the same.** To an offer whose proposals had no mode
+the Mac sent a rectangle 1010 with the two numbers 3 and 1 at the offsets 2
+and 4, in place of 2 and 2. It came about 7 seconds after the offer, later
+than the 5 seconds our client waits for an answer (section 29.4). To other
+offers that it did not like nothing came for as long as the program waited,
+which was never more than 4 seconds; so whether each of them would have been
+refused in the end is not known. [own observation, 2026-12-22, our own media
+offers]
+
+What our client does: it knows the answer by the two 2s, and checks that the
+sizes add up to the length. A block that begins with `bplist00` has to be a
+list that can be read as far as its two entries. One whose first two bytes the
+system's zlib takes as the beginning of a stream (section 12.4) is a packed
+part alone. Anything else cannot be read, and neither can the whole answer.
+The bounds are those of section 32, row 53. If all fits, the Mac has answered.
+Our client looks into neither the packed part nor the entry about the Mac, and
+takes no decision from them. By the numbers 3 and 1 in the same two places it
+knows a refusal, whatever stands behind them, and ends its wait at once
+(section 29.4). What does not fit is logged with the two numbers at its front
+and nothing else, and the client goes on waiting. A message 28 from the Mac,
+should one ever come, ends with its record (section 10.3); its size is logged
+and nothing is read from it. [our choice]
 
 ## 21. The UDP flows
 
@@ -4895,10 +5109,11 @@ the second is the one a Mac was seen to use:
 |---|---|---|
 | the address and port the client's first packet came from | to send first, from the same socket it receives on | no. Whether the Mac turns to another address or port when a packet comes from there was not tried |
 | the client's address, at the same two port numbers | to own local ports 5900 and 5901 | yes |
-| a port named inside the proposal | the proposal's layout (Q45) | not shut out: Apple's viewer always has 5900 and 5901, so its proposals would name the same ones |
+| a port named inside the proposal | the proposal's layout | no: every field of our own proposals is known, none of them is a port, and the Mac sent to the same two (section 20.6) |
 
 [own capture, 2026-12-22, Apple's viewer in a High Performance session; own
-observation, 2026-12-22, our first High Performance sessions; inferred]
+observation, 2026-12-22, our first High Performance sessions; own observation,
+2026-12-22, our own media offers; inferred]
 
 Our client is still built for a network that lets nothing in unasked: [our
 choice, every item]
@@ -4914,11 +5129,11 @@ choice, every item]
 3. What it sends is a protected receiver report (section 26), under the source
    identifier that its own offer names for the flow (section 20.6). The Mac
    listens to that one from the first packet on, and to no other: requests
-   under an identifier of our own choice were ignored (section 26.5). As long
-   as our client gives the Mac a proposal whose identifiers it cannot read, it
-   learns them from the Mac's first report on each flow, and they hold for
-   every later session with the same proposal. [own observation, 2026-12-22,
-   our later High Performance sessions, for what the Mac did]
+   under an identifier that no proposal named were ignored (section 26.5). Our
+   client makes its proposals itself and knows the two. Only with proposals
+   handed to it from outside, without a word about their identifiers, does it
+   learn them from the Mac's first report on each flow. [own observation,
+   2026-12-22, our later High Performance sessions, for what the Mac did]
 4. When no packet has passed its check within one second of the media answer,
    a router may be in the way, through which nothing comes in before something
    has gone out. Then the client sends on each socket every two seconds, until
@@ -6269,9 +6484,15 @@ Performance sessions]
 
 The write-up describes no message by which the client tells the Mac how much
 the network can carry, no rate control, and no figure for the video's bit
-rate. What could matter there are the reports of section 26.1 and the unknown
-fields of the picture proposal. (Q51) [inferred from write-up, sections 10.3
-and 10.8]
+rate. What could matter there are the reports of section 26.1. [inferred from
+write-up, sections 10.3 and 10.8]
+
+**An upper limit stands in the proposal.** One of the rates in it is a number
+of bits a second that the Mac kept to: 16.0 Mbit/s with 20,000,000 in its row,
+6.9 with 8,000,000, for the same moving page and still at sixty pictures a
+second (section 20.6). It is told before the video begins, so another limit
+means another offer. Whether the Mac goes below it by itself is the open part.
+(Q51) [own observation, 2026-12-22, our own media offers; inferred]
 
 **The bit rate, measured.** In the straight session, on a screen that moved
 all the time, 27.4 Mbit/s on average over 88 seconds, 9.7 to 52.8 in single
@@ -6290,9 +6511,10 @@ capture, 2026-12-22, Apple's viewer in a High Performance session; inferred]
 
 What our client can do with what is known, in this order: [our choice]
 
-1. ask for fewer pictures than 60 a second: a media offer with option bits 0
-   and 1 clear and a version of 2 or higher (section 20.4). What rate the Mac
-   then chooses is not stated; we expect 30 (E39);
+1. offer again with a lower limit in the rates of the proposal (section
+   20.6), which is not built. These notes had fewer pictures than 60 a second
+   here, by an offer with option bit 0 clear, and expected 30. That does not
+   work (section 20.4);
 2. ask for a smaller display, with a display request (section 18);
 3. go to Standard.
 
@@ -6532,10 +6754,10 @@ The gaps in this table are Q57.
 
 | Item | Value | Standing |
 |---|---|---|
-| Codec | AAC Enhanced Low Delay. One section says "with SBR", another does not | (stated) [write-up, sections 10.3 and 10.4] |
+| Codec | AAC Enhanced Low Delay. One section says "with SBR", another does not. Which bits of the offer stand for it is not known (section 28.4) | (stated) [write-up, sections 10.3 and 10.4] |
 | Packets | RTP, payload type 101, UDP, the port with the control port's number | (seen) [write-up, section 10.4] |
 | Protection | the same as the picture's, with the two sound keys | [write-up, sections 10.3 and 10.5] |
-| Rate on the wire | about 21 kbit/s, whatever is asked above the floor | (seen) [write-up, section 10.3]. We had 20.8 kbit/s of silence, see below |
+| Rate on the wire | about 21 kbit/s. The write-up adds: whatever is asked above a floor. Nothing is asked: the field it means is a set of bits (section 28.4) | (seen) [write-up, section 10.3]. We had 20.8 kbit/s of silence, see below |
 | Sampling rate, channels, samples per packet | not mentioned. The time stamps rise by 480 for each packet and by 48,000 a second, which fits 480 samples a packet at 48 kHz [own capture, 2026-12-22, Apple's viewer in a High Performance session; inferred]. The channels are open | E44 |
 | What is in a packet: one block of sound or several, with or without a header in front | not mentioned | E44 |
 | Decoder configuration data ("cookie") | not mentioned | E44 |
@@ -6550,11 +6772,12 @@ Each has 26 bytes: 12 of header, 10 of tag, and four of payload, which were
 `00 68 34 00` in all 1,554 that were opened. Nothing on that Mac was playing a
 sound as far as we know. As it was sent, that makes 20,800 bit/s, header and
 tag counted: just the figure of the write-up, which found it whatever rate was
-asked for. So its 21 kbit/s may be the rate of silence and not that of sound.
-In our own sessions the same packets came all the time. (Q57, E44) [own
+asked for. So its 21 kbit/s may be the rate of silence and not that of sound. In our own
+sessions the same packets came all the time, and about 100 a second with
+offers of our own that had the bits of Apple's viewer. (Q57, E44) [own
 capture, 2026-12-22, Apple's viewer in a High Performance session; own
-observation, 2026-12-22, our first High Performance sessions; write-up,
-section 10.3; inferred]
+observation, 2026-12-22, our first High Performance sessions; own observation,
+2026-12-22, our own media offers; write-up, section 10.3; inferred]
 
 ### 28.2 What AudioToolbox needs
 
@@ -6595,27 +6818,49 @@ that the app supplies. [our choice]
 
 ### 28.4 How sound is switched off
 
-The sound block in the media offer is not optional: with an empty sound
-proposal the media answer is useless and no media comes, no picture either. No
-field that says "no sound" is known. (seen) [write-up, section 10.3]
+**Not in a clean way, as far as is known.** The sound block in the media offer
+is not optional: with an empty sound proposal the media answer is useless and
+no media comes, no picture either. No field that says "no sound" is known.
+(seen) [write-up, section 10.3]
 
-The one way that worked: the bit rate in field 4 of the sound proposal. The
-Mac chooses a step from it, and below the lowest step it sends no sound at
-all. The authors found that limit at about 5 kbit/s by trying. Apple's viewer
-asks for 24,191 bit/s, the Mac's own standard value is 320,000, and everything
-above the limit gives the same sound. RTCP packets of about 0.4 kbit/s go on.
-(seen and read) (E44) [write-up, section 10.3]
+**Corrected: field 4 of the sound's stream (section 20.6) is a set of bits and
+not a bit rate.** These notes followed the write-up, which reads it as the bit
+rate the client asks for: 24,191 bit/s from Apple's viewer, 320,000 as the
+Mac's own standard value, a step chosen from it, and no sound at all below
+about 5 kbit/s, the limit its authors found by trying. (seen and read) That
+reading is wrong (section 31, row 61). Four values were tried: [write-up,
+section 10.3; own observation, 2026-12-22, our own media offers]
+
+| Field 4 of the offer | Fields 4, 5 and 6 of the answer | What came |
+|---|---|---|
+| 7,807 (`0x1e7f`), from Apple's viewer | 5,632 (`0x1600`), 1,536 (`0x600`), 1 | about 100 packets a second |
+| 4,096 (`0x1000`) | 4,096, 0, 1 | 100 packets a second |
+| 1,000 (`0x3e8`) | 520 (`0x208`), 512 (`0x200`), 1 | no packet of the sound. No report on the sound's port in the first 3 seconds, and later one a second |
+| 0 | no answer at all | nothing |
+
+[own observation, 2026-12-22, our own media offers]
+
+In all three answers field 4 has only bits that the offer had, and field 5
+only bits that field 4 of the answer has. The 24,191 of the write-up is the
+7,807 of our recording and one bit more, `0x4000`. So the limit its authors
+found was that of numbers whose bits belong to no codec. What each bit stands
+for is not known. (Q57) [scratch check, 2026-12-22; inferred]
+
+**1,000 is no way to switch sound off.** With it the Mac's log says that its
+sound decoder fails to start, 50 times a second and for as long as the session
+lasts. With 7,807 and with 4,096 it never said so. [own observation,
+2026-12-22, our own media offers]
 
 Our client: [our choice]
 
-- Stage A4 already sends a sound proposal, and asks for 1,000 bit/s in
-  field 4.
-- It opens the sound flow's socket, sends its reports there, and drops what
-  comes.
-- If sound comes in spite of that, it is not decoded.
-- Switching sound on or off during the session is a new round of offer and
-  answer (section 27, steps 3 and 4). That this works without a change of size
-  is [inferred].
+- It sends 7,807, as Apple's viewer does. Until now these notes had it ask for
+  1,000.
+- It opens the sound flow's socket, sends its reports there, takes about 21
+  kbit/s of sound, counts the packets and drops them, until stage A5 plays
+  them. So the sound's packets and the reports keep the sound's flow alive.
+- Switching sound on or off during the session would be a new round of offer
+  and answer (section 27, steps 3 and 4). That this works without a change of
+  size is [inferred].
 
 ## 29. Errors, and the way back
 
@@ -6785,14 +7030,16 @@ observation, 2026-12-22, our later High Performance sessions; own capture,
 **A still screen sends no picture packets.** Once none came for 5.9 seconds,
 and then the video went on as before; the sound's packets and the Mac's
 reports had not stopped. So "a valid packet" in the table is any packet that
-passes its check, reports and sound included. With the sound switched off
-(section 28.4) only the reports may be left, one a second on each flow. On the
-picture's flow alone the recorded session lost three of them in a row, and 4.2
-seconds went by between two that arrived. The wait counts both flows, and
-across the two the longest silence between reports was 3.10 seconds. So on
-that network the 5 seconds had room to spare, though not much, and E39 has to
-look at a worse one. [own capture, 2026-12-22, Apple's viewer in a High
-Performance session; inferred; our choice]
+passes its check, reports and sound included. The sound is not switched off
+(section 28.4), so on the Mac we know about 100 packets a second of it come
+whatever the screen does. If they did not, only the reports would be left, one
+a second on each flow. On the picture's flow alone the recorded session lost
+three of them in a row, and 4.2 seconds went by between two that arrived. The
+wait counts both flows, and across the two the longest silence between reports
+was 3.10 seconds. So on that network the 5 seconds had room to spare, though
+not much, and E39 has to look at a worse one. [own capture, 2026-12-22,
+Apple's viewer in a High Performance session; own observation, 2026-12-22, our
+own media offers; inferred; our choice]
 
 **The picture's flow has a limit of its own.** Packets of sound come all the
 time, about 100 a second (section 28.1). So the 5 seconds above are a watch on
@@ -6855,7 +7102,8 @@ sessions; our choice]
 
 All of it is our choice unless a note says otherwise. The way over, and the
 new connection after video, follow what one Mac did on 2026-12-22 (section
-33.15). [our choice; own observation, 2026-12-22, our own Swift client]
+33.15), when the proposals were handed in and not yet the client's own. [our
+choice; own observation, 2026-12-22, our own Swift client]
 
 **Who gets video.** High Performance is off unless the owner of the client
 turns it on. It changes nothing before the first offer: the first list of
@@ -6871,7 +7119,7 @@ connection:
 
 | # | Question | If not |
 |---|---|---|
-| 1 | Are there proposals to send? | High Performance is not available at the moment; using Standard |
+| 1 | Are there proposals to send? The client makes its own (section 20.6), so there are none only when the system's random generator fails | High Performance is not available at the moment; using Standard |
 | 2 | Can the frame sink show video? | nothing is said: the owner knows its own sink |
 | 3 | Is the path direct (section 21.5)? | the first row of the table in section 29.4 |
 | 4 | Does the device decode the format (section 25.2)? | the second or the third row |
@@ -6883,6 +7131,12 @@ waits while a display choice or a display request of its own is unanswered, for
 the layout or for the time of section 32, row 80: with the display that goes
 the Mac would end the video of it, perhaps before its first picture. The
 rectangles go on meanwhile.
+
+The proposals are made once for a connection, before its login, and every
+offer in it has the same two: the same source identifiers of ours, as section
+27 has it, and the same call identifiers. A connection made anew draws all
+four again. Proposals handed in from outside, as a test does, take the place
+of the client's own.
 
 The Mac's ports are 5900 for the sound and 5901 for the picture, whatever port
 was dialled (section 20.1). The receiver gets the offer's keys and the size of
@@ -7134,7 +7388,7 @@ its own.
 | 34 | the height of a strip | 544 rows [write-up, section 10.7] | four times 540 rows make the picture [write-up, section 10.7] | 544, with 16 rows of padding under the last strip: seen (section 24.3) [own observation, 2026-12-22, our first High Performance sessions] |
 | 35 | when a new media offer is due | after a change of size that the client asked for [write-up, section 8.4] | after any real change of size [write-up, section 8.11] | after any that changes the size of the video; a host scale does not (section 24.3) [own capture, 2026-12-22, Apple's viewer in a High Performance session] |
 | 36 | the sound's codec | AAC Enhanced Low Delay [write-up, section 10.3] | the same with SBR [write-up, section 10.4] | open (E44); either decoder read the other in our check, section 28.2 |
-| 37 | the sound's bit rate | what is asked for selects a step [write-up, section 10.3] | there is only one step, while the Mac's standard value is 15 times what arrives [write-up, section 10.3] | no conflict in effect: above the floor or below it |
+| 37 | the sound's bit rate | what is asked for selects a step [write-up, section 10.3] | there is only one step, while the Mac's standard value is 15 times what arrives [write-up, section 10.3] | neither: no bit rate is asked for (row 61) |
 | 38 | falling back to rectangles | a duty [write-up, section 11.3] | a recommendation [write-up, section 12] | we always fall back |
 | 39 | identifiers in the media offer | one for the session and its calls together [write-up, section 10.3] | one for the session and another for the calls [write-up, section 10.9] | one in the offer, and one more in each proposal; the Mac took any of them (section 20.6) [own capture, 2026-12-22, Apple's viewer in a High Performance session; own observation, 2026-12-22, our first High Performance sessions] |
 | 40 | the media ports | they follow from the control port [write-up, section 10.4] | the media announcement names them [write-up, section 8.8] | both: the announcement we have names 5900 and 5901 (section 20.1) [own capture, 2026-12-22, Apple's viewer in a High Performance session] |
@@ -7153,30 +7407,32 @@ its own.
 | 53 | ZRLE's compact pixel at a depth of 32 | 4 bytes, the whole pixel [RFC 6143, section 7.7.5] | 3 bytes, at a depth of 24 and of 32 alike, on one Mac [own observation, 2026-12-16, our start] | a depth of 24, where both say 3 bytes (section 12.2) |
 | 54 | the media announcement | a version of 4 bytes, a port, a number of streams, the next port [write-up, section 8.8] | two numbers of 2 bytes, 4 zero bytes, then each port with 4 bytes behind it, and 16 zero bytes [own capture, 2026-12-22, Apple's viewer in a High Performance session] | the wire, section 20.1 |
 | 55 | the option bits of the media offer | least significant byte first [write-up, section 10.3] | `00 00 00 05` for the bits 0 and 2, so most significant byte first [own capture, 2026-12-22, Apple's viewer in a High Performance session] | the wire, section 20.3 |
-| 56 | what a proposal is | a protobuf message packed with zlib, for the sound; negotiation mode 8 [write-up, section 10.3] | a binary property list, in which such a packed part is one of four entries; mode 7 [own capture, 2026-12-22, Apple's viewer in a High Performance session] | the wire, section 20.6 |
+| 56 | what a proposal is | a protobuf message packed with zlib, for the sound; negotiation mode 8 [write-up, section 10.3] | a binary property list, in which such a packed part is one of four entries [own capture, 2026-12-22, Apple's viewer in a High Performance session]. The mode is 8 for the sound, as the write-up says, and 7 for the picture; these notes had 7 for both, which was wrong [own observation, 2026-12-22, our own media offers] | the wire, section 20.6 |
 | 57 | the media answer | a message of the same type as the offer, 28 [write-up, sections 3.4 and 10.3] | a rectangle with encoding 1010 [own capture, 2026-12-22, Apple's viewer in a High Performance session; own observation, 2026-12-22, our first High Performance sessions] | the wire, section 20.7 |
 | 58 | the clock of the video's time stamps | 90,000 a second [RFC 7798, section 4.1] | 24,000 [own capture, 2026-12-22, Apple's viewer in a High Performance session] | the Mac, section 23.1 |
 | 59 | the count of bytes in a sender report | the payload, without headers and padding [RFC 3550, section 6.4.1] | the whole protected packets [own capture, 2026-12-22, Apple's viewer in a High Performance session] | nothing depends on it, section 26.5 |
 | 60 | a second display request with bit 0 clear | changes nothing in mid-session [write-up, section 7.3] | changed the display, with video running [own observation, 2026-12-22, our later High Performance sessions] | the Mac, section 18.5; not for a turn, which came out wrong |
+| 61 | field 4 of the sound's stream in the proposal | the bit rate the client asks for: 24,191 from Apple's viewer, 320,000 as the Mac's own value, and no sound below about 5,000 [write-up, section 10.3] | a set of bits: 7,807 and 4,096 brought sound, 1,000 an error of the Mac's sound decoder 50 times a second, 0 no answer, and the answer has only bits that the offer had [own observation, 2026-12-22, our own media offers] | the Mac, section 28.4 |
+| 62 | bit 0 of the media offer's option bits | the client can take the first picture stream at 60 pictures a second [write-up, section 10.3] | sixty a second came without it too, at another level [own observation, 2026-12-22, our own media offers] | set, as by Apple's viewer; it is no way to ask for fewer (section 20.4) |
 
-Our own observations contradict the write-up in seventeen rows, 1, 2, 42 to
-51, 54 to 57 and 60, and in no other; of these, rows 46 and 47 hold for a
+Our own observations contradict the write-up in nineteen rows, 1, 2, 42 to 51,
+54 to 57 and 60 to 62, and in no other; of these, rows 46 and 47 hold for a
 Standard session only. Row 52 sets the write-up beside the published standard,
 and the rows 53, 58 and 59 a Mac beside an RFC. They do not reach far. On two
 Macs we have read the greeting and the list of logins. On one of them we have
 seen type 30 and type 33 to their end, twenty encrypted sessions of our own in
-Standard and two rounds of them in High Performance, and of Apple's viewer one
-whole session of each kind in which nobody typed or pointed. [rfb.md, section
-15.1; own observation, 2026-12-13, macOS Screen Sharing on an Apple silicon
-Mac, version not read; own capture, 2026-12-13, Apple's viewer and a Mac; own
-capture, 2026-12-13, Apple's viewer logged in; own observation, 2026-12-13,
-our first session; own observation, 2026-12-13, a whole screen; own
-observation, 2026-12-13, a type 30 login; own capture, 2026-12-16, Apple's
+Standard and three rounds of them in High Performance, and of Apple's viewer
+one whole session of each kind in which nobody typed or pointed. [rfb.md,
+section 15.1; own observation, 2026-12-13, macOS Screen Sharing on an Apple
+silicon Mac, version not read; own capture, 2026-12-13, Apple's viewer and a
+Mac; own capture, 2026-12-13, Apple's viewer logged in; own observation,
+2026-12-13, our first session; own observation, 2026-12-13, a whole screen;
+own observation, 2026-12-13, a type 30 login; own capture, 2026-12-16, Apple's
 viewer in a Standard session; own observation, 2026-12-16, our automatic
 updates; own observation, 2026-12-16, our start; own capture, 2026-12-22,
 Apple's viewer in a High Performance session; own observation, 2026-12-22, our
 first High Performance sessions; own observation, 2026-12-22, our later High
-Performance sessions]
+Performance sessions; own observation, 2026-12-22, our own media offers]
 
 ## 32. Limits our client sets
 
@@ -7286,7 +7542,7 @@ Every number here can change when a real session has been seen. [our choice]
 |---|---|---|---|
 | 51 | length of the announcement rectangle (section 20.1) | the field's own range. When it ends in front of the picture's port, or its two first numbers are not 1 and 1, nothing is read from it | skip |
 | 52 | length of a media answer | at most the record that holds it; the block lengths in it must add up to it exactly | log, take nothing from it |
-| 53 | a property list in the answer, and the packed part in it | the list: at most 16 KiB and 64 entries, one flat dictionary; the packed part, unpacked: 64 KiB of output, at most 8 levels deep, at most 256 fields | log, take nothing from it |
+| 53 | a block of the answer: a property list, or a packed part alone (section 20.7) | either: at most 16 KiB; the list: at most 64 entries, one flat dictionary. Our client unpacks neither form's packed part. If it ever does: 64 KiB of output, at most 8 levels deep, at most 256 fields | log, take nothing from it |
 | 54 | media answers | one for each offer we sent, and 4 more in a session | ignore the rest |
 | 55 | ports named by the Mac | read only from 1,024 up, and only logged (section 20.1) | ignore |
 | 56 | UDP packet | at least the 12 bytes of the header, 1 byte of content and the 10 of the tag; at most 9,216 bytes; every part of the header inside the packet. What is longer, empty, or from another address or port than the Mac's does not get past the socket's reader (section 21.5) | drop |
@@ -7332,8 +7588,8 @@ beyond a crop, is not checked, because we do not read the sets ourselves.
 | Row | What was seen |
 |---|---|
 | 51 | the announcement had 38 bytes, with 36 in its length field |
-| 52 | the answer is a rectangle of 803 to 807 bytes or, to Apple's viewer, 802; the sizes in it add up to it exactly |
-| 53 | the lists of an answer have 317 to 321 and 464 to 467 bytes, with two entries each; their packed parts have 161 and 388 bytes unpacked |
+| 52 | the answer is a rectangle of 803 to 807 bytes or, to Apple's viewer, 802; to offers of our own, with bare packed parts, 352 to 454; the sizes in it add up to it exactly |
+| 53 | the lists of an answer have 317 to 321 and 464 to 467 bytes, with two entries each; their packed parts have 161 and 388 bytes unpacked. The bare packed parts have 145 bytes for the sound and 187 to 289 for the picture |
 | 54 | one answer for each offer |
 | 56 | from 26 to 1,389 bytes |
 | 57, 58 | 100 and 101 on their own flow, four sources and one |
@@ -7363,11 +7619,12 @@ observation, 2026-12-22, our first High Performance sessions; own observation,
 | 83 | wheel steps in one call | 64 on each axis |
 | 84 | requests for a key picture | one every 250 milliseconds; for the same loss see row 92 |
 | 85 | reports | one a second on each flow, and those of row 84 |
-| 86 | a media offer | proposals of at most 16 KiB each, so that it fits one record |
+| 86 | a media offer | proposals of at most 16 KiB each, so that it fits one record. Our own have about 280 and 310 bytes |
 | 87 | waiting for one answer of the Mac during a login, from our last byte to the last byte of the answer. Our own arithmetic does not count | 5 seconds for the key reply, for the challenge and for the four values of type 30; 10 seconds for what follows our proof or the credential of type 30. Beyond it: section 29.2 |
 | 88 | time for the first display layout after the encryption follow-up, before the host scale is decided | 1 second in a session that begins without a display request. It came after 3 thousandths of a second to Apple's viewer and after about 0.01 seconds in our two starts with 1101 listed; to lists without 1101 it never came (section 3.4). 5 seconds in a session that begins with one, counted from the request, as in row 80: the first layout then waits for the new display, and came 2.41 seconds after the follow-up (section 3.1) |
 | 92 | a second request for a key picture for the same loss, while nothing of an answer has come | 700 milliseconds after the last one. The longest answer we have written down took 620 (section 26.5) |
 | 94 | the time a decoder has to show a picture from a key strip on, after it has reported trouble that may be from before that strip | 200 milliseconds, then a key picture is asked for (section 26.3, item 8) |
+| 100 | draws for a source identifier of ours, until it is neither 0 nor the other flow's (section 20.6) | 8; a generator that gives eight bad ones in a row is broken, and the connection has no video |
 
 ## 33. Our own observations and checks
 
@@ -8123,8 +8380,8 @@ seen on no other. The relay adds its own time to every answer, and it opened
 its ports a moment too late for the first 31 packets. About 14 percent of the
 packets were missing by their sequence numbers; where they were lost was not
 found out. Only the first 16.5 seconds of media were opened. The packed parts
-of the proposals and of the answer were not taken apart. Nobody typed or
-pointed. [own capture, 2026-12-22, Apple's viewer in a High Performance
+of the answer were not taken apart, and those of the proposals not on that
+night but the next noon (section 33.14). Nobody typed or pointed. [own capture, 2026-12-22, Apple's viewer in a High Performance
 session; own observation, 2026-12-22, Apple's viewer straight to a Mac;
 inferred]
 
@@ -8227,6 +8484,67 @@ takes our reports after a new offer when their numbers begin again: ours did
 begin again, and what became of them was not written down (section 22.6). How
 high and wide the strips were in the new sizes. [inferred]
 
+### 33.14 Offers of our own
+
+About noon of the same 2026-12-22, over the local network, to one Mac with
+Apple silicon and macOS 27.3. A bench program of ours, no part of PlusARD,
+built media offers from nothing: the outer list, the packed parts and every
+field in them, written after the protobuf encoding guide, with each field to
+be left out or changed from the command line. The recorded offer of section
+33.11 was taken apart once before, to learn which fields there are, and is not
+in what was sent. About 45 offers went out, in sessions of 3 to 8 seconds,
+with one thing changed at a time. A second program read what came: the answer,
+the reports, the parameter sets and the bit rate, and the Mac's log was read
+beside it. No key, no pointer event and no clipboard message was sent. [own
+observation, 2026-12-22, our own media offers]
+
+Section 20.6 has what each field did, section 20.7 the answers, and section
+28.4 the sound. In short:
+
+| What was tried | What came |
+|---|---|
+| everything as in the recorded offer, with identifiers of our own | video |
+| without the entry about the remote end | video, and an answer without property lists |
+| without the call identifier | video |
+| without the mode, or with 7 for the sound | nothing at first; a refusal after about 7 seconds, for the first |
+| without the packed part's fields 6, 8, 13, 14, 16 and 18, one by one and all at once | video |
+| without H.264; without HEVC | video, twice |
+| without the words about features | video |
+| without field 2 or field 4 of a codec | no answer |
+| without rates; with only some of them | video only when the row with 262,144 was there |
+| another number of strips, 1 | the whole picture from one source |
+| without field 8 of the picture's stream | video in 4:2:0 |
+| option bit 0 of the offer clear | still sixty pictures a second, at 2880 by 1800 pixels: 36.8 Mbit/s, and level 5 in the parameter sets in place of 5.1 |
+| other bits for the sound | section 28.4 |
+| what our client is to send: no device, no clock, no name, HEVC alone, six rates | video, also at 3840 by 2160 pixels |
+
+[own observation, 2026-12-22, our own media offers; ITU-T H.265, section
+7.3.2.2.1 and RFC 7798, section 7.1, for reading the level]
+
+**Then our own client.** PlusARD was given such proposals from outside, in
+some seven sessions with the same Mac. The first rectangle was there 2 to 2.5
+seconds after the login began, and the first packet of the video 0.6 to 1.9
+seconds after the offer. The video had sixty pictures a second at 2880 by 1800
+pixels; one packet in about 22,000 was lost, and the one key picture that was
+asked for came. PlusARD makes its offer only when its screen shows a rectangle
+(section 29.5), so these were sessions that went from pictures to video, which
+nobody had seen before. [own observation, 2026-12-22, our own media offers;
+inferred for the last sentence]
+
+**What it does not show.** What the numbers mean that section 20.6 calls not
+known. Another Mac, another version of macOS, a Mac with several displays; so
+what this Mac did not miss, another one may. Which row of the rates counts
+elsewhere. Sound, beyond packets that came or did not. A slow network. A
+session of minutes. And the proposals that PlusARD makes by itself were not
+sent there: they were compared with those of the bench program, whose two
+messages they repeat byte for byte (section 34.7), and the system reads the
+list around them. [inferred; scratch check, 2026-12-22]
+
+To see it again: PlusARD's live test against a real Mac (`README.md` of the
+package, "Trying it against a real Mac"), which needs no file of proposals any
+more. The values of the recorded offer that belong to one computer are in no
+file of this repository. [our choice]
+
 ### 33.15 PlusARD goes over to video, and back
 
 On 2026-12-22, over a local network, PlusARD itself with one real Mac that had
@@ -8285,13 +8603,15 @@ from one to the next:
   it; all of section 34.5 but our SetEncodings and the short set of bits; and
   the vectors S1, S4, S5, the second form of S3, and S21, which is one Mac's
   layout as it came. From one session: S23 but for its free room, S24, the
-  front part of an offer in section 34.7, and the second parameter sets of
+  front part of a real offer in section 34.7, and the second parameter sets of
   section 34.10. Sections 33.5, 33.6, 33.8 and 33.11 have the recordings.
 - **Checked against the published standard:** the prime of section 5.6, and
   the shapes of the formulas of section 5.7, by the standard's own test
   vectors (section 33.2).
 - **Made with formulas that a Mac has accepted:** the rest of sections 34.2 to
   34.4, with other numbers (section 33.6).
+- **Made by a program whose offers a Mac has accepted:** the two messages of
+  our own proposals in section 34.7, with other identifiers (section 33.14).
 - **Neither:** everything else. No Mac has sent or received it. Four vectors
   were changed on 2026-12-16 to follow what was seen: S2 names the display 0,
   S7 writes a display's place in the order of the wire, S8 has its colours
@@ -9024,6 +9344,38 @@ Expected: 1,212 bytes follow the first four, version 3, the option bits 0 and
 2, A = 436, P = 560, Q = 0. [own capture, 2026-12-22, Apple's viewer in a High
 Performance session]
 
+**Our own proposals** (section 20.6). The random numbers are used up in this
+order: 4 bytes for the sound's source identifier, 4 for the picture's, 16 for
+the call identifier of the sound's proposal and 16 for that of the picture's.
+The messages are what zlib gives back; the packed bytes themselves are no part
+of the vector, because another version of zlib may pack them otherwise:
+
+```
+random numbers    01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 12 13 14
+                  15 16 17 18 19 1a 1b 1c 1d 1e 1f 20 21 22 23 24 25 26 27 28
+sound message     08 01 10 01 1a 10 08 84 86 88 08 10 00 18 00 20 ff 3c 28 00
+                  30 00 4a 0b 08 00 10 80 8e ce 1c 18 80 80 10 4a 0b 08 00 10
+                  80 da c4 09 18 80 80 06 4a 0a 08 00 10 80 b4 89 13 18 80 60
+                  4a 0b 08 00 10 80 9b ee 02 18 80 80 08 4a 0b 08 00 10 80 c2
+                  d7 2f 18 80 80 40 4a 0b 08 00 10 c0 d1 e1 23 18 80 80 20
+picture message   08 01 10 01 2a 30 08 88 8e 98 28 10 00 1a 1c 08 64 12 0a 08
+                  01 10 01 18 c3 87 03 20 00 12 0a 08 01 10 02 18 c3 87 03 20
+                  00 20 0e 30 04 38 01 40 ff 01 48 01 60 01 4a 0b 08 00 10 80
+                  8e ce 1c 18 80 80 10 4a 0b 08 00 10 80 da c4 09 18 80 80 06
+                  4a 0a 08 00 10 80 b4 89 13 18 80 60 4a 0b 08 00 10 80 9b ee
+                  02 18 80 80 08 4a 0b 08 00 10 80 c2 d7 2f 18 80 80 40 4a 0b
+                  08 00 10 c0 d1 e1 23 18 80 80 20
+```
+
+Expected: 99 and 131 bytes; the source identifiers `01020304` and `05060708`;
+the modes 8 and 7; the call identifiers
+`090A0B0C-0D0E-4F10-9112-131415161718` and
+`191A1B1C-1D1E-4F20-A122-232425262728`, in which the thirteenth and the
+seventeenth digit are the marks of version 4 and not what was drawn. [scratch
+check, 2026-12-22: the messages were made by the bench program of section
+33.14 with these two source identifiers, and read back from this file by a
+reader that shares no code with it]
+
 ### 34.8 Protected media packets
 
 Made-up keys after derivation, a made-up 12-byte readable part (**not** a
@@ -9231,15 +9583,13 @@ session with hardware required, on a machine that has it. [own capture,
 |---|---|
 | whole rectangles of the encodings 1000 to 1002 and 1011 | E24 and E25 |
 | a request of type 192 | RFC 2032 (section 36) |
-| a valid sound or picture proposal, a media answer | E37 |
+| a real media answer with its packed parts | nothing we know of: what stands in one belongs to one computer and one session, and our client does not look into it |
 
 [inferred]
 
-The last row waits only in part since 2026-12-22: S25 has the form of a media
-answer. What its two lists and the proposals hold belongs to one computer and
-one session and cannot stand here; vectors of our own follow when the packed
-parts are understood (Q45). [own capture, 2026-12-22, Apple's viewer in a High
-Performance session; our choice]
+The last row waited for the proposals too until 2026-12-22. Section 34.7 has
+ours now, and S25 the form of a media answer. [own observation, 2026-12-22,
+our own media offers; our choice]
 
 ## 35. What waits for our own observation on a Mac
 
@@ -9297,19 +9647,19 @@ keeps its row and its number, and says so.
 | Q42 | A3 | What a refused or broken request does (section 18.2) | nothing: a timer covers it | E29 |
 | Q43 | A3 | What a requested display leaves behind on the Mac (section 18.7) | shipping A3 | E30 |
 | Q44 | A4 | **Answered on one phone:** an iPhone Duo decodes 4:4:4 HEVC with 8 bits in hardware, and four strips at 60 pictures a second up to 3840 by 2160 (section 25.2). Left are heat and battery over minutes, and other models, which the client asks one by one when it runs on them | nothing any more | E40, done |
-| Q45 | A4, A5 | **Answered in part:** the media offer to the last byte, with its version and option bits; whose keys count; that a proposal is a property list with four entries; that a Mac takes the same proposal again with other keys and for another size; and the whole layout of the media answer (sections 20.3 to 20.7). Left is the content of the packed parts and of the two entries about the remote end | a proposal of our own, so A4 and A5 | E37, done for this; the documents of section 36.3 to read the rest |
+| Q45 | A4, A5 | **Answered for one Mac:** the media offer to the last byte, with its version and option bits; whose keys count; that a proposal is a property list with four entries, of which two are needed; what the packed parts consist of and which of their fields this Mac does without; that a Mac takes the same proposal again with other keys and for another size; and the two forms of the media answer (sections 20.3 to 20.7). Left is what many of the numbers mean, and whether another Mac misses one that we leave out | nothing any more | E37, done; E42 for other Macs |
 | Q46 | A4 | **Answered on one network:** the Mac sends first, from its ports 5901 and 5900 to the same two numbers at the client's address, without having heard from the client (section 21.2). Left is whether it follows a client that sends from another port, which decides about networks with address translation | nothing on a local network | E36, done; E41 |
 | Q47 | A4 | **Answered on one Mac:** the offer may go out right behind the first display layout, and need not wait for the announcement; with 1010 on the list its rectangle comes before the offer and as the answer (sections 20.1, 20.2 and 20.7). Media can begin in a session that has run without it for seconds, by the offer alone, and also while pictures are showing (section 19.1). 1010 need never have been listed, but then the Mac does not stop when the client leaves (section 20.1) | nothing any more | E35 and E37, done |
 | Q48 | A4 | **Answered on one Mac:** a strip is a quarter of the height, rounded up to a multiple of 16, and the strips stand under each other at their full height; the marker bit ends a strip, and the strips of a picture have one time stamp; the decoding number rises by one for each strip; the matrix is that of ITU-R 709, with P3 primaries and full range; there were four strips in all three sizes, down to 2000 by 1408 (sections 23.1 to 24.3). Left are smaller pictures | nothing any more | E38, done |
 | Q49 | A4 | What a Mac that cannot do High Performance answers: an Intel Mac, an older macOS, a Mac with no display (section 19.2) | nothing; the fallback covers it | Apple's public support page on Screen Sharing, for the requirements; E42 for the behaviour |
 | Q50 | A4 | **Answered in part:** no picture came as a rectangle in 40 seconds of media, although the viewer had asked for them, and none while 1010 was on our list. The list without it, sent again, brought about 17 and then no more, and the video went on (section 19.1). Left is how media is ended with the session staying up (section 29.4) | nothing; connecting again covers it | E43 |
-| Q51 | A4 | How the Mac adapts its bit rate (section 26.4). **Seen:** 10 to 53 Mbit/s for sixty pictures a second of 3840 by 2160, and for some seconds fewer pictures, without any report having reached the Mac. What makes it do so is not known | nothing; quality on slow networks | E39, and the fields found by E37 |
+| Q51 | A4 | How the Mac adapts its bit rate (section 26.4). **Seen:** 10 to 53 Mbit/s for sixty pictures a second of 3840 by 2160, and for some seconds fewer pictures, without any report having reached the Mac. What makes it do so is not known. **Seen too:** it keeps to an upper limit that stands in the proposal (section 20.6) | nothing; quality on slow networks | E39 |
 | Q52 | A4 | **Answered for key pictures:** none comes unasked after the first; type 206 brings them with format 1 and with format 4, each request within 40 to 120 milliseconds where that could be told; the Mac listens to the identifier our offer names, from the first packet on, and to no other (section 26.5). Left is what the confirmation packet (type 204) counts and what name it carries; and whether the Mac sends lost packets again (section 26.1) | nothing; recovery is slower without it | E39, done for this |
 | Q53 | A4 | **Answered in part:** the largest packet had 1,389 bytes (section 21.1). Left is whether media gets through a tunnel and a mobile network (section 21.3) | nothing; the fallback covers it | E36, done; E41 |
 | Q54 | A4 | **Answered on one Mac:** a change of size works as section 27 says, with fresh keys. Left is a turn in mid-session, which came out in the wrong size (section 18.5), and a change made at the Mac itself | nothing: a turn makes a new connection | E45, done for this; E28 |
 | Q55 | A4 | What a second picture stream is for, and its port (section 21.1) | nothing: we never ask for one | not needed |
 | Q56 | A4 | Whether media keys must be new in each round (section 22.7) | nothing: ours always are | not needed |
-| Q57 | A5 | The sound: sampling rate, channels, samples per packet, layout of a packet, how it is aligned with the picture (section 28.1). **Seen:** 100 packets sent a second, whose time stamps fit 480 samples at 48 kHz, and four bytes of payload, the same in every packet that was opened, most likely silence | A5 | E44 |
+| Q57 | A5 | The sound: sampling rate, channels, samples per packet, layout of a packet, how it is aligned with the picture (section 28.1). **Seen:** 100 packets sent a second, whose time stamps fit 480 samples at 48 kHz, and four bytes of payload, the same in every packet that was opened, most likely silence. And what each bit of the sound's field 4 stands for, in the offer and in the answer, and with it the numbers in the answer's fields 5 and 6 (section 28.4) | A5 | E44 |
 | Q58 | A1 | **Answered in part:** the list and the key reply do not depend on answering the greeting with 3.889 or with 3.8 (section 4.1). Left is whether anything later does | nothing: we answer 3.889, as was recorded | E1, done for the first part; E5 |
 | Q59 | A2 | **Answered on one Mac:** the Mac announces our own 32-bit format in ServerInit and takes Apple's form with a depth of 32 as well; ZRLE's compact pixel has 3 bytes at our depth of 24 and also at 32, where the RFC asks for 4; the Mac follows SetPixelFormat inside records, and ZRLE in our format has the bytes of red and blue where Raw in that format has them (sections 12.2 and 33.9). The byte our format calls red holds red, in the picture our client keeps (section 12.2). Left are the zlib picture's pixels; ZRLE after a change of format; and other Macs | nothing at our depth of 24 on this Mac | E6, done for the first part; E10, done for the compact pixel and the order of the bytes; E11 for the zlib picture |
 | Q60 | A2 | **Answered:** ServerInit has the size in pixels; the first layout gave the same 2880 by 1800 in pixels and 1440 by 900 as the logical size (sections 7.1 and 17.1). Left is what the 22 bytes in front of the Mac's name are; their six bytes that are not zero changed between two days (section 7.1) | nothing | E10 and E37, done for the size |
@@ -9348,8 +9698,9 @@ observation, 2026-12-13, a whole screen; inferred]
    second prime would send every new user of such a Mac to type 30 (section
    5.6). It needs no password, and by what we saw no real account.
 4. The variations of E5, the four tries of section 7.2 among them.
-5. For stage A4, E37: what is in the packed part of a proposal. Nothing else
-   stops that stage any more (section 20.6).
+5. For stage A4, E43: what brings rectangles back after video. Until it is
+   known, the way back may cost a connection (section 29.4). What was in this
+   place, the content of the proposals, is known (section 20.6).
 
 **What still stops the first two stages.** Stage A1: nothing stops its code.
 E4, E5, E6 and E7 have each been done as far as their rows say (sections 33.6
@@ -9389,11 +9740,12 @@ this table: stage A2 can be finished without them, and is then much larger on
 the wire than Apple's viewer is (section 12.8). [our choice]
 
 **For stage A4, after the sessions of 2026-12-22:** the packed parts of the
-proposals first (E37), because without them our client cannot make an offer of
-its own. Then, with our client: video begun in a session that is showing
-pictures, and a list that never had 1010 (E35); what brings rectangles back
-(E43); what a turn in mid-session needs (E28); a width that is no multiple of
-16 (E27); and the losses that are left of E39. [our choice]
+proposals came first, and are done (section 33.14); so is video begun in a
+session that shows pictures. Left, with our client: the proposals it makes by
+itself, sent to a Mac once more; a list that never had 1010 (E35); what brings
+rectangles back (E43); what a turn in mid-session needs (E28); a width that is
+no multiple of 16 (E27); the losses that are left of E39; and another Mac
+(E42). [our choice]
 
 **Of these, E35 and E43 were tried the same day** (section 33.15). New for
 them are a Mac with two displays, a gap in a real network, and the seconds
@@ -9479,14 +9831,14 @@ observation]
 | E34 | A2 | A message of ours over several records (Q34) | Send a ClientCutText longer than one record holds, cut into records, in a session that may break; paste on the Mac | login; a text field |
 | E35 | A4 | The order of the start-up around the media offer; whether encoding 1010 ever arrives as a rectangle, and what is in it (Q47). **Done in part:** it arrives twice, before the offer and as the answer, and the order is known (sections 3.1, 20.1 and 20.7). An offer in a session that had run without video for seconds was taken, one in a session that was showing pictures too, and one without 1010 on any list (sections 19.1 and 33.15). **Left:** a Mac with two displays: what the video does when the person chooses the other one (section 27) | Our own client with stages A1 and A2: once with an offer and without 1010 on any list; once with a picture in Standard first, and then the offer. Log every rectangle and message type for ten seconds | a login; a picture |
 | E36 | A4 | Ports on both ends, who sends first, packet sizes, source identifiers, time stamps and marker bits, how often reports go each way (Q46, Q53). **Done** (sections 21 to 23, 26.5 and 33.11), with counts of the sockets' bytes and with our relay in place of a packet capture. **Left:** what Apple's viewer sends beside its reports | The relay again, on an address of its own and not on the loopback one, so that the viewer's packets pass through it | a login in Apple's app; a picture |
-| E37 | A4 | The media offer and the media answer, byte by byte: first two bytes, length rule, version, option bits, both proposals, the answer, whose keys count; and what Apple's viewer sends in a Standard session (Q45, Q47, Q51; Q18 to Q21, Q26, Q30, Q60, Q62). **The relay exists, and has recorded a Standard session without input** (section 33.8) **and one in High Performance** (section 33.11), which settled all of this but the content of the proposals' packed parts (section 20.6). **Left:** those, and a Standard session with input | Apple's Screen Sharing app connects to the second relay (section 30, row 18), and the relay to the Mac, offered the Mac's own list of logins. It writes down the control stream, with keys and identifiers blanked. Once in Standard with a copied word, a turn of the wheel, a click at a known place and the two modifier keys | a login that the relay can make on both sides, so the account's password is typed into our program; the owner, who does the typing and clicking in Apple's app |
+| E37 | A4 | The media offer and the media answer, byte by byte: first two bytes, length rule, version, option bits, both proposals, the answer, whose keys count; and what Apple's viewer sends in a Standard session (Q45, Q47, Q51; Q18 to Q21, Q26, Q30, Q60, Q62). **The relay exists, and has recorded a Standard session without input** (section 33.8) **and one in High Performance** (section 33.11), which settled all of this; the content of the proposals' packed parts came from that recording and from about 45 offers of our own (sections 20.6 and 33.14). **Left:** a Standard session with input | Apple's Screen Sharing app connects to the second relay (section 30, row 18), and the relay to the Mac, offered the Mac's own list of logins. It writes down the control stream, with keys and identifiers blanked. Once in Standard with a copied word, a turn of the wheel, a click at a known place and the two modifier keys | a login that the relay can make on both sides, so the account's password is typed into our program; the owner, who does the typing and clicking in Apple's app |
 | E38 | A4 | How high a strip is and where it goes; the colour matrix; where a picture ends; how decoding numbers rise; whether small pictures have four strips (Q48). **Done** without the test picture, on three sizes from 3840 by 2160 to 2000 by 1408 (sections 23.1 to 24.3 and 25.5). **Left:** the smallest size the Mac accepts, colours compared with known values, and whether two pictures ever have one time stamp (section 23.3) | Our client with stage A4 half done, and on the Mac a test picture with a numbered line on every row around the seams between the strips, beside colour patches with known values. Look at the decoded strips at the smallest size the Mac accepts | a login; a picture |
 | E39 | A4 | Loss: what brings a key picture, how fast, whether lost packets come again, what silence does, what reports change (Q51, Q52). **Done for key pictures** (section 26.5): types 206/1 and 206/4 bring one, and none comes unasked; a request under an identifier drawn at random is ignored, before the Mac's first report and after it, and one under the identifier of our offer is answered from the start. **Left:** the types 205/1 and 204, and 192, which nothing needs any more; silence and still screens; what a report of loss does to the bit rate | Our client drops every hundredth packet on purpose, then all for one second; one run per form of request; one run with reports stopped; one run on a still screen | a login; a moving picture |
 | E40 | A4 | Whether the iPhone decodes 4:4:4 HEVC in hardware, whether it keeps up with 240 strips a second (Q44). **Done** on one phone (sections 25.2 and 33.4): it does both. **Left:** ten minutes of it, for heat and battery; which errors come when a strip is left out | The decoder check of section 33.4, in an app that runs on the phone, with strips of 3840 by 540 and two smaller sizes from our own encoder | no login and no Mac; the iPhone |
 | E41 | A4 | Whether media gets through a private tunnel and through a mobile network, and whether long packets survive (Q53) | E39's client, the phone once on the tunnel over Wi-Fi and once on mobile data. Log the longest packet received and the losses | a login; a picture; the owner, with the phone away from home |
-| E42 | A4 | What a Mac does that cannot or will not do it (Q49) | A media offer with valid proposals to a Mac with UDP 5900 and 5901 blocked; to an Intel Mac or an older macOS if one can be had | a login; the owner, for the firewall or the other Mac |
+| E42 | A4 | What a Mac does that cannot or will not do it (Q49) | Our client's own offer (section 20.6) to a Mac with UDP 5900 and 5901 blocked; to an Intel Mac or an older macOS if one can be had, where a refusal may have the form of section 20.7, about 7 seconds after the offer. If another Mac with Apple silicon refuses, the fields we leave out, one at a time | a login; the owner, for the firewall or the other Mac |
 | E43 | A4 | Whether rectangles go on during media, and what brings them back (Q50). **Seen:** arming again during media, as Apple's viewer did, brings none; a list without 1010 brings about 17 and then none (section 19.1). **Left:** what follows; and how the gaps of section 29.5 look on a real network | During media: arm again (section 11.3); close the UDP sockets; stop the reports. Log what comes on the control stream for ten seconds after each | a login; a picture |
-| E44 | A5 | Sound: everything in section 28.1 that is open, and that 1,000 bit/s in field 4 silences it (Q57) | With the fields of E37: one run with a bit rate of 24,191 and one with 1,000, a steady tone playing on the Mac. Try the decoder with the two variants and the likely sample counts, and compare the pitch | a login; sound playing on the Mac |
+| E44 | A5 | Sound: everything in section 28.1 that is open, and what the bits of field 4 stand for (Q57). **Done:** a number there that silences the sound, 1,000, is no clean way to do it: the Mac's sound decoder then fails 50 times a second (section 28.4) | A steady tone playing on the Mac, and offers of our own with one bit of the 7,807 at a time, each with a look at the answer's fields 4 to 6, at what comes and at the Mac's log. Try the decoder with the two variants and the likely sample counts, and compare the pitch | a login; sound playing on the Mac |
 | E45 | A4 | That a size change works as section 27 says, and that fresh keys are accepted (Q54). **Done** for a new size asked for by us (section 33.13). **Left:** one made at the Mac itself; whether the Mac takes our reports when their numbers go on after the new keys (section 22.6) | One resize at the Mac itself during media, then one of ours with a request for a key picture behind it | a login; a picture |
 
 [needs our own observation, every row]
@@ -9499,12 +9851,14 @@ RFC 2945 (SRP), RFC 3526 (the groups for key exchange), RFC 8017 and RFC 8018
 (RSA padding and PBKDF2), and for the later stages RFC 3550, RFC 3551, RFC
 3711, RFC 7714, RFC 4585, RFC 5104, RFC 7798, RFC 4566 and RFC 3640. The first
 five were read on 2026-12-16 for section 5. The others wait for stages A4 and
-A5; section 36.3 says which were read since. Every other standard named
-below is still not on the list, and nothing from it was filled in from memory
-(question 4 of section 37). Each has the questions it must answer before the
-code of its stage can be finished. "From memory" marks a document that no
-source names: that it is the right one has to be checked first. [our choice;
-inferred]
+A5; section 36.3 says which were read since. On 2026-12-22 the owner allowed
+two more: Google's public description of protobuf's wire format, and ITU-T
+H.265. The source code of any protobuf project, and its `.proto` files, stay
+closed. Every other standard named below is still not on the list, and nothing
+from it was filled in from memory (question 4 of section 37). Each has the
+questions it must answer before the code of its stage can be finished. "From
+memory" marks a document that no source names: that it is the right one has to
+be checked first. [our choice; inferred]
 
 ### 36.1 For stage A1: the SRP standard, read
 
@@ -9539,10 +9893,10 @@ answered there. [RFC 3550; RFC 4585; RFC 5104; RFC 7798]
 | RFC 3711 (SRTP), named by the write-up; allowed, **read on 2026-12-22** | Answered in section 22: the derivation, the rollover count and the window, the protected RTCP packet from end to end. Also for stage A5 |
 | the document that adds AES-256 to SRTP; from memory RFC 6188 | **Not needed:** RFC 3711, section 4.3.3, defines the derivation for a 256-bit master key itself (section 22.2) |
 | RFC 7798 (HEVC in RTP), named by the write-up; read | The bits of the unit header and of the fragment byte; how a unit's header is put together again; how decoding numbers are compared when they start again from zero, and whether the units of one packet use up one number or one each; the marker bit; the bit of the first part of a picture |
-| ITU-T H.265, named by the write-up | Which unit types are key pictures; where a new picture starts; the cropping of a padded height; the colour description |
+| ITU-T H.265, named by the write-up; **allowed on 2026-12-22,** and used so far only for reading the profile and the colour format out of a parameter set (section 20.6) | Which unit types are key pictures; where a new picture starts; the cropping of a padded height; the colour description |
 | RFC 2032, RFC 4585 and RFC 5104, named by the write-up; the last two read | The layouts of the requests for a key picture and for lost packets: type 192; types 205 and 206; type 206 with format 4 |
 | the document on RTP and RTCP sharing a port; from memory RFC 5761 | How to tell them apart |
-| the encoding rules of protobuf, a public document of Google's | Reading and writing the proposals, once E37 has shown them |
+| the encoding rules of protobuf, a public document of Google's; **allowed and read on 2026-12-22** | Answered in section 20.6: tags, numbers, lengths, messages inside messages, fields that come several times or not at all, and that the order of different fields does not count |
 | ISO/IEC 14496-3 (AAC), if the proposals carry codec configuration bytes | The meaning of those bytes. Stage A5 |
 
 [write-up, sections 10.5, 10.6, 10.8, 15.1 and 15.2, for what it names and
@@ -9582,12 +9936,13 @@ Each with what the client does as long as there is no answer.
 4. **May the documents of section 36 be read?** **Answered on 2026-12-13:**
    yes, for the fourteen RFCs that section 36 lists as allowed. Five of them
    have been read for section 5, and nothing of stage A1 waits for a standard
-   any more; RFC 3711 and parts of RFC 3550 for section 22. Still asked: the
-   documents of section 36 that are not on that list (RFC 1950 and RFC 1951,
-   H.265, RFC 2032, RFC 5761, the encoding rules of protobuf, ISO/IEC
-   14496-3), and Apple's public support page on Screen Sharing, for the
-   requirements of High Performance (Q49).
-   Default for those: no, until stage A4 needs them.
+   any more; RFC 3711 and parts of RFC 3550 for section 22. **And on
+   2026-12-22:** yes, for the encoding rules of protobuf and for ITU-T H.265.
+   Still asked: the documents of section 36 that are not on either list (RFC
+   1950 and RFC 1951, RFC 2032, RFC 5761, ISO/IEC 14496-3), and Apple's public
+   support page on Screen Sharing, for the requirements of High Performance
+   (Q49).
+   Default for those: no, until a stage needs them.
 5. **The adaptive tiles.** Finding their layout is work of its own with
    captures from our own client (section 12.6). Is it worth it beside the
    video of High Performance? Default: no. Standard mode then has no lossy
