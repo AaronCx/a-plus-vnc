@@ -64,6 +64,11 @@ the tests in every run. `DecoderBenchmarks` and the timings in
 `BigUIntTests` run when `PLUSRFB_BENCH=1` is set, in an optimised build;
 `docs/benchmarks.md` has the last figures. `CLAUDE.md` gives the commands.
 
+The tests of PlusARD's video decoder need a Mac whose hardware encodes and
+decodes HEVC with 4:4:4 colour. On a machine without it, such as a virtual
+one, they fail and say so. `PLUSARD_VIDEO_HARDWARE=none` declares such a
+machine: they are then skipped with a warning, and a skip is not a pass.
+
 `scripts/rfbcap.swift` records a connection to a VNC server for the tests,
 and checks, scrubs and describes such recordings. Its first lines say how.
 

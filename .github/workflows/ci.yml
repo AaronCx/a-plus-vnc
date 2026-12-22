@@ -14,6 +14,14 @@ concurrency:
 permissions:
   contents: read
 
+# GitHub's Macs are virtual machines, and we take it that they lack the video
+# hardware of a real one. The tests that need it are skipped here with a
+# warning on the run's page and have to be run on a Mac (CLAUDE.md, "Checks").
+# If a runner has the hardware after all, VideoMachineTests fails, and this
+# goes.
+env:
+  PLUSARD_VIDEO_HARDWARE: none
+
 # The jobs do not depend on each other and run side by side.
 jobs:
   test:
@@ -55,4 +63,4 @@ jobs:
           print(next(d['udid'] for runtime in sorted(found, reverse=True) if 'iOS' in runtime
                      for d in found[runtime] if d['name'].startswith('iPhone')))")
           xcodebuild -scheme PlusRemote-Package -destination "platform=iOS Simulator,id=$id" test \
-            | grep -E "error:|failed|Executed|TEST (SUCCEEDED|FAILED)"
+            | grep -E "error:|failed|Executed|TEST (SUCCEEDED|FAILED)|::warning|video-machine:"

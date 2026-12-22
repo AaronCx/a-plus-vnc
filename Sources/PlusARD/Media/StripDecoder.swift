@@ -1,0 +1,506 @@
+import CoreVideo
+import Foundation
+import PlusRFB
+import RemoteCore
+import Synchronization
+import VideoToolbox
+
+/// Turns the strips of a video stream into whole pictures
+/// (docs/protocol/ard.md 24.2, 24.3 and 25).
+///
+/// One decoder reads the strips of all sources in turn, because a strip may
+/// be predicted from one of another source. The strips of one moment become
+/// one `RemoteVideoPicture`, and only when all of them are there: while one is
+/// missing, the sink goes on showing the last whole picture (26.3, rule 5).
+///
+/// Nobody waits for anybody. `decode` and the two other calls return at
+/// once. The rules run on this actor's queue, which nothing ever blocks; the
+/// system's decoder, which does block, is called on the queue of
+/// `DecoderLane`. `tell` is called on this actor's queue, one event after the
+/// other, and has to return at once.
+///
+/// Everything here comes from a host that may be hostile: the number and the
+/// size of what waits, how often a decoder is made and how long errors are
+/// borne all have their bound in `ARDLimits`.
+actor StripDecoder {
+    /// One strip as it came, whole.
+    struct Strip: Sendable {
+        /// Its units in decoding order, each with its own header of 2 bytes
+        /// and nothing in front. Parameter sets are among them where the
+        /// host sent them.
+        var units: [[UInt8]]
+        /// Its place in the picture, 0 at the top.
+        var place: Int
+        /// The time stamp of its packets: the strips of one picture have the
+        /// same.
+        var timeStamp: UInt32
+        /// When its first packet arrived, in nanoseconds on the clock of
+        /// `RFBOptions.clock`.
+        var arrival: UInt64
+
+        /// Whether decoding can start with it (25.1).
+        var isKeyPicture: Bool {
+            units.contains { (16...23).contains(StripDecoder.type(of: $0)) }
+        }
+        fileprivate var byteCount: Int { units.reduce(0) { $0 + $1.count } }
+    }
+
+    enum Event: Sendable {
+        /// The next picture to show.
+        case picture(RemoteVideoPicture)
+        /// Nothing more can be decoded until a key picture comes. Said for
+        /// every strip that is in trouble, so that a request that was lost is
+        /// made again; whoever sends the requests keeps their pace (section
+        /// 32, row 84). On a still screen no strip comes and nothing is said,
+        /// so he also repeats a request that brought nothing (26.3).
+        case needsKeyPicture(Trouble)
+        /// Video cannot go on in this session. The last event.
+        case failed(Failure)
+    }
+
+    /// Why a strip was lost.
+    enum Trouble: Sendable, Equatable {
+        /// The system's error, or 0 when it dropped the strip without one.
+        case decoder(OSStatus)
+        /// No parameter sets have come yet that can be read.
+        case noFormat
+        /// A new session is due, and the last one is too young (25.4).
+        case sessionPause
+        /// The next picture has begun, and one of this picture's strips
+        /// never came.
+        case incomplete
+        /// Strips came faster than they were decoded (row 69).
+        case fellBehind
+        /// The system decoded strips and did not hand them out (25.4). Never
+        /// a reason to ask for a key picture, only one to end video.
+        case withheld
+        /// The strip has no place in a picture of the video's size, or
+        /// what was decoded is smaller than the stream said.
+        case unfitting
+    }
+
+    /// Why Standard mode has to take over (29.4).
+    enum Failure: Sendable, Equatable {
+        /// The system has no decoder for this stream, also not after waiting
+        /// where that can help.
+        case cannotDecode(OSStatus)
+        /// The decoder was not to be had, also not after waiting.
+        case unavailable
+        /// Row 68: for too long, no whole picture. The last trouble.
+        case unreadable(Trouble)
+        /// Row 67: strips of this size do not make up a picture of the
+        /// video's.
+        case wrongSize(width: Int, height: Int)
+    }
+
+    /// A picture some of whose strips have been given to the decoder.
+    private struct OpenPicture {
+        let number: Int
+        let shape: Shape
+        let timeStamp: UInt32
+        /// The arrival of the strip that came first.
+        var arrival: UInt64
+        /// The places given to the decoder.
+        var given: Set<Int> = []
+        /// How many of those are still inside.
+        var inside = 0
+        var pixels: [Int: CVPixelBuffer] = [:]
+        /// The decoder fell behind, and goes on at a key picture that comes
+        /// after this one: what it lacks is no loss.
+        var isPassedOver = false
+    }
+
+    /// How strips of the current format make up a picture.
+    private struct Shape: Equatable {
+        let size: RemotePixelSize
+        let matrix: RemoteVideoPicture.Matrix
+        let count: Int
+        /// The rows of a strip. All of them are shown, but for the last strip,
+        /// which hangs over the lower edge with what is too much (24.3).
+        let rows: Int
+    }
+
+    nonisolated let queue = DispatchSerialQueue(label: "plusard.strips", qos: .userInteractive)
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+    private let limits: ARDLimits
+    private let clock: @Sendable () -> UInt64
+    private let tell: @Sendable (Event) -> Void
+    nonisolated let lane: DecoderLane
+    /// Set by `end()` on the caller's thread, so that nothing is told after
+    /// it, however much is still on its way.
+    private nonisolated let isSilent = Atomic<Bool>(false)
+
+    private var size: RemotePixelSize
+    /// The size that `expect` named last, until parameter sets come that fit
+    /// it.
+    private var nextSize: RemotePixelSize?
+    private var sets = ParameterSets()
+    private var format: StripFormat?
+    /// How the strips of `format` lie. Nil when they fit no size.
+    private var shape: Shape?
+
+    private var waiting: [Strip] = []
+    private var waitingBytes = 0
+    /// After falling behind: what comes before the next key picture is let
+    /// go.
+    private var skipsToKeyPicture = false
+    /// Strips given to the lane that have not come back.
+    private var inside = 0
+    /// In the order of the stream. The last one may still get strips.
+    private var pictures: [OpenPicture] = []
+    private var lastPicture = 0
+
+    /// The session the next strip wants, by number.
+    private var session = 1
+    /// How often the decoder was not available since the last picture.
+    private var unavailable = 0
+    /// Row 68 counts time in which strips come. This clock stands still while
+    /// none do, as on a screen on which nothing moves.
+    private var stripTime: UInt64 = 0
+    private var lastStrip: UInt64?
+    /// Since when there has been trouble and no picture, on that clock.
+    private var troubleSince: UInt64?
+    /// No whole picture of this size has come yet.
+    private var isBeginning = true
+    private var isOver = false
+
+    /// `size`: the size of the video in pixels, which is the display's logical
+    /// size times its own scale, and not the size in pixels that the layout
+    /// names: that one follows the host scale (24.3).
+    init(
+        size: RemotePixelSize,
+        limits: ARDLimits = .standard,
+        clock: @escaping @Sendable () -> UInt64 = RFBOptions.standard.clock,
+        make: @escaping DecoderMaker = VideoToolboxSession.hardware,
+        tell: @escaping @Sendable (Event) -> Void
+    ) {
+        self.size = size
+        self.limits = limits
+        self.clock = clock
+        self.tell = tell
+        lane = DecoderLane(make: make, spacing: limits.decoderSessionSpacing, clock: clock)
+    }
+
+    // MARK: From outside, on any thread
+
+    /// The next strip in decoding order.
+    nonisolated func decode(_ strip: Strip) {
+        queue.async { self.assumeIsolated { $0.take(strip) } }
+    }
+
+    /// The video gets another size, as in `init`. It holds from the next
+    /// parameter sets on that fit it: they come with each change of size
+    /// (24.1). Until then everything still has the old one, also a key picture
+    /// that was on its way when the size changed, with sets of its own.
+    nonisolated func expect(size: RemotePixelSize) {
+        queue.async { self.assumeIsolated { $0.nextSize = size } }
+    }
+
+    /// No more video. No event begins after this returns; one that is being
+    /// told on the queue at this moment may still be under way. What is
+    /// inside the decoder is finished and let go in its own time.
+    nonisolated func end() {
+        isSilent.store(true, ordering: .sequentiallyConsistent)
+        queue.async { self.assumeIsolated { $0.close() } }
+    }
+
+    // MARK: What waits (row 69)
+
+    private func take(_ strip: Strip) {
+        guard !isOver else { return }
+        let now = clock()
+        if let lastStrip, now > lastStrip { stripTime += min(now - lastStrip, limits.troubleGap) }
+        lastStrip = now
+        if skipsToKeyPicture {
+            guard strip.isKeyPicture else {
+                takeSets(of: strip)
+                return trouble(.fellBehind)
+            }
+            skipsToKeyPicture = false
+        }
+        waiting.append(strip)
+        waitingBytes += strip.byteCount
+        pump()
+        if tooMuchWaits { catchUp() }
+    }
+
+    /// Whether every strip that came has been dealt with.
+    var isEmpty: Bool { waiting.isEmpty && inside == 0 }
+    /// How many pictures are not whole yet.
+    var openPictures: Int { pictures.count }
+
+    private var tooMuchWaits: Bool {
+        waiting.count > limits.stripsWaiting || waitingBytes > limits.stripBytesWaiting
+    }
+
+    /// The decoder is too slow for the stream. A key picture starts afresh
+    /// for all strips (24.2), so nothing is lost by beginning at the newest
+    /// one, and nothing after a hole can be decoded without one.
+    private func catchUp() {
+        if let newest = waiting.lastIndex(where: \.isKeyPicture), newest > 0 {
+            letGo(newest)
+        }
+        guard tooMuchWaits else { return }
+        letGo(waiting.count)
+        skipsToKeyPicture = true
+        trouble(.fellBehind)
+    }
+
+    /// The first `count` strips that wait are not decoded. Parameter sets
+    /// among them still hold for what comes after.
+    private func letGo(_ count: Int) {
+        waiting.prefix(count).forEach(takeSets(of:))
+        waiting.removeFirst(count)
+        waitingBytes = waiting.reduce(0) { $0 + $1.byteCount }
+        for index in pictures.indices { pictures[index].isPassedOver = true }
+    }
+
+    private func pump() {
+        while !isOver, inside < limits.stripsInDecoder, !waiting.isEmpty {
+            let strip = waiting.removeFirst()
+            waitingBytes -= strip.byteCount
+            give(strip)
+        }
+    }
+
+    // MARK: Into the decoder
+
+    private func give(_ strip: Strip) {
+        takeSets(of: strip)
+        // A unit without a whole header has no type and is no unit.
+        let units = strip.units.filter { $0.count >= 2 && !ParameterSets.types.contains(Self.type(of: $0)) }
+        guard !units.isEmpty else { return }
+
+        guard let format else { return trouble(.noFormat) }
+        guard let shape else { return finish(.wrongSize(width: format.width, height: format.height)) }
+        guard (0..<shape.count).contains(strip.place) else { return trouble(.unfitting) }
+
+        let number = open(strip, shape)
+        let session = session
+        let place = strip.place
+        inside += 1
+        lane.decode(DecoderLane.Job(units: units, format: format, session: session)) { result in
+            self.queue.async {
+                self.assumeIsolated { $0.took(result, place: place, picture: number, session: session) }
+            }
+        }
+    }
+
+    /// The strip's parameter sets, which may be the old ones again.
+    private func takeSets(of strip: Strip) {
+        let found = strip.units.filter { ParameterSets.types.contains(Self.type(of: $0)) }
+        guard !found.isEmpty else { return }
+        if sets.take(found, limits: limits) {
+            // When the new ones cannot be read, the last ones do not hold
+            // either: what follows was not made for them.
+            format = sets.whole.flatMap(StripFormat.init(sets:))
+        }
+        guard let format else { return }
+        if let nextSize, let new = fit(format, nextSize) {
+            size = nextSize
+            self.nextSize = nil
+            shape = new
+            isBeginning = true
+        } else {
+            shape = fit(format, size)
+        }
+    }
+
+    /// Row 67: how strips of this format make up a picture of this size; nil
+    /// when they do not. There are as many as it takes to cover its height
+    /// (24.2 and 24.3).
+    private func fit(_ format: StripFormat, _ size: RemotePixelSize) -> Shape? {
+        guard format.width == size.width, format.height > 0, size.height > 0 else { return nil }
+        let count = (size.height - 1) / format.height + 1
+        guard count <= RemoteVideoPicture.maximumStripCount,
+              format.height - ((size.height - 1) / count + 1) <= limits.stripPaddingRows else { return nil }
+        return Shape(size: size, matrix: format.matrix, count: count, rows: format.height)
+    }
+
+    /// The number of the picture the strip belongs to: the last one, or a new
+    /// one when the time stamp or the shape is another or the place is taken.
+    private func open(_ strip: Strip, _ shape: Shape) -> Int {
+        if let last = pictures.indices.last, pictures[last].number == lastPicture,
+           pictures[last].timeStamp == strip.timeStamp, pictures[last].shape == shape,
+           !pictures[last].given.contains(strip.place) {
+            pictures[last].given.insert(strip.place)
+            pictures[last].inside += 1
+            pictures[last].arrival = min(pictures[last].arrival, strip.arrival)
+            return lastPicture
+        }
+        lastPicture += 1
+        pictures.append(OpenPicture(number: lastPicture, shape: shape, timeStamp: strip.timeStamp,
+                                    arrival: strip.arrival, given: [strip.place], inside: 1))
+        return lastPicture
+    }
+
+    // MARK: Out of the decoder
+
+    private func took(_ result: DecodedStrip, place: Int, picture number: Int, session: Int) {
+        inside -= 1
+        guard !isOver else { return }
+        if let index = pictures.firstIndex(where: { $0.number == number }) {
+            pictures[index].inside -= 1
+            if case .pixels(let pixels) = result { pictures[index].pixels[place] = pixels }
+            if pictures[index].pixels.count == pictures[index].shape.count {
+                let whole = pictures[index]
+                // What is older would come too late now.
+                pictures.removeFirst(index + 1)
+                deliver(whole)
+            } else {
+                letGoOlder(than: number)
+            }
+        }
+        switch result {
+        case .pixels: break
+        // What comes after it can be decoded, so nothing is asked for.
+        case .withheld: _ = isTooMuch(.withheld)
+        case .tooSoon: trouble(.sessionPause)
+        case .failed(let status): failed(status, session: session)
+        }
+        pump()
+    }
+
+    /// An older picture with nothing inside will not get whole any more.
+    private func letGoOlder(than number: Int) {
+        let older = pictures.filter { $0.number < number && $0.inside == 0 }
+        guard !older.isEmpty else { return }
+        pictures.removeAll { $0.number < number && $0.inside == 0 }
+        // For a strip that came and failed, the decoder's error is told; one
+        // that was withheld is no trouble by itself.
+        if older.contains(where: { $0.given.count < $0.shape.count && !$0.isPassedOver }) { trouble(.incomplete) }
+    }
+
+    private func deliver(_ whole: OpenPicture) {
+        let shape = whole.shape
+        let strips = whole.pixels.sorted { $0.key < $1.key }.map { place, pixels in
+            RemoteVideoPicture.Strip(
+                pixels: pixels, firstRow: place * shape.rows,
+                rowCount: place == shape.count - 1 ? shape.size.height - place * shape.rows : shape.rows
+            )
+        }
+        guard let picture = RemoteVideoPicture(
+            pixelWidth: shape.size.width, pixelHeight: shape.size.height, strips: strips, matrix: shape.matrix,
+            timeStamp: whole.timeStamp, arrivalTime: TimeInterval(whole.arrival) / 1_000_000_000
+        ) else { return trouble(.unfitting) }
+        troubleSince = nil
+        isBeginning = false
+        unavailable = 0
+        say(.picture(picture))
+    }
+
+    /// The table of section 25.4.
+    private func failed(_ status: OSStatus, session failed: Int) {
+        switch Remedy(status) {
+        case .keyPicture:
+            break
+        case .newSession(let isUnavailable):
+            // Every strip inside fails with a session: one new one is enough.
+            guard failed == session else { break }
+            if isUnavailable {
+                unavailable += 1
+                guard unavailable <= limits.unavailableDecoderTries else {
+                    return finish(status == kVTVideoDecoderNotAvailableNowErr ? .unavailable : .cannotDecode(status))
+                }
+            }
+            session += 1
+        case .none:
+            return finish(.cannotDecode(status))
+        }
+        trouble(.decoder(status))
+    }
+
+    /// What helps against an error of the decoder's.
+    enum Remedy: Equatable {
+        case keyPicture
+        case newSession(isUnavailable: Bool)
+        case none
+
+        init(_ status: OSStatus) {
+            switch status {
+            case kVTInvalidSessionErr, kVTVideoDecoderMalfunctionErr, kVTSessionMalfunctionErr:
+                self = .newSession(isUnavailable: false)
+            // The second is also what may come when the hardware is busy.
+            case kVTVideoDecoderNotAvailableNowErr, kVTCouldNotFindVideoDecoderErr:
+                self = .newSession(isUnavailable: true)
+            case kVTVideoDecoderUnsupportedDataFormatErr, kVTFormatDescriptionChangeNotSupportedErr:
+                self = .none
+            default:
+                self = .keyPicture
+            }
+        }
+    }
+
+    // MARK: Telling
+
+    private func trouble(_ trouble: Trouble) {
+        guard !isOver, !isTooMuch(trouble) else { return }
+        say(.needsKeyPicture(trouble))
+    }
+
+    /// Row 68: whether there has been trouble for too long without a whole
+    /// picture, and video is over. The first one of a size has longer (29.4
+    /// and row 74). Without a timer: when no strips come at all, the session's
+    /// own waits are what ends video (29.4).
+    private func isTooMuch(_ trouble: Trouble) -> Bool {
+        let since = troubleSince ?? stripTime
+        troubleSince = since
+        let wait = isBeginning || nextSize != nil ? limits.firstVideoPictureWait : limits.undecodedWait
+        guard stripTime - since >= wait else { return false }
+        finish(.unreadable(trouble))
+        return true
+    }
+
+    private func finish(_ failure: Failure) {
+        guard !isOver else { return }
+        close()
+        say(.failed(failure))
+    }
+
+    private func close() {
+        guard !isOver else { return }
+        isOver = true
+        waiting = []
+        pictures = []
+        lane.end()
+    }
+
+    private func say(_ event: Event) {
+        guard !isSilent.load(ordering: .sequentiallyConsistent) else { return }
+        tell(event)
+    }
+
+    /// Bits 1 to 6 of a unit's first byte (25.1), or 64, which no unit has,
+    /// for one without a byte.
+    static func type(of unit: [UInt8]) -> Int {
+        unit.first.map { Int($0 >> 1 & 63) } ?? 64
+    }
+}
+
+/// The parameter sets that hold now, with the bounds of section 32, row 66.
+struct ParameterSets {
+    /// The three types a description needs, in the order it takes them
+    /// (docs/protocol/ard.md 25.1).
+    static let types = 32...34
+
+    private var byType: [Int: [[UInt8]]] = [:]
+
+    /// Takes the sets that came with one strip. A type that is among them
+    /// replaces what there was of it; a type that is not, stays. A set that
+    /// is too long is left out, and when there would be too many in all,
+    /// none is taken. False when nothing changed.
+    mutating func take(_ found: [[UInt8]], limits: ARDLimits) -> Bool {
+        let usable = found.filter { $0.count <= limits.parameterSetBytes }
+        let new = byType.merging(Dictionary(grouping: usable, by: StripDecoder.type(of:))) { $1 }
+        guard new != byType, new.values.reduce(0, { $0 + $1.count }) <= limits.parameterSetsKept else { return false }
+        byType = new
+        return true
+    }
+
+    /// All of them, or nil when there is not one of each type.
+    var whole: [[UInt8]]? {
+        guard Self.types.allSatisfy({ byType[$0] != nil }) else { return nil }
+        return Self.types.flatMap { byType[$0] ?? [] }
+    }
+}
