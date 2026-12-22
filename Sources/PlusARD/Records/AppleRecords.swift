@@ -99,8 +99,11 @@ final class AppleRecords: RecordLayer {
         guard failure == nil, !writtenAll, message.count <= limits.recordContentMaximum else { return nil }
         let size = (message.count + ARDNumbers.Record.overheadBytes + 15) / 16 * 16
         let filler = size - ARDNumbers.Record.overheadBytes - message.count
+        // Room for all of it: an array that grew would leave the message
+        // behind in the memory it lets go.
         var plain: [UInt8] = []
         plain.reserveCapacity(size)
+        defer { Digest.wipe(&plain) }
         ARDNumbers.append(UInt16(message.count), to: &plain)
         plain += message
         var padding = [UInt8](repeating: 0, count: filler)

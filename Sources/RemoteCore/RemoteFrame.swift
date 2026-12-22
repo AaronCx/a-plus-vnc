@@ -91,7 +91,10 @@ public protocol RemoteFrameSurface: AnyObject {
 ///    2 to 4. The last picture stays on the screen until the next
 ///    `framebufferUpdateDidEnd`. Before that call the backend names the whole
 ///    surface as changed, and says `framebufferDidChange` first if it is a
-///    new one. A `detach` ends video too, without this call.
+///    new one. A `detach` ends video too, without this call, and so does
+///    the `attach` of another source: a backend that connects again by itself
+///    after video makes that one alone, and the last picture stays until the
+///    new source brings one of either kind.
 public protocol RemoteFrameSink: AnyObject, Sendable {
     func attach(source: AnyObject)
     func framebufferDidChange(_ surface: any RemoteFrameSurface, source: AnyObject)

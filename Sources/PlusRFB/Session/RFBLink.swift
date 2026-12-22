@@ -115,6 +115,10 @@ package actor RFBLink {
     private let session: any SessionDriver
     /// The ServerInit the session began with.
     private var serverInit: ServerInit?
+    /// The session driver's ways to the frame sink and back to itself, made
+    /// once for all its contexts (docs/protocol/ard.md 29.5).
+    private var video: VideoScreen?
+    private var tellSession: @Sendable (any Sendable) -> Void = { _ in }
     /// The pixel format and the list of encodings the session uses.
     private var format = RFBPixelFormat.bits32
     private var encodings: [Int32] = []
@@ -142,6 +146,11 @@ package actor RFBLink {
         /// Appended after the opening brought records: sealed in one of its
         /// own when it is given to the stream.
         var isSealed: Bool
+        /// In place of `bytes`: wiped when it has been sealed, or when the
+        /// link lets go of it unsent.
+        var secret: SecretBytes? = nil
+
+        var count: Int { secret?.count ?? bytes.count }
     }
     /// Whole messages that wait for the send in flight to be taken, in the
     /// order they leave.
@@ -230,7 +239,9 @@ package actor RFBLink {
         case .closing, .closed: return
         case .idle, .connecting, .handshake, .running: break
         }
+        let hadSession = phase == .running
         phase = .closing
+        if hadSession { session.ended() }
         closeFlag.set()
         opening.cancel()
         handshakeTimer += 1
@@ -618,6 +629,10 @@ package actor RFBLink {
         decoder = RFBDecoder(format: format, limits: limits, clock: options.clock, inbox: inbox, ledger: ledger,
                              delivery: delivery, link: self, makeExtension: dialect.makeDecoderExtension)
         phase = .running
+        tellSession = { [weak self] news in self?.post { $0.sessionHasNews(news) } }
+        if let sink = delivery.frameSink, let decoder {
+            video = VideoScreen(canShow: { sink.canShowVideo }, show: { decoder.show($0) }, end: { decoder.endVideo() })
+        }
         // By its greeting, which says it for every login (rfb.md 13.3).
         if serverInit.isAppleHost { flow.hostLosesEarlyRequests() }
 
@@ -638,7 +653,7 @@ package actor RFBLink {
         let serverInit = self.serverInit ?? ServerInit(width: 0, height: 0, pixelFormat: format, name: "",
                                                        announcedMajor: 0, announcedMinor: 0, agreedMinor: 0)
         return SessionContext(serverInit: serverInit, framebufferSize: size, format: format, encodings: encodings,
-                              now: options.clock())
+                              now: options.clock(), path: stream?.path, video: video, tell: tellSession)
     }
 
     /// Does what the session driver asked for, in order.
@@ -648,6 +663,8 @@ package actor RFBLink {
             switch effect {
             case .send(let message):
                 append(message)
+            case .sendSecret(let message):
+                append(secret: message)
             case .timer(let timer, let nanoseconds):
                 lastSessionTimer += 1
                 let armed = lastSessionTimer
@@ -681,6 +698,14 @@ package actor RFBLink {
         guard phase == .running, sessionTimers[timer] == armed else { return }
         sessionTimers[timer] = nil
         carryOut(session.timerFired(timer, context))
+        write()
+    }
+
+    /// Something the session driver started on another thread has a word for
+    /// it (docs/protocol/ard.md 29.5).
+    private func sessionHasNews(_ news: any Sendable) {
+        guard phase == .running else { return }
+        carryOut(session.heard(news, context))
         write()
     }
 
@@ -781,10 +806,12 @@ package actor RFBLink {
         if inbox.push(lane: item) { decoder.scheduleDrain() }
     }
 
-    /// The frame sink's end call for one update has returned.
-    func updateWasShown() {
+    /// The frame sink's end call for one update has returned. With pixels in
+    /// it the session hears of it (docs/protocol/ard.md 29.5).
+    func updateWasShown(hasPixels: Bool) {
         guard phase == .running else { return }
         perform(flow.updateFinished(now: options.clock()))
+        if hasPixels { carryOut(session.pictureShown(context)) }
         write()
     }
 
@@ -880,6 +907,14 @@ package actor RFBLink {
         lastMove = nil
     }
 
+    /// The same for a message that may only travel in a record.
+    private func append(secret message: SecretBytes) {
+        guard records != nil else { return fail(.internalError) }
+        waiting.append(Outgoing(bytes: [], isAlone: false, isSealed: true, secret: message))
+        waitingBytes += message.count
+        lastMove = nil
+    }
+
     /// Gives the stream everything that waits, in one piece, unless an
     /// earlier piece is still on its way: so a burst becomes one write, and
     /// a message is never cut by another. A message that goes alone ends
@@ -900,12 +935,14 @@ package actor RFBLink {
             let message = waiting[taken]
             if message.isSealed {
                 // Sealed now, in the order the stream takes them.
-                guard let sealed = records?.seal(message.bytes) else { return fail(.internalError) }
+                guard let sealed = message.secret.map({ records?.seal($0) }) ?? records?.seal(message.bytes) else {
+                    return fail(.internalError)
+                }
                 bytes.append(contentsOf: sealed)
             } else {
                 bytes.append(contentsOf: message.bytes)
             }
-            plain += message.bytes.count
+            plain += message.count
             taken += 1
         } while !waiting[taken - 1].isAlone && taken < waiting.count && !waiting[taken].isAlone
         waiting.removeFirst(taken)

@@ -12,6 +12,9 @@ listed here.
   `videoPictureDidArrive(_:source:)` and `videoDidEnd(source:)`, all with
   default implementations, so a sink written before compiles and behaves as
   it did. No backend sends video yet.
+- `RemoteCore`: a backend that connects again by itself after video calls
+  `attach(source:)` for the new connection without a `detach` of the old one,
+  so that the last picture stays. A sink that shows no video never sees it.
 
 ## 0.1.1 (2026-12-22)
 

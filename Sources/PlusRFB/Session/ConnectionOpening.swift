@@ -121,8 +121,17 @@ package protocol RecordLayer: AnyObject {
     /// until all of it is here. A failure ends the connection.
     func nextRecord(ledger: ChunkLedger) -> Result<Chunk?, RFBFailure>
     /// One message, one record, ready for the stream. Nil when the message
-    /// is longer than one record can hold.
+    /// is longer than one record can hold. Whatever it writes the message
+    /// into on the way is wiped (docs/protocol/ard.md 29.5).
     func seal(_ message: [UInt8]) -> [UInt8]?
     /// Received bytes that wait for the rest of their record.
     var bufferedBytes: Int { get }
+}
+
+extension RecordLayer {
+    /// The same for a message that holds secrets, which is wiped behind it.
+    func seal(_ message: SecretBytes) -> [UInt8]? {
+        defer { message.wipe() }
+        return message.withArray { seal($0) }
+    }
 }

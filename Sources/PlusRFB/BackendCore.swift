@@ -44,8 +44,11 @@ extension AttemptPolicy {
 /// What an `AttemptPolicy` decided.
 package enum AttemptDecision {
     /// A new connection with these parts. `mode` is told to the owner
-    /// before it begins.
-    case attempt(LinkParts, mode: RemoteSessionMode?)
+    /// before it begins. `keepsPicture`: the frame sink is given the new
+    /// connection in place of the old one, with no `detach` between, so what
+    /// it shows stays until the new one has a picture (docs/protocol/ard.md
+    /// 29.5).
+    case attempt(LinkParts, mode: RemoteSessionMode?, keepsPicture: Bool = false)
     /// The end, with this error.
     case end(RemoteBackendError)
 }
@@ -113,8 +116,10 @@ package final class BackendCore {
     /// session whose start changes the framebuffer's size, as Apple's does,
     /// docs/protocol/ard.md 17.3, would place an earlier click wrongly).
     private var acceptsInput = false
-    /// The sink of `delivery` still has this connection as its source.
-    private var isAttached = false
+    /// The sink that has this connection as its source, and the source it
+    /// was given: that of `delivery`, or of the attempt before it while the
+    /// next one keeps its picture.
+    private var attached: (sink: any RemoteFrameSink, source: FrameSource)?
     /// The session's kind as the owner was last told it, without the notice
     /// that a host is tried again. Nil while nothing was said.
     private var mode: RemoteSessionMode?
@@ -230,7 +235,7 @@ package final class BackendCore {
         let delivery = makeDelivery()
         if let sink = delivery.frameSink {
             sink.attach(source: delivery.source)
-            isAttached = true
+            attached = (sink, delivery.source)
         }
         link = RFBLink(configuration: configuration, options: options, delivery: delivery, makeStream: makeStream,
                        makeOpening: parts.makeOpening, dialect: parts.dialect, makeSession: parts.makeSession)
@@ -249,6 +254,7 @@ package final class BackendCore {
             stage = .closing
             isWaiting = false
             attempt += 1
+            detach()
             let delivery = makeDelivery()
             delivery.post(.state(.disconnecting))
             delivery.post(.state(.disconnected(nil)))
@@ -284,9 +290,9 @@ package final class BackendCore {
     }
 
     private func detach() {
-        guard isAttached, let delivery else { return }
-        isAttached = false
-        delivery.frameSink?.detach(source: delivery.source)
+        guard let (sink, source) = attached else { return }
+        attached = nil
+        sink.detach(source: source)
     }
 
     // MARK: Input
@@ -318,6 +324,15 @@ package final class BackendCore {
     package func chooseDisplay(_ id: UInt32?) -> Bool {
         guard takesInput, capabilities.contains(.displayChoice), let link else { return false }
         link.post { $0.ownerRequested(.display(id)) }
+        return true
+    }
+
+    /// False before `.connected`. True says no more than that the session has
+    /// been asked, which sends the request if its protocol has one (ard.md
+    /// 18.5).
+    package func askForDisplay(_ size: RemotePixelSize) -> Bool {
+        guard takesInput, let link else { return false }
+        link.post { $0.ownerRequested(.displaySize(size)) }
         return true
     }
 
@@ -416,8 +431,8 @@ package final class BackendCore {
         }
         if let failure, stage == .open, let policy {
             switch policy.next(after: failure, wasConnected: hasConnected) {
-            case .attempt(let parts, let mode):
-                return retry(parts, mode: mode)
+            case .attempt(let parts, let mode, let keepsPicture):
+                return retry(parts, mode: mode, keepsPicture: keepsPicture)
             case .end(let error):
                 return move(to: .disconnected(error))
             }
@@ -467,17 +482,18 @@ package final class BackendCore {
     /// The session's kind; a client that never names it runs plain VNC.
     private var spokenMode: RemoteSessionMode { mode ?? RemoteSessionMode(name: "VNC", isEncrypted: false, notice: nil) }
 
-    private func retry(_ parts: LinkParts, mode: RemoteSessionMode?) {
-        letGoOfTheAttempt()
+    private func retry(_ parts: LinkParts, mode: RemoteSessionMode?, keepsPicture: Bool) {
+        letGoOfTheAttempt(keepsPicture: keepsPicture)
         greetingTries = 0
         start(parts, mode: mode, tellsConnecting: hasConnected)
     }
 
     /// The attempt that ended lets go of the sink before the next one takes
-    /// it, and leaves nothing of its own behind.
-    private func letGoOfTheAttempt() {
+    /// it, unless its picture is to stay, and leaves nothing of its own
+    /// behind.
+    private func letGoOfTheAttempt(keepsPicture: Bool = false) {
         delivery?.stop.set()
-        detach()
+        if !keepsPicture { detach() }
         capabilities = allowed.intersection(.updateStatistics)
         // The next attempt says again where input goes.
         acceptsInput = false

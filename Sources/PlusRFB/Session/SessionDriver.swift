@@ -25,11 +25,24 @@ package protocol SessionDriver: AnyObject {
     func timerFired(_ timer: Int, _ context: SessionContext) -> [SessionEffect]
     /// The owner asked for something only the session knows how to send.
     func ownerRequested(_ request: OwnerRequest, _ context: SessionContext) -> [SessionEffect]
+    /// The decoder is done with an update that changed pixels, and the frame
+    /// sink, if it was told of it, has come back from that call
+    /// (docs/protocol/ard.md 29.5).
+    func pictureShown(_ context: SessionContext) -> [SessionEffect]
+    /// What was handed to `SessionContext.tell`, in the same order: how the
+    /// media speaks to its session (docs/protocol/ard.md 29.5).
+    func heard(_ news: any Sendable, _ context: SessionContext) -> [SessionEffect]
+    /// The link is closing: whatever the session runs beside it, such as the
+    /// media (docs/protocol/ard.md 29.5), ends now. The last call.
+    func ended()
 }
 
 extension SessionDriver {
     /// A session that offers nothing to ask for sends nothing.
     package func ownerRequested(_ request: OwnerRequest, _ context: SessionContext) -> [SessionEffect] { [] }
+    package func pictureShown(_ context: SessionContext) -> [SessionEffect] { [] }
+    package func heard(_ news: any Sendable, _ context: SessionContext) -> [SessionEffect] { [] }
+    package func ended() {}
 }
 
 /// What an owner can ask of a session through the backend.
@@ -37,12 +50,18 @@ package enum OwnerRequest: Sendable, Equatable {
     /// Show the display with this number, or all displays with nil
     /// (`RemoteDesktopBackend.chooseDisplay`; docs/protocol/ard.md 17.2).
     case display(UInt32?)
+    /// Make a display of so many pixels (docs/protocol/ard.md 18.5).
+    case displaySize(RemotePixelSize)
 }
 
 /// What a session driver asks the link to do.
 package enum SessionEffect {
     /// Write this message, after everything written before.
     case send([UInt8])
+    /// The same for a message that holds secrets, in a record and never in
+    /// the clear. Its bytes are wiped once it is sealed, or when the link
+    /// closes before that (docs/protocol/ard.md 29.5).
+    case sendSecret(SecretBytes)
     /// Call `timerFired` with this number after so long; arming a number
     /// again calls off the earlier one.
     case timer(Int, afterNanoseconds: UInt64)
@@ -79,7 +98,7 @@ package enum SessionItem {
     case dialect(DialectItem)
 }
 
-/// What a session driver may know of the connection. It holds no
+/// What a session driver may know of the connection. It holds no strong
 /// reference to the link.
 package struct SessionContext {
     package let serverInit: ServerInit
@@ -91,6 +110,14 @@ package struct SessionContext {
     package let encodings: [Int32]
     /// The link's clock, in nanoseconds.
     package let now: UInt64
+    /// Where the stream's network connection ended up
+    /// (`RemoteByteStream.path`; docs/protocol/ard.md 21.5).
+    package var path: RemoteStreamPath? = nil
+    /// Nil without a frame sink.
+    package var video: VideoScreen? = nil
+    /// Hands the driver a value from any thread: `heard` gets it on the
+    /// link's queue, unless the link has closed.
+    package var tell: @Sendable (any Sendable) -> Void = { _ in }
 }
 
 /// RFB's session (docs/protocol/rfb.md 3.11, 8.2): SetPixelFormat and
