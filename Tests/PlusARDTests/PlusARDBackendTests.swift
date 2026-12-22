@@ -15,14 +15,19 @@ final class PlusARDBackendTests: XCTestCase {
     final class Macs: @unchecked Sendable {
         private let lock = NSLock()
         private let faults: [FakeMac.Fault]
+        private let prepare: (FakeMac) -> Void
         private var made: [FakeMac] = []
 
-        init(_ faults: [FakeMac.Fault]) { self.faults = faults }
+        init(_ faults: [FakeMac.Fault], prepare: @escaping (FakeMac) -> Void = { _ in }) {
+            self.faults = faults
+            self.prepare = prepare
+        }
 
         func next() -> FakeMac {
             lock.lock()
             defer { lock.unlock() }
             let mac = FakeMac(fault: faults[min(made.count, faults.count - 1)])
+            prepare(mac)
             made.append(mac)
             return mac
         }
@@ -36,8 +41,9 @@ final class PlusARDBackendTests: XCTestCase {
 
     private func run(_ faults: [FakeMac.Fault], proved: Bool = false, mode: PlusARDConfiguration.Mode = .automatic,
                      fallback: PlusARDConfiguration.UnencryptedFallback = .ifNeverProved,
-                     options: RFBOptions = .patient, until: ((Watcher) -> Bool)? = nil) -> (Macs, Watcher, PlusARDBackend, [PlusARDConfiguration.HostRecord]) {
-        let macs = Macs(faults)
+                     options: RFBOptions = .patient, prepare: @escaping (FakeMac) -> Void = { _ in },
+                     until: ((Watcher) -> Bool)? = nil) -> (Macs, Watcher, PlusARDBackend, [PlusARDConfiguration.HostRecord]) {
+        let macs = Macs(faults, prepare: prepare)
         let record = proved ? PlusARDConfiguration.HostRecord(hasProvedAccount: true, publicKeyDigest: [1]) :
             PlusARDConfiguration.HostRecord()
         let configuration = PlusARDConfiguration(host: "example.invalid", mode: mode, hostRecord: record,
@@ -87,6 +93,51 @@ final class PlusARDBackendTests: XCTestCase {
         XCTAssertEqual(watcher.end, .some(nil))
     }
 
+    /// The basic session asks a Mac as plain VNC does: when its update has
+    /// been read, and never while it writes one (rfb.md 13.3). The net is
+    /// off, so that it cannot help.
+    func testTheBasicSessionAsksWhenTheUpdateHasBeenRead() {
+        let updates = 10
+        var options = RFBOptions.patient
+        options.limits.silenceMilliseconds = 0
+        // Without the ceiling, which would hold a request back until the
+        // update is through.
+        options.limits.requestsPerSecond = 0
+        // An update is 12 KiB: three records and a bit, each a piece of its
+        // own or nearly.
+        options.limits.receiveChunk = 4_096
+        let deadline = Date().addingTimeInterval(30)
+        let (macs, watcher, backend, _) = run([.none], mode: .standardBasic, options: options, prepare: { mac in
+            mac.recordContent = 4_000
+            mac.losesRequestsWhileWriting = true
+        }, until: { $0.stats.updates >= updates || (Date() > deadline && $0.isConnected) })
+        XCTAssertGreaterThanOrEqual(watcher.stats.updates, updates, "the picture froze; the Mac lost "
+            + "\(macs.all[0].requestsLost) of \(macs.all[0].seen.filter { $0.first == 3 }.count) requests")
+        XCTAssertEqual(macs.all[0].requestsLost, 0)
+        backend.disconnect()
+        watcher.wait { watcher.end != nil }
+    }
+
+    /// The Mac answers at once, so the ceiling, here a quarter of a second,
+    /// holds back the request of the update with the rectangle nobody can
+    /// read, and everything is asked for in its place (rfb.md 13.3, rule 4).
+    /// Without the net.
+    func testAnUnreadableRectangleInTheBasicSessionBringsThePictureAgain() {
+        var options = RFBOptions.patient
+        options.limits.silenceMilliseconds = 0
+        options.limits.requestsPerSecond = 4
+        let deadline = Date().addingTimeInterval(30)
+        let (macs, watcher, backend, _) = run([.none], mode: .standardBasic, options: options,
+                                              prepare: { $0.unreadableAnswer = 2 },
+                                              until: { $0.stats.updates >= 5 || (Date() > deadline && $0.isConnected) })
+        let requests = macs.all[0].seen.filter { $0.first == 3 }.map { $0[1] }
+        XCTAssertGreaterThanOrEqual(watcher.stats.updates, 5, "the picture froze; the requests, 0 for everything: \(requests)")
+        XCTAssertEqual(requests.prefix(2), [0, 1])
+        XCTAssertTrue(requests.dropFirst(2).contains(0), "\(requests)")
+        backend.disconnect()
+        watcher.wait { watcher.end != nil }
+    }
+
     /// Keys let go right before `disconnect()`, while an earlier write is
     /// still on its way: each leaves in a record of its own, and the Mac
     /// opens them in order.
@@ -107,6 +158,27 @@ final class PlusARDBackendTests: XCTestCase {
                            [hex("04 01 0000 0000ff09"), hex("04 00 0000 0000ff09"), hex("04 00 0000 0000ff1b"),
                             hex("04 00 0000 0000ff0d")])
         }
+    }
+
+    /// The Mac drives Standard mode's pictures (ard.md 11.2): however long it
+    /// is silent, and whatever the person does, no request for changes goes
+    /// out (rfb.md 13.4).
+    func testAStandardSessionIsNeverAskedForChanges() {
+        var options = RFBOptions.patient
+        options.limits.silenceMilliseconds = 5
+        let (macs, watcher, backend, _) = run([.none], mode: .standard, options: options,
+                                              until: { $0.isConnected && $0.stats.updates >= 1 })
+        XCTAssertTrue(watcher.isConnected, "\(watcher.states)")
+        for down in [true, false] {
+            let deadline = Date().addingTimeInterval(0.05)
+            watcher.wait { Date() > deadline }
+            backend.key(.tab, down: down)
+        }
+        watcher.wait { macs.all[0].seen.filter { $0.first == 4 }.count == 2 }
+        XCTAssertEqual(macs.all[0].seen.filter { $0.first == 4 }.count, 2)
+        XCTAssertFalse(macs.all[0].seen.contains { $0.starts(with: [3, 1]) })
+        backend.disconnect()
+        watcher.wait { watcher.end != nil }
     }
 
     // MARK: Before our proof

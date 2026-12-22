@@ -1035,6 +1035,9 @@ final class FuzzTests: FuzzTestCase {
             options.limits.inboxLowWater = 512
             options.limits.inboxItemHighWater = 24
             options.limits.inboxItemLowWater = 8
+            // A request that goes out again on a slow machine would count
+            // against the bound below (rfb.md 19, row 39).
+            options.limits.silenceMilliseconds = 0
             options.pixelFormat = [.bits32, .bits16, .bits8][index]
             options.encodings = DecodeHarness.listed
             let handshake = ServerBytes.handshake(width: session.width, height: session.height)

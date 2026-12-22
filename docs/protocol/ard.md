@@ -2542,7 +2542,7 @@ choice]
 | | Automatic updates | Requests only |
 |---|---|---|
 | Known to work on a Mac | yes: in a Standard session of Apple's viewer and in three of ours, changes came by themselves (section 33.8) | in plain RFB, yes; in an encrypted session the first picture came, and a request for changes has not yet been tried on a picture that moves (section 33.7) |
-| Round trips | none per update | one per update, less when asked early (rfb.md, section 13.3) |
+| Round trips | none per update | one per update: a Mac is asked when its update has been read, because it seems to lose an earlier request (rfb.md, sections 13.3 and 18.9) |
 | What holds the Mac back when the phone is slow | only that we stop reading, so that TCP fills | the client asks when it is ready |
 
 [write-up, section 8.11; field note of the first app, 2026-07-24, for plain

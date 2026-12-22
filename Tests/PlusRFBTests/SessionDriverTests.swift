@@ -133,8 +133,11 @@ final class SessionDriverTests: XCTestCase {
         let delegate = RecordingDelegate()
         let sink = RecordingSink()
         let stats = NoteSink()
+        // A silence of 5 ms asks an ordinary host again (rfb.md 13.4).
+        var options = RFBOptions.standard
+        options.limits.silenceMilliseconds = 5
         let backend = PlusRFBBackend(configuration: PlusRFBConfiguration(host: "example.invalid", port: 5999),
-                                     options: .standard, factory: { stream },
+                                     options: options, factory: { stream },
                                      opening: { _ in QuickOpening(withRecords: false) },
                                      session: { HostDrivenSession(log: log) })
         backend.delegate = delegate

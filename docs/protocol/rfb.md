@@ -919,9 +919,13 @@ pixel: the pointer's shape alone (section 5.3), or, when ExtendedDesktopSize
 is listed, that rectangle alone (section 11.1). The client now meets an
 update with the pointer's shape alone by asking for everything again when it
 ends; for ExtendedDesktopSize, which it does not list yet, that would be
-wrong. Section 13.3 has the rule for both.
+wrong. Section 13.3 has the rule for both. After the picture a Mac is asked
+again when the update that brought it has been read to its last byte, and
+every other server at the header of the rectangle that completes it (section
+13.3).
 [our choice; own observation, 2026-12-16, macOS 27.3 Screen Sharing; own
-observation, 2026-12-12 and 2026-12-13, TigerVNC 1.13.1]
+observation, 2026-12-12 and 2026-12-13, TigerVNC 1.13.1; section 18.9, for
+the Mac's last byte]
 
 ### 3.12 Limits and failures during the handshake
 
@@ -1307,6 +1311,18 @@ request for everything before its picture has come. That the Mac drops the
 earlier request is inferred: its side was not seen.
 [own observation, 2026-12-16, macOS 27.3 Screen Sharing; inferred for the
 dropped request]
+
+**A Mac loses a request that comes while it writes.** Behind a link that took
+some 1.8 seconds for one of its updates of about 3.9 MB, a Mac sent two
+updates and then nothing more, in 4 of 4 runs, when each next request left at
+the header of the update before. When it left at the update's last byte or
+later, the Mac answered: 130 such requests were followed one by one, and
+every one brought the next update (section 18.9). So a Mac is asked only when
+its update has been read to the last byte (section 13.3). That the early
+request is lost, and that it is lost because the Mac is still writing, is
+inferred: the Mac's side was not seen.
+[own observation, 2026-12-22, macOS 27.2.1 Screen Sharing; inferred for the
+lost request]
 
 **The answer can be larger than the area asked for.** Asked, not
 incrementally, for 16 by 16 pixels at 0, 0, one Mac sent one Raw rectangle
@@ -2796,7 +2812,8 @@ is therefore bounded as follows. [our choice]
   section 19, row 32, like every request: it leaves
   at once if they allow, and otherwise with the next request they allow.
   Until it has left, a further change asks for nothing more. When two
-  requests are outstanding by our count it waits for the next update header.
+  requests are outstanding by our count it waits for the next update header,
+  or for the second of silence of section 13.4 when the server has lost them.
   The server that sent the change holds a request then, and by both
   specifications sends everything again in answer to whatever request comes
   next (the list above), so the picture does not wait on it. The price is
@@ -4177,6 +4194,20 @@ arrives (type, padding, number of rectangles), send one incremental request,
 before reading any rectangle.
 [our choice: it is the rule the first version was asked to have]
 
+A Mac is asked later: when the last byte of the update has been read, and
+never between an update's header and its last byte, whatever else would send
+a request then. It is not kept waiting for the decoder: that would add the
+time of the decoding to every update. A Mac is a host that greeted with 3.889
+(section 15.1). The greeting comes before any login is chosen, so the rule
+holds for a login of type 2, of type 30 and for the basic session of Apple's
+own login alike. The late request costs one round trip for each update; over
+a fast loopback link that was a tenth of the updates at most. The early one
+costs the picture, when the link is slower than the Mac's pictures (section
+18.9, for both). For every other server the early request stays: it saves the
+round trip (section 12.6), and no other server was seen to lose one.
+[our choice; own observation, 2026-12-22, macOS 27.2.1 Screen Sharing, for why;
+inferred, for the basic session, where no freeze has been looked for]
+
 The whole picture comes first. At the start the client sends the request for
 everything alone (section 3.11), and from a request for everything on it
 sends nothing but such a request until that picture has come, as far as it
@@ -4187,7 +4218,8 @@ can tell:
    every other pseudo-encoding do not count. When the sum reaches the area
    the request asked for, the picture is there: the request the update's
    header held back goes out at once, at the header of the rectangle that
-   completed the sum, under the brakes below.
+   completed the sum, under the brakes below. To a Mac it goes out when the
+   update has been read.
 2. When an update ends without the picture (no pixel, as in section 5.3, or
    only a part), and it began after the latest request for everything left,
    so that it could be that request's answer, the client asks for
@@ -4196,11 +4228,16 @@ can tell:
    time it goes on with incremental requests, so that a host that never
    covers the area can neither stall the client nor be asked for everything
    without end. The end of an update that began before the request left
-   asks for nothing: the server holds that request.
+   asks for nothing: the server was sent that request.
 3. After a change of size (section 8.2) the count starts again for the new
    size, and so do the repeats, also when the old picture was still on its
    way. That request for everything leaves when the update that holds the
    change ends, and nothing leaves before it.
+4. A session of Apple's protocol can need everything again after an update
+   has ended, for a rectangle it could not read (ard.md, section 10.3). There
+   is no end to wait for then. A request that a brake holds back becomes the
+   one for everything; if it has left already, the next one does, at the end
+   of the next update or in a silence (section 13.4).
 
 In ordinary running one request is outstanding by our count, or two, for the
 rest of the connection, after a change of size whose two requests (the one
@@ -4240,15 +4277,27 @@ behind only fills memory. And requests go out at most 120 times a second,
 which matters only for a server that answers every request at once.
 [our choice; section 19, row 32]
 
-It cannot stall. Every update header leads to a request: at once, owed to a
-brake, or held back for the picture. One held back for the picture goes out
-at the rectangle that completes the picture or when the update ends, unless
-a request for everything left during the update, and then the server holds
-that one, made after the update began. So after any sequence of events the
-server holds a request made after its latest update began, or a wake-up is
-armed, or an update is still to end.
-[inferred; the flow controller's tests play it against a server that merges
-requests and one that keeps only the latest]
+Every update leads to a request: at its header, to a Mac at its end, owed to
+a brake, or held back for the picture. One held back for the picture goes out
+at the rectangle that completes the picture or when the update ends, unless a
+request for everything left during the update, and then the server was sent
+that one after the update began. So at any moment one of these is meant to
+hold: the server was sent a request after its latest update began; a wake-up
+is armed that sends one; an update is still to end; or two updates wait for
+the screen, and the first one shown sends one.
+[inferred. It is no proof: the flow controller's tests play more than 50,000
+events in random order, those of rule 4 among them, against a server that
+merges requests, one that keeps only the latest, and one that loses those that
+come while it writes, and look for a moment when none of the four holds]
+
+Until 2026-12-22 this paragraph began "It cannot stall", and that was wrong
+twice. It holds only for a server that still has the request it was sent:
+when the request is lost, the client waits for the server and the server for
+the client, and nothing here ends that. Section 13.4 is for it. And it did
+not hold for rule 4: when a brake held the request back at that moment, the
+request was dropped, to leave at the end of an update nobody had asked for.
+[own observation, 2026-12-22, macOS 27.2.1 Screen Sharing, for the first; found
+by reading and shown by a test, for the second]
 
 Observed on TigerVNC 1.13.1:
 
@@ -4262,18 +4311,23 @@ Observed on TigerVNC 1.13.1:
 
 [own observation, 2026-12-12, TigerVNC 1.13.1]
 
-Observed on macOS 27.3 Screen Sharing:
+Observed on Screen Sharing, the first row on macOS 27.3, the others on macOS
+27.2.1:
 
 | Observation | Detail |
 |---|---|
 | Requests are not merged: the latest takes the place of the one before. | A request for everything with an incremental request behind it brought only the places that changed, in 5 of 6 logins; alone, it brought the whole screen in 5 of 5 (section 18.8). That the earlier request is dropped is inferred. |
+| A request that comes while an update is being written is lost. | Behind a link slower than the updates, asking at the header froze the picture after 2 updates; asking after the update did not (section 18.9). That the request is lost, and why, is inferred. |
+| A request that leaves after the update's last byte has been read is answered. | 130 of 130 that left while the Mac's display was on, 4 to 114 milliseconds after that byte (section 18.9). |
 
-[own observation, 2026-12-16, macOS 27.3 Screen Sharing]
+[own observation, 2026-12-16, macOS 27.3 Screen Sharing, for the first row; own
+observation, 2026-12-22, macOS 27.2.1 Screen Sharing, for the others]
 
 Consequences for the client:
 
 - "Asking at the header" is the part that can pay, by saving one round trip
-  per update; the one measurement of it is weak (section 12.6). A second
+  per update; the one measurement of it is weak (section 12.6). On a Mac it
+  can cost the whole picture, so a Mac is not asked there. A second
   outstanding request can pay only on a server that queues requests, and
   none has been observed; on a server that keeps only the latest it can
   cost the request before it. The client keeps one outstanding in ordinary
@@ -4284,13 +4338,101 @@ Consequences for the client:
   requests needs a ceiling for that case. The specifications leave the
   ceiling to the client.
   [inferred; RFC 6143, section 7.5.3]
-- Non-incremental requests are sent in three cases only: at the start; as
-  the next request after a plain DesktopSize that changed the size; and
-  again, at most 3 times for one picture, when an update that could answer
-  one ends without its picture. Each goes under the same two brakes and the
-  same count as every other request. A decoding failure ends the connection,
-  so it never leaves stale pixels to ask for again.
+- Non-incremental requests are sent in four cases only: at the start; as
+  the next request after a plain DesktopSize that changed the size, or after
+  what rule 4 says; again, at most 3 times for one picture, when an update
+  that could answer one ends without its picture; and again in a silence, when
+  its picture has not begun to come (section 13.4). Each goes under the same
+  two brakes as every other request, and all but the last are counted as
+  every other. A decoding failure ends the connection, so it never leaves
+  stale pixels to ask for again.
   [our choice; section 8.2]
+
+### 13.4 When the host falls silent
+
+A request can be lost, and then nobody speaks (sections 13.3 and 18.9). The
+client cannot see that: a still screen is silent too, and is the ordinary
+case (section 5.3). So it takes no silence for a fault. It sends the request
+again now and then, seldom enough to cost next to nothing.
+
+1. When the host has sent no byte for 1 second, the incremental request goes
+   out again. If the last request left after the last byte, the second begins
+   with the request.
+2. While the silence lasts, each wait is twice the one before, 30 seconds at
+   most. After the last byte of a screen that then stays still, requests
+   leave at 1, 3, 7, 15, 31 and 61 seconds and every 30 seconds from there:
+   5 in the first minute, 2 in each one after it.
+3. From a request for everything until the pixels it asks for have come
+   (section 13.3), it is that request that goes out again and not the
+   incremental one, which a Mac would answer in its place (section 5.3). Its
+   first wait is 5 seconds, so that a host that is only slow to begin does
+   not send the whole picture twice: requests leave after 5, 15 and 35
+   seconds of silence and every 30 seconds from there. These are not counted
+   among the 3 repeats of section 13.3, rule 2, which are for answers without
+   the picture.
+   When a change of size and all of the new picture came in one update, the
+   picture is there and the incremental request goes out again after 1 second,
+   also when the host has not begun to answer the one for everything.
+4. A request for everything that is due and has not left (section 13.3, rule
+   4, or a second change of size that found two requests outstanding by our
+   count) is the one that goes out after the first second.
+5. Any byte from the host makes the next wait the first one again, 1 second
+   or 5. So does a request that leaves by the rules of section 13.3.
+6. So does whatever the person does: a key, the pointer, the wheel,
+   clipboard text. That is when a picture is expected. When the silence has
+   lasted the first wait by then, the request leaves at once, in the same
+   piece as the event and before it. A pointer that moves over a screen that
+   stays still brings one request a second, not one for each move.
+7. It takes the place of the one that is outstanding and is not counted as
+   one more.
+
+Nothing is sent again
+
+- between an update's header and its last byte: a Mac loses it, and the end
+  of the update asks;
+- while a brake of section 13.3 holds a request back;
+- while the host sends updates by itself: with continuous updates on (section
+  12.4), and in Apple's Standard mode (ard.md, section 11.2);
+- after the end of the session.
+
+A Mac that is asked by the rule of section 13.3 was not seen to need any of
+this: every request that left after an update's last byte while its picture
+moved was answered (section 18.9). The waits are for what has not been seen,
+and for a host that greets as something else and loses requests too, which
+none was seen to do.
+
+Why these numbers. One second is the wait that was tried against a Mac that
+was asked at the header, and it kept the picture going (section 18.9). It is
+longer than the pauses of a running picture there: the next update began 80
+to 220 milliseconds after the last byte of the one before. It is longer than
+half the period of a blinking text cursor too, so neither sets it off. A
+shorter wait would end a freeze sooner, but section 13.3 is what prevents the
+freeze; this is for what is left. Five seconds is longer than any silence that
+was seen before a first picture: a Mac began its first update 0.85 to 1.12
+seconds after the request for everything (section 18.8), and the slowest of
+the test container's, on a machine far too busy, was complete after 4.0
+(section 5.3). It is shorter than the 10 seconds after which PlusARD gives the
+first picture up (ard.md, section 32, row 81). The waits double because the longer
+nothing has come, the more likely it is that the screen is still. Thirty
+seconds is when TCP keep-alive sends its first probe on a silent connection
+anyway (section 19, row 35), so a still screen wakes the radio about as often
+as before. One request is 10 bytes.
+[our choice; inferred, for the radio and the text cursor]
+
+What it costs in wake-ups: one for each request in a silence, and one a second
+at most while the picture moves. The brake of 120 requests a second needs its
+own, one for each request it holds back. The two are armed side by side: were
+the next request to wait for the wake-up of the silence, a host that answers
+at once would get one request a second. Against such a host 514 requests took
+518 wake-ups, with at most three armed at a time. [our choice; scratch check,
+2026-12-22]
+
+For a server that merges requests a second one changes nothing. For one that
+queues them, which none was seen to do, each one sent again could bring one
+more update, and each one for everything one more whole picture. For a Mac
+that was only slow to answer, it takes the place of an equal request, or is
+lost.
+[inferred from sections 5.3 and 13.3]
 
 ## 14. The clipboard
 
@@ -4617,7 +4759,7 @@ shown it, the row says so and cites `ard.md`.
 | 5 | ServerInit: the pixel format a Mac announces, what its name is, the size with several or scaled displays | In part, on one Mac with one display whose logical size is half its size in pixels: the pixel format is the 32-bit format of section 4.4 and the size is in pixels, after Apple's own login and after a type 30 login alike; the name has 22 bytes in front of it that are no text after Apple's login, and not after a type 30 login (section 3.10). For several displays and for another Mac: any login |
 | 6 | Which encodings a Mac sends for our list, and whether it honours the 16-bit and 8-bit formats | In part. In plain RFB after a type 30 login, for the list 1, 16, 5, 0, -239, -223, -224, -250 in the 32-bit format of section 4.4, every rectangle with pixels that one Mac sent was ZRLE (section 18.8). For lists other than ours and inside Apple's encrypted sessions: the same Mac sent ZRLE for a list that began with 16, the zlib picture (6) for one that began with 6, and Raw for one with no other picture; after Apple's message for automatic updates the changes of a moving picture came in the same encoding by themselves; RFB's Cursor pseudo-encoding (-239) came, at 28 by 40, and DesktopSize (-223) answered a change of size (ard.md, sections 12.1, 13.4 and 17.3). It followed a change of the 32-bit format's shifts (ard.md, section 12.2). For our lists with Tight and with the other numbers of section 16.1, and for the 16-bit and 8-bit formats: any session, at each quality preset |
 | 7 | Whether it sends a cursor shape, DesktopSize or ExtendedDesktopSize on a change of resolution, LastRect, CopyRect; whether it announces Fence and continuous updates | In part, in plain RFB after a type 30 login: a SetEncodings sent a second time, with Fence and ContinuousUpdates added, brought neither a fence nor the end of continuous updates within 3.1 seconds (section 18.8). For a first SetEncodings that lists them, and for the rest of the row: any session |
-| 8 | Whether it answers a request at once or holds an incremental request until something changes, and whether it merges requests | In part, inside Apple's encrypted sessions: one Mac answered a request that was not incremental within a second, gave an incremental one behind it no answer on a still screen in about 12 seconds, and after a DesktopSize gave a request sent before it no answer at all (ard.md, sections 3.4, 17.3 and 33.7). In plain RFB after a type 30 login, the same Mac did not seem to merge requests as the test container does: of a request for everything and an incremental one sent together, only the second seemed to be answered, in five logins of six (section 18.8). Whether it holds an incremental request on a still screen in plain RFB: any session |
+| 8 | Whether it answers a request at once or holds an incremental request until something changes, and whether it merges requests | In part, inside Apple's encrypted sessions: one Mac answered a request that was not incremental within a second, gave an incremental one behind it no answer on a still screen in about 12 seconds, and after a DesktopSize gave a request sent before it no answer at all (ard.md, sections 3.4, 17.3 and 33.7). In plain RFB after a type 30 login, the same Mac did not seem to merge requests as the test container does: of a request for everything and an incremental one sent together, only the second seemed to be answered, in five logins of six (section 18.8). A Mac seemed to lose a request that came while it wrote an update (section 18.9). Whether it holds an incremental request on a still screen in plain RFB: any session |
 | 9 | Which of Alt, Meta, Super and Hyper a Mac's screen sharing takes for Option and for Command, with a key and with a click. `RemoteCore` sends Alt and Super (section 1.4). The vendored kit replaces them by Meta and Hyper for a host that greets as a Mac does, and our client does the same until this is settled (section 15.5, row 11): so the first thing to see is whether Meta and Hyper are Option and Command | Typing and clicking with those keys held |
 | 10 | Whether type 2 works with a mirrored DES key (section 3.7), and whether type 2 leaves the list when the Mac's option is off | In part: type 2 can be missing from a Mac's list. A second Mac listed 30, 33, 36 and 35 only, and as far as its owner knew its option for viewers with a VNC password was off; that the option is the reason is our inference (ard.md, sections 1.3 and 33.1). Whether type 2 works: a Mac with a VNC password set |
 | 11 | Whether a Mac sends its clipboard to a plain RFB client | Any session |
@@ -4799,7 +4941,9 @@ section 1 and the pointer observations of section 5.5 cite. It was made
 another way: its client was written from RFC 6143, and a program of ours at
 the server's end wrote down what arrived. Section 18.8 is PlusRFB itself,
 logged in to a Mac with type 30 on 2026-12-16; nothing of it was captured to
-a file either.
+a file either. Section 18.9 is PlusRFB behind a link that was slowed down, on
+2026-12-22; it was not captured to a file. For the later of its two sets of
+runs the times of requests and bytes were written down, and no content.
 
 ### 18.1 macOS 27.2.1 Screen Sharing: the greeting and the type list only
 
@@ -4949,7 +5093,7 @@ looked. Every row is open for every server not named.
 | 12 | Where in an update does DesktopSize stand, and do pixel rectangles share the update? | Not seen (the size cannot change) | Open. Inside Apple's encrypted sessions DesktopSize came at the start and for a change of size, but where it stood in its update was not written down (ard.md, sections 17.3 and 33.9) | Open |
 | 13 | Does it announce Fence and continuous updates, and under what condition? | Both, and continuous updates only if Fence is listed | In part, in plain RFB after a type 30 login: neither within 3.1 seconds of a SetEncodings, sent a second time, that listed both (section 18.8) | Open |
 | 14 | Which fences does it send, and does it stop without answers? | Two per update, Request + BlockBefore; yes, it stops | Open | Open |
-| 15 | Does it merge outstanding requests? | Yes | Seemingly not, in plain RFB after a type 30 login: of a request for everything and an incremental one sent together, only the second seemed to be answered, in five logins of six (section 18.8) | Open |
+| 15 | Does it merge outstanding requests? | Yes | Seemingly not, in plain RFB after a type 30 login: of a request for everything and an incremental one sent together, only the second seemed to be answered, in five logins of six (section 18.8). One that comes while it writes an update seems to be lost (section 18.9) | Open |
 | 16 | Does it answer an incremental request when nothing changed? | Not testable on the test screen, which always changes. A request for an empty area got no answer in 1 second. | Not seen to, inside Apple's encrypted sessions: on a still screen an incremental request had no answer in about 12 seconds (ard.md, sections 3.4 and 33.7) | Open |
 | 17 | Does it send a pointer-position rectangle, under which number, with data? | No | Open for -232 and -225, which no session listed; the first app's field note of 2026-07-24 says it does not. Inside Apple's encrypted sessions it sent a place that seems to be the pointer's in a rectangle of an encoding of Apple's own, with no data (ard.md, section 13.3) | Open |
 | 18 | Does it send an empty Cursor rectangle? What is the largest shape? | Empty, once; no other shape seen | In part, inside Apple's encrypted sessions: shapes of 28 by 40, and of 14 by 20 at half the size; whether an empty one comes was not seen (ard.md, sections 13.3 and 13.4) | Open |
@@ -5012,6 +5156,15 @@ a Windows host:
 16. The effect of the request strategies with a real decoder and on a real
     device. The table of section 12.6 is from a client without decoding cost on a
     busy machine.
+17. At what moment a Mac loses a request: while it encodes, while it writes,
+    or both (section 18.9).
+18. Why one run that asked after the decoding stopped after 4 updates (section
+    18.9). A display that turned itself off would look the same; the Mac's
+    power log of that moment was not read.
+19. Whether a server other than a Mac loses requests too. Section 13.4 would
+    catch it, a second later each time.
+20. Whether a Mac ever loses a request for everything, or any request that
+    leaves when it is not writing. None was seen (section 18.9).
 
 [needs our own observation; each item names the section that explains it]
 
@@ -5126,6 +5279,108 @@ of every rectangle; then do it once more with the incremental request held
 back until the first update begins. Never write down the account, the
 password or the desktop's name. [inferred]
 
+### 18.9 macOS 27.2.1 Screen Sharing: a link slower than the pictures
+
+On 2026-12-22 PlusRFB looked at a Mac through a proxy on the loopback address
+that let only so many bytes a second through. The Mac: Apple silicon (M4),
+macOS 27.2.1, a screen of 1920 by 1080, locked, with a moving picture on it
+that is redrawn about 50 times a second. An update was about 3.9 MB in ZRLE.
+The client only looked: it sent no key, no pointer event and no clipboard
+text.
+
+**The proxy was slower than its setting.** The tables give what it was set
+to. How long an update really took was measured in the second set of runs
+only: about 1.8 seconds at a setting of 8 MB a second, which is some 2.2 MB a
+second; about 2.3 seconds at 6; about 5 seconds at 3.
+[own observation, 2026-12-22, macOS 27.2.1 Screen Sharing]
+
+The first set, before the rule of section 13.3 was changed:
+
+| The proxy's setting | When the next incremental request left | What was seen |
+|---|---|---|
+| not slowed | at the update's header, as shipped then | 11 to 13 updates a second for 15 seconds, no freeze |
+| 8 MB a second | the same | froze after 2 updates in 3 of 3 separate runs, and stayed frozen until the end, 11 to 15 seconds |
+| 6 MB a second | the same | froze in the same way in the one run |
+| 3 MB a second | the same | 2 updates came in the one run of 15 seconds. It says nothing: no more than 2 or 3 fit into that time, frozen or not |
+| 8 MB a second | when the update had been decoded (one update in the pipeline) | went on, in 2 of 2 runs |
+| 6 MB a second | the same | one run stopped after 4 updates, for its last 6 seconds. The cause is not known; another session ran beside it |
+| 8 MB a second | at the header, and once more after every second in which no byte came | never silent for longer than 2 seconds in 20 seconds. This run was made directly before a frozen one, with nothing else changed |
+| 8 MB a second, frozen | one incremental request by hand | exactly one update came, and then it was frozen again |
+
+[own observation, 2026-12-22, macOS 27.2.1 Screen Sharing]
+
+The second set, about 03:00 of the same day, with the rule as section 13.3 has
+it now, the request at the last byte. The same Mac, locked again, after a type
+30 login. The proxy wrote down
+when requests went up and when bytes came down.
+
+| The proxy's setting | The client | What was seen |
+|---|---|---|
+| 8, 6 and 3 MB a second, three sessions side by side | as now | the picture went on in all three, for the 16 seconds of the run. At 3 about three updates fit into that time, so that one says little |
+| 8 MB a second | as now | went on, in 2 of 2 runs of 12 and 10 seconds |
+| 8 MB a second, straight after those | as shipped before | 2 updates, then nothing until the end |
+| 400 MB a second, 20 milliseconds of delay | as now | went on, 8 seconds |
+| 400 MB a second, 1 millisecond of delay | as now | went on, 8 and 24 seconds |
+| fast loopback | as now | 7 to 8 updates a second |
+| fast loopback | as shipped before | 7 to 9 updates a second |
+
+[own observation, 2026-12-22, macOS 27.2.1 Screen Sharing]
+
+Later the same day the basic session of PlusARD, which asks by the same rule,
+went on through the same proxy: 14 seconds at 8 MB a second and 14 seconds at
+400 MB a second with 20 milliseconds of delay. The client as shipped before was
+not tried in that mode.
+[own observation, 2026-12-22, macOS 27.2.1 Screen Sharing]
+
+In the runs of the table 130 requests left 4 to 114 milliseconds after the last byte of
+an update. Every one that left while the Mac's display was on was answered: the next update began 80 to 220
+milliseconds after that last byte, in the middle about 90. That is about the
+time this Mac needs to make a picture of 3.9 MB. The waits of section 13.4 were
+never needed for one of them.
+[own observation, 2026-12-22, macOS 27.2.1 Screen Sharing; inferred, for what
+the 90 milliseconds are]
+
+**A picture that stops can be right.** Once the picture stopped 17 seconds
+into a run, and the requests at 0.01, 1.06 and 3.07 seconds after the last
+byte brought nothing. The Mac's own power log had "Display is turned off" in
+the same second. A locked Mac turns its display off 30 seconds after a viewer
+has come; the runs followed one another, so the 30 seconds need not have begun
+with the run that saw it. After that nothing on the screen changes, so there
+is nothing to answer with, and input wakes the display. It looks just like the
+fault above, so the Mac's power log is read before a picture that stopped is
+taken for it.
+[own observation, 2026-12-22, macOS 27.2.1 Screen Sharing; inferred, for the
+run the 30 seconds began with and for why the requests brought nothing]
+
+What follows. In the first set the Mac was there and had something to show:
+one request brought an update at once. So in a frozen session it seems to have
+held no request, although the client had sent one after each header. A request
+sent at the header reaches the Mac while most of that update is still to come
+through the slow link. After the last byte none of 130 was lost. So a
+request that reaches the Mac before it is done with the update before seems to
+be lost. That fits all these runs but the one that stopped after 4 updates,
+and it is not proved: the Mac's side was not seen, nor whether it was encoding
+or writing when the request came. That
+the link that was not slowed took an update off the Mac's hands before the
+next request came is a guess about why nothing froze there.
+[inferred]
+
+In Standard mode, where the Mac sends by itself and is not asked, there is no
+request to lose. A slowed link was not tried there. [ard.md, section 11.2;
+inferred]
+
+**How far it goes.** One day, a few runs of 8 to 24 seconds each, one picture.
+Neither a real Wi-Fi link nor the basic session of Apple's login was tried.
+That a request for everything can be lost was never seen. What section 13.4
+does then was added after these runs and only played to a script (section 20).
+[needs our own observation]
+
+To see it again: a Mac with a moving picture on its screen, the client
+through a proxy on the loopback address that lets about 2 MB a second through,
+the real speed measured, and the time of every request and of every update's
+header and last byte written down. Without the slow link nothing froze.
+[inferred]
+
 ## 19. Limits our client sets
 
 Neither specification gives a size limit or a time limit for anything. Every
@@ -5174,13 +5429,14 @@ What the client itself never exceeds:
 |---|---|---|
 | 30 | ClientCutText | 1 MiB after conversion; a longer text is refused and nothing is sent |
 | 31 | wheel steps per call of `scroll` | 64 on each axis |
-| 32 | update requests, the non-incremental ones of sections 8.2 and 13.3 included | two outstanding by our own count; none while two updates are received and not yet on screen; at most 120 a second. After a request for everything, none but such a request until its picture has come (section 13.3); and that request again at most 3 times for one picture, when an update that could answer it ends without it |
+| 32 | update requests, the non-incremental ones of sections 8.2 and 13.3 included | two outstanding by our own count; none while two updates are received and not yet on screen; at most 120 a second; to a Mac none between an update's header and its last byte. After a request for everything, none but such a request until its picture has come (section 13.3); and that request again at most 3 times for one picture, when an update that could answer it ends without it. Row 39 is beside this one: what it sends again is not counted here |
 | 33 | time to connect | 15 seconds |
 | 34 | time from the transport being ready to ServerInit | 20 seconds, not counting the time the owner takes to supply a credential nor the login's arithmetic |
 | 35 | an idle connection | no limit of the protocol's: an incremental request may rightly go unanswered for ever (section 5.3). TCP keep-alive is on with three figures set, because the system's own would leave a dead path unnoticed for about ten minutes: the first probe after 30 seconds without traffic, then one every 5 seconds, and the connection fails after 3 unanswered probes, about 45 seconds after the path went silent |
 | 36 | our own close | what still waits for an earlier write leaves first, when it is the owner who closes a session; our side is closed behind everything sent, and what the host still sends is read and dropped until it closes its side, 1 second at most; then the connection is cut. The owner hears the end at once |
 | 37 | a host that closes or resets the connection before it answers: before its first byte, or with its version message sent and not one byte after it | the same connection again after 1, 2, 4 and 6 seconds, but no try begins later than 20 seconds after the first one began; then an error. At most our version message has been sent to the host by then, so it counts as no login; the owner is told each time, with a mode notice, and ends the wait by disconnecting. Part of a version message, any byte after it, a refused connection and a network that breaks in any other way than by a reset end the attempt as before |
 | 38 | a new connection right after a session with a Mac | it begins 1 second after the end of the session at the earliest, whichever backend of the process had that session. The end is the moment our side closed it or learnt that it was over; the old connection may take up to another second to go (row 36). A Mac is a host that greeted with 3.889, at the same name and port, and it had a session when it took our login or sent its screen |
+| 39 | a request sent again in a silence (section 13.4) | the incremental one after 1 second without a byte from the host, then after twice the wait before, 30 seconds at most: 5 in the first minute of a still screen, 2 in each one after it. While the picture of a request for everything is awaited, that request, first after 5 seconds: 3 in the first minute. At once when the person does something and the host has been silent for the first of these waits. Never inside an update, while a limit of row 32 holds a request back, or while the host sends updates by itself |
 
 [our choice, every row. For rows 37 and 38: ard.md 33.10, a Mac that hung up on
 a connection made at once after a session of ours, plain VNC or Apple's, and
@@ -5220,7 +5476,8 @@ None was taken from another project.
 | 9.8 | Nine compact lengths, and one written longer than it needs to be |
 | 9.14 | Tight: fill F1 to F6, copy C1 to C3, palette P1 to P5, gradient G1 to G5, carried streams Z1 to Z5, refusals X1 to X4 |
 | 12.2 | Three fence exchanges as one server answered them |
-| 13.3 | Hosts that answer the client's requests as they come, and the requests it writes to each: one that keeps only the latest request; one whose first answer is the pointer alone; one that answers with a part first; a change of size in the middle of the picture; a request for a part of the screen |
+| 13.3 | Hosts that answer the client's requests as they come, and the requests it writes to each: one that keeps only the latest request; one that loses every request that comes while it writes an update; one whose first answer is the pointer alone; one that answers with a part first; a change of size in the middle of the picture; a request for a part of the screen |
+| 13.4 | A still screen for an hour; a byte and a key after a silence; a host that loses its requests behind any greeting; one that loses the request for everything, at the start, after a change of size, and at an update's header; one that answers at once |
 | 14.1 | Five clipboard texts as one server treated them |
 | 15.3 | One type 30 exchange, both ends, and one shared secret that begins with a zero byte |
 

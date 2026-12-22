@@ -128,7 +128,9 @@ package actor RFBLink {
     private(set) var decoder: RFBDecoder?
     /// The framebuffer's size as requests name it.
     private var size = RemotePixelSize(width: 0, height: 0)
-    private var isWakeUpPending = false
+    /// When the wake-ups that are armed come: one or two in ordinary
+    /// running, and a few more after a silence, one for each longer wait.
+    private(set) var wakeUps: [DispatchTime] = []
 
     // Writing.
     /// One whole message the client sends.
@@ -338,6 +340,7 @@ package actor RFBLink {
         } catch {
             return fail(error)
         }
+        if phase == .running { perform(flow.bytesArrived(now: options.clock())) }
         write()
     }
 
@@ -554,6 +557,8 @@ package actor RFBLink {
         let kept = unread
         unread = []
         for bytes in kept { try take(bytes) }
+        // The session may have begun in them, and nothing may follow.
+        if phase == .running { perform(flow.bytesArrived(now: options.clock())) }
     }
 
     private func startHandshakeTimer() {
@@ -613,6 +618,8 @@ package actor RFBLink {
         decoder = RFBDecoder(format: format, limits: limits, clock: options.clock, inbox: inbox, ledger: ledger,
                              delivery: delivery, link: self, makeExtension: dialect.makeDecoderExtension)
         phase = .running
+        // By its greeting, which says it for every login (rfb.md 13.3).
+        if serverInit.isAppleHost { flow.hostLosesEarlyRequests() }
 
         // The decoder makes the first surface and tells the frame sink,
         // unless the framer announces the size itself (ard.md 17.1).
@@ -733,7 +740,7 @@ package actor RFBLink {
         case .updateBegin:
             pictureInUpdate = false
             // The next request goes out at the header, before a rectangle
-            // has been read (rfb.md 13.3).
+            // has been read, or to a Mac at the update's end (rfb.md 13.3).
             perform(flow.updateHeaderArrived(now: options.clock()))
         case .rectBegin(let header, _):
             if !pictureInUpdate {
@@ -802,18 +809,24 @@ package actor RFBLink {
         }
     }
 
-    /// One wake-up at a time: the flow controller asks again if it finds
-    /// that it was woken too early.
+    /// A wake-up that is armed and comes no later will do: the flow
+    /// controller asks again if it finds that it was woken too early. One
+    /// that comes later stays armed beside the new one, since the wait for
+    /// a silent host is long and the wait for the next request is short. A
+    /// millisecond later counts as no later: the controller asks for the
+    /// same moment again after every wake-up, by another clock, and would
+    /// arm one more each time.
     private func wake(after nanoseconds: UInt64) {
-        guard !isWakeUpPending else { return }
-        isWakeUpPending = true
-        queue.asyncAfter(deadline: .now() + .nanoseconds(Int(clamping: nanoseconds))) { [weak self] in
-            self?.assumeIsolated { $0.wokeUp() }
+        let due = DispatchTime.now() + .nanoseconds(Int(clamping: nanoseconds))
+        guard !wakeUps.contains(where: { $0 <= due + .milliseconds(1) }) else { return }
+        wakeUps.append(due)
+        queue.asyncAfter(deadline: due) { [weak self] in
+            self?.assumeIsolated { $0.wokeUp(due) }
         }
     }
 
-    private func wokeUp() {
-        isWakeUpPending = false
+    private func wokeUp(_ due: DispatchTime) {
+        wakeUps.removeAll { $0 == due }
         guard phase == .running else { return }
         perform(flow.timerFired(now: options.clock()))
         write()
@@ -832,6 +845,9 @@ package actor RFBLink {
     /// a wheel step and a key always go out, each in its place.
     func send(_ messages: [[UInt8]]) {
         guard phase == .running, messages.contains(where: { !$0.isEmpty }) else { return }
+        // Before the event, in the same piece: the picture that the event
+        // brings then finds a request (rfb.md 13.4).
+        perform(flow.inputSent(now: options.clock()))
         if messages.count == 1, let message = messages.first,
            message.count == RFBNumbers.MessageLength.pointerEvent,
            message[0] == RFBNumbers.ClientMessageType.pointerEvent {
