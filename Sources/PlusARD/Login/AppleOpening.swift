@@ -31,9 +31,9 @@ final class AppleOpening: ConnectionOpening {
         /// Makes the record layer from the key change's keys, and wipes
         /// them. Nil: the system refused a cipher.
         var makeRecords: (SessionKeys) -> (any RecordLayer)?
-        /// Told the Mac's list of login types when it is read, for the
-        /// attempt policy.
-        var listSeen: ListSeen? = nil
+        /// Told the Mac's list of login types when it is read, and every
+        /// step of `progress`, for the attempt policy.
+        var seen: LoginSeen? = nil
         /// The digest of the Mac's key the host record holds, if any, and
         /// the mode told when the key differs from it (5.11).
         var savedKeyDigest: [UInt8]? = nil
@@ -63,7 +63,9 @@ final class AppleOpening: ConnectionOpening {
 
     private let settings: Settings
     private var stage = Stage.greeting
-    private var progress = LoginProgress.nothingSent
+    private var progress = LoginProgress.nothingSent {
+        didSet { settings.seen?.got(to: progress) }
+    }
     private var buffer: [UInt8] = []
     /// Bytes of the key reply seen, for a close right after the request.
     private var keyReplyBytes = 0
@@ -291,7 +293,7 @@ final class AppleOpening: ConnectionOpening {
             stage = count[0] == 0 ? .reasonLength : .types(Int(count[0]))
         case .types(let count):
             guard let types = take(count) else { return false }
-            settings.listSeen?.saw(types)
+            settings.seen?.saw(types)
             // 4.4: type 33 or nothing; the policy decides what then.
             guard types.contains(ARDNumbers.LoginType.srp) else { throw fail(.noSRP(offered: types)) }
             actions.append(.sendAlone(LoginMessages.typeAndKeyRequest))

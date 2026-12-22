@@ -305,11 +305,13 @@ In the module `PlusARD`:
   and keep the record with the host. It signs in with login type 33 and asks
   the delegate for `usernameAndPassword`: answer at once, or with nil. One
   `connect()` makes at most three logins, each announced first with
-  `backend(_:didChangeMode:)` and with no `.disconnected` between them; an
-  end whose `RemoteBackendError.offersUnencryptedRetry` is true may be
-  offered to the person as a connection with `mode: .vnc`. A Mac that closes
-  before it answers, as one did for some seconds after a session, is tried
-  again as by `PlusRFBBackend`, which counts as no login. Its session is
+  `backend(_:didChangeMode:)` and with no `.disconnected` between them. With
+  `highPerformance` there can be more, and not each is announced: see
+  [High Performance](#high-performance). An end whose
+  `RemoteBackendError.offersUnencryptedRetry` is true may be offered to the
+  person as a connection with `mode: .vnc`. A Mac that closes before it
+  answers, as one did for some seconds after a session, is tried again as by
+  `PlusRFBBackend`, which counts as no login. Its session is
   Standard mode: the Mac sends pictures by itself where the screen changes,
   at half the pixels of a Retina display unless the quality is `sharp`, and
   the main display alone when there are several; `mode: .standardBasic`
@@ -350,11 +352,13 @@ back is a new connection without it, which the client makes by itself: the
 delegate is asked for the credential again and hears `.connecting` and
 `.connected`, and the login counts as one of the three of a `connect()`. While
 the Mac cannot be reached it goes on trying, for about 45 seconds after the
-end of video, as long as Standard mode outlives a gap in the network. Video is
-not offered again, with one exception: when it had been on the screen for a
-minute or more and then stopped, the new connection offers it once more, and
-its login does not count. `docs/protocol/ard.md` 29.4 and 29.5 have every
-step, wait and reason.
+end of video, as long as Standard mode outlives a gap in the network. A try
+that begins later than the first is not announced, and it counts only if the
+one before it had got as far as the login. Video is not offered again, with one
+exception: when it had been on the screen for a minute or more and then
+stopped, the new connection offers it once more, and its login does not count.
+The login for a display that turns (below) does not count either.
+`docs/protocol/ard.md` 29.4 and 29.5 have every step, wait and reason.
 
 What it needs and does not do:
 

@@ -6615,6 +6615,7 @@ The steps are those of section 3.1.
 | 1 | the connection closes or is reset before the first byte of the greeting | the same attempt again, four times in 13 seconds if the Mac closes at once and never later than 20 seconds after the first, on a new host and on one that once accepted 33 alike (section 33.10); then a failure, with no other login and no offer |
 | any | the connection closes | a failure of the attempt, with the step it happened in |
 | any | the network breaks, which the system tells apart from a close and from a reset by the other side | a failure of the connection, in the network's own words. It is never taken for a word of the Mac's: where a close would mean "refused" or "not understood", a break means nothing |
+| any | the time for the whole login is over (rfb.md, section 19, row 34) before one of the waits above | fails, and says where the host stopped answering, with no other login and no offer; behind the Mac's right proof as step 9 without a key change: the same once more on a new connection |
 
 (stated) [write-up, section 12, for closing on an empty list, on no usable
 type, on a broken login message, on a result other than 0 and on a bad record;
@@ -6898,20 +6899,31 @@ again: [our choice]
   (section 32, row 98). The silence began 5 seconds before that, so the session
   bears a gap at least as long as Standard does. A try that finds no route ends
   at once; one whose packets are lost takes the 15 seconds of rfb.md, section
-  19, row 33.
-- What is tried again: no route, a time-out, a connection that is refused or
-  breaks, a Mac that closes before it answers when the tries of rfb.md, section
-  19, row 37, are used up, and silence at any point before our proof has gone
-  out. A refused port is among them, unlike for a first connection: a Mac that
-  had a session a moment ago has not switched Screen Sharing off, and after
-  some sessions it refuses for a while (section 27).
+  19, row 33. One that meets a Mac which closes before it answers holds the
+  tries of row 37 there, so the last of those can begin 20 seconds later still.
+- What is tried again: no route, a time-out, a connection that is refused, a
+  network that breaks at any point of the login, a Mac that closes before it
+  answers when the tries of rfb.md, section 19, row 37, are used up, and silence
+  at any point before our proof has gone out, whether the wait for one answer
+  is over (section 32, row 87) or the time for the whole login (rfb.md, section
+  19, row 34). A refused port is among them, unlike for a first connection: a
+  Mac that had a session a moment ago has not switched Screen Sharing off, and
+  after some sessions it refuses for a while (section 27).
+- Silence behind our proof is the end, also here, whichever of the two limits
+  it runs into. The Mac can be holding a refusal back (section 5.9), and it is
+  not asked the same again. A network that breaks there is tried again all the
+  same: the login counts, there are three at most, and a refusal that was lost
+  comes again.
 - A try that got no list of logins from the Mac has reached no login. It asks
-  the owner for nothing and does not count. One that got further has asked for
-  the credential, and the next one counts as one more login.
+  the owner for nothing and does not count. Behind one that got further, whether
+  it had asked for the credential or not, the next counts as one more login.
 - Anything the Mac says to the login ends it as it ends any other: a refusal
   of the account or the password, a proof that is wrong, a computer that is not
-  the Mac. A key other than the saved one is told, and the Mac's proof decides
-  (section 5.11). Nothing goes out in the clear.
+  the Mac. A close or a reset of the Mac's is such a word where section 29.2
+  takes it for one. A key other than the saved one is told, and the Mac's proof
+  decides (section 5.11). Nothing goes out in the clear.
+- Behind the Mac's right proof the way back is over, and what happens then is
+  what happens in any session that begins.
 - The owner hears of one new connection, whatever the number of tries, and of
   no error. Only a Mac that closes before it answers is spoken of as always, in
   the notice of the mode (rfb.md, section 19, row 37). A disconnect ends it at
@@ -7198,7 +7210,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 91 | sends of a flow that are refused one after the other, while no packet comes | 5 seconds from the first one | the flow ends: fall back |
 | 93 | a gap in which the receiver did not run, as far as it counts for the waits of section 29.4 | 1 second of each | the wait goes on |
 | 95 | gone: the wait for rectangles after video (section 29.5, "What went, and why") | | |
-| 98 | after video, tries to connect while the Mac cannot be reached (section 29.5) | one at a time, 2 seconds after the end of the last; none begins later than 45 seconds after the end of video, which is as long as Standard lasts without a network by rfb.md, section 19, row 35 | the end, with the reason of the last try |
+| 98 | after video, tries to connect while the Mac cannot be reached (section 29.5) | one at a time, 2 seconds after the end of the last; none begins later than 45 seconds after the end of video, which is as long as Standard lasts without a network by rfb.md, section 19, row 35. The tries of row 37 there, for a Mac that closes before it answers, are inside one of these and can go on for 20 seconds more | the end, with the reason of the last try |
 | 99 | video that worked: how long it was on the screen of one connection before it stopped (section 29.5) | 1 minute | no other offer before the app connects anew, and the next login counts |
 
 Row 65 in figures: key pictures of strips of 3840 by 540, made by Apple's
