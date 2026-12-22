@@ -61,6 +61,12 @@ struct ARDFailure: HostFailureReason, Equatable {
         /// The Standard session ended for a reason of ard.md 10 to 18: a
         /// limit, rectangles it cannot read, the watchdog (design 4.12).
         case session(String)
+        /// Video was on the screen, ended for this reason, and no rectangle
+        /// came in its place (29.5, row 95).
+        case videoEnded(RemoteSessionMode.VideoFailure)
+        /// The owner asked for a display that is upright where the one there
+        /// is lies, or the other way round: a new connection (18.5).
+        case displayTurns
         /// The system refused a step of the cryptography: the RSA key, the
         /// stretching, a cipher. Never the host's bytes.
         case system(String)
@@ -94,7 +100,7 @@ struct ARDFailure: HostFailureReason, Equatable {
             return .authentication
         case .notAMac, .emptyList, .noSRP, .closedAfterKeyRequest, .mismatch, .silence, .tooMuchWork,
              .wrongProof, .serverInit, .clearPhase, .badRecord, .counterLimit, .secondKeyChange, .noPicture,
-             .session, .system:
+             .session, .videoEnded, .displayTurns, .system:
             return .connection
         }
     }
@@ -138,7 +144,7 @@ struct ARDFailure: HostFailureReason, Equatable {
                 + "the name may be at most 234 bytes, the password at most 1,024."
         case .serverInit, .clearPhase:
             return "This Mac's encrypted session could not be started."
-        case .badRecord, .counterLimit, .secondKeyChange, .noPicture, .session:
+        case .badRecord, .counterLimit, .secondKeyChange, .noPicture, .session, .videoEnded, .displayTurns:
             return "This Mac's encrypted session could not be kept going."
         case .system:
             return "This device could not carry out the sign-in's encryption."

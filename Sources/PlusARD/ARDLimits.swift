@@ -220,6 +220,15 @@ package struct ARDLimits: Sendable, Equatable {
     var decoderDoubtWait: UInt64 = 200_000_000
     /// Row 71: a packet of the sound.
     var soundPacketBytes = 2_048
+    /// Row 79: from one display request to the next.
+    var displayRequestSpacing: UInt64 = 500_000_000
+    /// Row 54: answers beyond one for each offer.
+    var mediaAnswersBeyond = 4
+    /// Row 70: offers for a new size.
+    var mediaRoundSpacing: UInt64 = 1_000_000_000
+    var mediaRoundsPerMinute = 10
+    /// Row 95: from the request behind the end of video to a rectangle.
+    var rectangleAfterVideoWait: UInt64 = 2_000_000_000
     /// Row 93: of a gap in which the receiver did not run at most so much
     /// counts for the waits of 29.4.
     var unattendedGap: UInt64 = 1_000_000_000

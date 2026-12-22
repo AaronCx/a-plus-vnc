@@ -21,6 +21,9 @@ import PlusRFB
 /// in records, Retina displays of 32 by 24 points, a host scale of one
 /// half answered with a layout of half the pixels, and a display choice
 /// answered with a layout of what was chosen.
+///
+/// With a `MediaPlay` it answers media offers as well, and it makes the
+/// display that a display request asks for.
 final class FakeMac: RemoteByteStream, @unchecked Sendable {
     enum Fault: Equatable {
         case none
@@ -68,8 +71,6 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         case networkBreaksAtTheStart
     }
 
-    static let width = 64
-    static let height = 48
     static let salt = [UInt8](repeating: 0x5a, count: 32)
     static let options = Array("mda=SHA-512,replay_detection,conf+int=ChaCha20-Poly1305,kdf=SALTED-SHA512-PBKDF2".utf8)
 
@@ -133,6 +134,26 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     private var shownDisplay: UInt32?
     /// Displays side by side, numbered from 7; set before the connection.
     var displays = 1
+    /// Their size in points, at two pixels for each; set before the
+    /// connection. The others can have another size than the first.
+    var points = (width: 32, height: 24)
+    var pointsOfTheOthers: (width: Int, height: Int)?
+    /// The number of the first one. A display made for the session has one of
+    /// its own.
+    private var firstDisplay = 7
+    /// What it does with media offers; nil: nothing, as a Mac without High
+    /// Performance. Set before the connection.
+    var media: MediaPlay?
+    /// Set before the connection.
+    var path: RemoteStreamPath?
+    /// Makes the display that is asked for.
+    var makesDisplays = true
+    /// Has named the ports of its media.
+    private var hasAnnounced = false
+    /// Answers no request for a picture any more. Only with the lock held.
+    private var isWithoutRectangles = false
+    /// The brightness of the next picture, one more each time.
+    private var shade: UInt8 = 0x40
     /// Sends no layout, whatever the list.
     var sendsLayouts = true
     /// Answers no host scale.
@@ -158,6 +179,54 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         isHeldUp = true
+    }
+
+    /// Whether it answers requests for a picture from here on.
+    func sendsRectangles(_ does: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        isWithoutRectangles = !does
+    }
+
+    /// Sends a picture that nobody asked for, of its whole screen.
+    func paint() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard stage == 7, !ended else { return }
+        let screen = shownSize
+        raw(width: screen.width, height: screen.height)
+        flush()
+    }
+
+    /// Sends its layout again, whether anything has changed or not; `points`:
+    /// somebody has changed its displays' size.
+    func sendLayoutAgain(points: (width: Int, height: Int)? = nil) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard stage == 7, !ended else { return }
+        if let points {
+            self.points = points
+            media?.displayChanges()
+        }
+        sendLayout()
+        flush()
+    }
+
+    /// Sends a rectangle of encoding 1010 with this data.
+    func announce(_ data: [UInt8]) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard stage == 7, !ended else { return }
+        sendRectangle(1010, data)
+        flush()
+    }
+
+    /// The connection ends as if the Mac had closed it.
+    func hangUp() {
+        lock.lock()
+        defer { lock.unlock() }
+        close()
+        flush()
     }
 
     static var primeBytes: [UInt8] {
@@ -323,7 +392,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             let field = [UInt8](repeating: 0, count: 6) + [1, 2, 3, 4, 5, 6] + [UInt8](repeating: 0, count: 10)
                 + Array("Fake".utf8)
             let format: [UInt8] = [0x20, 0x18, 0, 1, 0, 0xff, 0, 0xff, 0, 0xff, 0x10, 0x08, 0, 0, 0, 0]
-            outbox += be16(Self.width) + be16(Self.height) + format + be32(field.count) + field
+            outbox += be16(2 * points.width) + be16(2 * points.height) + format + be32(field.count) + field
             stage = 5
         case 5:
             // Step 8: the viewer description, the encryption request, the
@@ -492,6 +561,10 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         case 2 where message.count >= 4:
             let list = (0..<(message.count - 4) / 4).map { Int32(bitPattern: UInt32(u32(message, 4 + 4 * $0))) }
             if list.contains(1101) { sendLayout() }
+            if list.contains(1010), let media, !hasAnnounced {
+                hasAnnounced = true
+                sendRectangle(1010, media.announcement)
+            }
         case 8 where message.count == 10 && answersHostScale:
             var bits: UInt64 = 0
             for byte in message[2...] { bits = bits << 8 | UInt64(byte) }
@@ -505,39 +578,79 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         case 13 where message.count == 8:
             // The choice of all displays brings no layout by itself (17.2),
             // unless a test wants one.
+            let before = shownDisplay
             shownDisplay = message[1] != 0 ? nil : UInt32(u32(message, 4))
+            if shownDisplay != before { media?.displayChanges() }
             if shownDisplay != nil || answersAllDisplays { sendLayout() }
         case 3 where losesRequestsWhileWriting && !outbox.isEmpty:
             record.requestsLost += 1
         case 3 where message.count == 10:
             picture(width: Int(message[6]) << 8 | Int(message[7]), height: Int(message[8]) << 8 | Int(message[9]))
+        case 28:
+            guard let media else { return }
+            if media.stopsRectangles { isWithoutRectangles = true }
+            // The video does not follow the host scale (24.3).
+            let rows = 2 * shownSize.height / (scaleAsked < 1 ? 1 : 2)
+            for data in media.offered(message, rows: rows) { sendRectangle(1010, data) }
+        case 29 where makesDisplays && message.count >= 32:
+            // The last 28 bytes are the only size it is asked for: its pixels
+            // and its points (18.2).
+            let mode = message.count - 28
+            points = (u32(message, mode + 8), u32(message, mode + 12))
+            displays = 1
+            shownDisplay = nil
+            firstDisplay += 20
+            media?.displayChanges()
+            // One at the start is told with the layout that answers the list.
+            if hasList { sendLayout() }
         default:
             break
         }
     }
 
-    /// The layout of ard.md 17.1, version 5: each display 32 by 24 points
-    /// with its own scale 2, in pixels twice that, or once at the host
-    /// scale one half.
+    /// The client has sent its list in a record.
+    private var hasList: Bool { record.messages.contains { $0.first == 2 } }
+
+    private func sendRectangle(_ encoding: Int, _ data: [UInt8]) {
+        sendInRecords([0, 0, 0, 1] + [UInt8](repeating: 0, count: 8) + be32(encoding) + data)
+    }
+
+    /// The layout of ard.md 17.1, version 5: each display 32 by 24 points,
+    /// if a test says nothing else, with its own scale 2, in pixels twice
+    /// that, or once at the host scale one half.
     private func sendLayout() {
         guard sendsLayouts else { return }
         // Every display is listed; the sizes up front are those of what is
         // shown, and the current display names it (17.1).
-        let ids = (0..<displays).map { 7 + $0 }
-        let shown = shownDisplay.map { _ in 1 } ?? ids.count
+        let ids = (0..<displays).map { firstDisplay + $0 }
         let factor = scaleAsked < 1 ? 1 : 2
-        let (width, height) = (32 * factor, 24 * factor)
+        let (across, down) = (shownSize.width / factor, shownSize.height / factor)
         let format: [UInt8] = [0x20, 0x20, 0, 1, 0, 0xff, 0, 0xff, 0, 0xff, 0x10, 0x08, 0, 0, 0, 0]
-        var body = be16(5) + be16(32 * shown) + be16(24) + be16(width * shown) + be16(height)
+        var body = be16(5) + be16(across) + be16(down) + be16(across * factor) + be16(down * factor)
         body += (shownDisplay.map { be32(Int($0)) } ?? [0xff, 0xff, 0xff, 0xff]) + [2, 0, 0, 0] + be16(1)
+        var left = 0
         for (index, id) in ids.enumerated() {
+            let (width, height) = pointsOfDisplay(index)
             body += f64(2) + f64(scaleAsked) + be32(id)
-            body += be16(0) + be16(32 * index) + be16(24) + be16(32)
-            body += be16(0) + be16(width * index) + be16(height) + be16(width)
-            body += be32(id == 7 ? 1 : 0) + format
+            body += be16(0) + be16(left) + be16(height) + be16(width)
+            body += be16(0) + be16(left * factor) + be16(height * factor) + be16(width * factor)
+            body += be32(index == 0 ? 1 : 0) + format
+            left += width
         }
-        let header = [UInt8](repeating: 0, count: 8) + be32(1105)
-        sendInRecords([0, 0, 0, 1] + header + be16(body.count) + body)
+        sendRectangle(1105, be16(body.count) + body)
+    }
+
+    private func pointsOfDisplay(_ index: Int) -> (width: Int, height: Int) {
+        index == 0 ? points : pointsOfTheOthers ?? points
+    }
+
+    /// What its picture shows, in pixels: one display, or all of them side by
+    /// side.
+    private var shownSize: (width: Int, height: Int) {
+        let factor = scaleAsked < 1 ? 1 : 2
+        let shown = (0..<displays).filter { shownDisplay == nil || Int(shownDisplay!) == firstDisplay + $0 }
+            .map(pointsOfDisplay)
+        return (shown.reduce(0) { $0 + $1.width } * factor, (shown.map(\.height).max() ?? 0) * factor)
     }
 
     private func f64(_ value: Double) -> [UInt8] {
@@ -547,14 +660,15 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
 
     /// A request: the area asked for, as Raw, from 0, 0.
     private func picture(width: Int, height: Int) {
-        guard fault != .noPicture else { return }
+        guard fault != .noPicture, !isWithoutRectangles else { return }
         answers += 1
         guard answers != unreadableAnswer else {
             return sendInRecords([0, 0, 0, 1] + [UInt8](repeating: 0, count: 8) + be32(1101))
         }
-        let pixels = [UInt8](repeating: 0x40, count: width * height * 4)
-        let update = [0, 0, 0, 1] + be16(0) + be16(0) + be16(width) + be16(height) + [0, 0, 0, 0] + pixels
-        sendInRecords(update)
+        // No more than there is: the client may not have read the newest
+        // layout yet.
+        let screen = shownSize
+        raw(width: min(width, screen.width), height: min(height, screen.height))
         pictures += 1
         if pictures == 1, clearList.contains(1104) {
             // A shape of 2 by 2 with its hot spot at 1, 1, number 1000, in
@@ -576,5 +690,12 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             sendInRecords([0, 0, 0, 1] + [UInt8](repeating: 0, count: 8) + [0, 0, 0x04, 0x4f] + be32(2)
                           + [UInt8](repeating: 9, count: 32))
         }
+    }
+
+    /// One update of one Raw rectangle, in one shade.
+    private func raw(width: Int, height: Int) {
+        let pixels = [UInt8](repeating: shade, count: width * height * 4)
+        shade &+= 1
+        sendInRecords([0, 0, 0, 1] + be16(0) + be16(0) + be16(width) + be16(height) + [0, 0, 0, 0] + pixels)
     }
 }

@@ -1,0 +1,166 @@
+import Foundation
+@testable import PlusARD
+
+/// What a `FakeMac` does with media offers (docs/protocol/ard.md 20): it
+/// reads the keys out of an offer, says what a test wants it to say, and has a
+/// `FakeMediaMac` send video under these keys to the ports of the client.
+///
+/// The client's ports come from the test, through `MediaTools.opened`: a
+/// real Mac sends to 5900 and 5901, which on this machine belong to others.
+final class MediaPlay: @unchecked Sendable {
+    enum Reply: Sendable {
+        case answer
+        /// An answer whose lengths do not add up.
+        case nonsense
+        /// An answer without a block for the picture.
+        case withoutPicture
+    }
+
+    /// Set before the connection.
+    struct Habits: Sendable {
+        /// What it says to each offer; an empty list for nothing.
+        var replies: [Reply] = [.answer]
+        var sendsVideo = true
+        /// Protects its packets with keys that nobody has offered.
+        var hasWrongKeys = false
+        /// Sends no rectangles any more once it has an offer.
+        var stopsRectangles = false
+        /// How many offers it takes; the others get no answer and no video.
+        var offersTaken = Int.max
+        /// Where the client's identifiers come from: its proposals name them.
+        var names: PerChannel<UInt32>? = MediaPlay.names
+    }
+
+    /// What the proposals of `proposals` name, and their made-up bytes.
+    static let names = PerChannel<UInt32> { $0 == .picture ? 0x0a0b_0c0d : 0x0102_0304 }
+    static let proposals = MediaProposals(sound: [UInt8](repeating: 0xa1, count: 90),
+                                          picture: [UInt8](repeating: 0xb2, count: 170),
+                                          names: MediaProposals.Names(sound: names.sound, picture: names.picture))
+
+    let fake: FakeMediaMac
+    let habits: Habits
+    private let films: [Int: Film]
+    private let lock = NSLock()
+    private var clientPorts: PerChannel<UInt16>?
+    private var isStarted = false
+    private var isSilent: (@Sendable (UInt64) -> Bool)?
+    private var offered: [[UInt8]] = []
+    private var complaints: [String] = []
+
+    /// `films`: what it shows on a display of so many rows of pixels. On any
+    /// other it shows nothing.
+    init(_ habits: Habits = Habits(), films: [Int: Film] = MediaPlay.films, road: Road = Road()) {
+        self.habits = habits
+        self.films = films
+        fake = FakeMediaMac(MediaMac(film: MediaPlay.film, begin: FakeMediaMac.now()), road: road)
+        fake.change { $0.goesOn = true }
+    }
+
+    /// Strips that only a scripted decoder takes, of 128 by 32 pixels, so of a
+    /// video of 128 by 128.
+    static let film = Film.made(pictures: 600, groups: 8, bytes: 60, keyBytes: 200, sets: CarriedStrips.small.sets)
+    /// And of one of 128 by 192.
+    static let films = [128: film, 192: Film.made(pictures: 600, groups: 8, bytes: 60, keyBytes: 200,
+                                                  sets: CarriedStrips.tall.sets)]
+
+    var stopsRectangles: Bool { habits.stopsRectangles }
+    /// How many offers have come, and whether two of them held the same keys.
+    var offers: Int { locked { offered.count } }
+    var hasSeenAKeyTwice: Bool {
+        locked {
+            let keys = offered.compactMap { MediaMac.Keys(offer: $0) }.flatMap { [$0.up.picture, $0.up.sound,
+                                                                                 $0.down.picture, $0.down.sound] }
+            return Set(keys).count != keys.count
+        }
+    }
+    /// What was wrong with an offer.
+    var problems: [String] { locked { complaints } + fake.mac.problems }
+
+    private func locked<R>(_ body: () -> R) -> R {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+
+    /// The client has opened its sockets.
+    func opened(_ receiver: MediaReceiver) {
+        let ports = PerChannel { receiver.localPort($0) }
+        locked { clientPorts = ports }
+    }
+
+    /// The data of 1010 that names the ports, 38 bytes (20.1).
+    var announcement: [UInt8] {
+        func port(_ port: UInt16) -> [UInt8] { [UInt8(port >> 8), UInt8(port & 0xff), 0, 0, 0, 1] }
+        return [0, 36, 0, 1, 0, 1, 0, 0, 0, 0] + port(fake.sound.port) + port(fake.picture.port)
+            + [UInt8](repeating: 0, count: 16)
+    }
+
+    /// Runs inside the `FakeMac`: a media offer has come, for a display of so
+    /// many rows. What it says to it.
+    func offered(_ message: [UInt8], rows: Int) -> [[UInt8]] {
+        locked {
+            offered.append(message)
+            guard let keys = MediaMac.Keys(offer: message) else {
+                complaints.append("an offer that does not add up")
+                return []
+            }
+            let proposals = Self.proposals
+            if message[128..<(128 + proposals.sound.count)] != proposals.sound[...]
+                || message.suffix(proposals.picture.count) != proposals.picture[...] {
+                complaints.append("proposals that are not ours")
+            }
+            guard offered.count <= habits.offersTaken else { return [] }
+            if habits.sendsVideo, let film = films[rows] {
+                send(film, under: habits.hasWrongKeys ? MediaMac.Keys(seed: 99) : keys)
+            }
+            return habits.replies.map(Self.data)
+        }
+    }
+
+    /// Under the lock.
+    private func send(_ film: Film, under keys: MediaMac.Keys) {
+        guard let clientPorts else { return complaints.append("an offer before the sockets are open") }
+        let now = FakeMediaMac.now() + 5_000_000
+        let isFirst = !isStarted
+        let number = UInt64(offered.count)
+        fake.change { mac in
+            if let isSilent { mac.isSilent = isSilent }
+            if isFirst {
+                mac.film = film
+                mac.take(keys, names: habits.names, at: now)
+            } else {
+                mac.restart(film: film, seed: 100 + number, at: now, keys: keys)
+            }
+        }
+        isSilent = nil
+        isStarted = true
+        if isFirst { fake.start(to: clientPorts) }
+    }
+
+    /// Its display changes: the video ends until there is another offer (18.5).
+    func displayChanges() {
+        locked {
+            guard isStarted, isSilent == nil else { return }
+            isSilent = fake.mac.isSilent
+            fake.change { $0.isSilent = { _ in true } }
+        }
+    }
+
+    func stop() { fake.stop() }
+
+    static func data(_ reply: Reply) -> [UInt8] {
+        func list(_ count: Int) -> [UInt8] {
+            (try? MediaAnswerTests.binary(["avcMediaStreamNegotiatorMediaBlob": Data(repeating: 0x51, count: count),
+                                           "avcMediaStreamOptionRemoteEndpointInfo": Data(repeating: 0x52, count: 37)])) ?? []
+        }
+        switch reply {
+        case .answer: return MediaAnswerTests.answer(list(142), list(289))
+        case .withoutPicture: return MediaAnswerTests.answer(list(142), [])
+        case .nonsense:
+            var data = MediaAnswerTests.answer(list(142), list(289))
+            // The sound's block says that it is longer than it is.
+            data[11] ^= 1
+            return data
+        }
+    }
+}

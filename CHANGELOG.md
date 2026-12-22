@@ -11,7 +11,14 @@ listed here.
   `Matrix`. `RemoteFrameSink` has three new members for it, `canShowVideo`,
   `videoPictureDidArrive(_:source:)` and `videoDidEnd(source:)`, all with
   default implementations, so a sink written before compiles and behaves as
-  it did. No backend sends video yet.
+  it did.
+- `PlusARD`: `PlusARDConfiguration.highPerformance`, off by default, for
+  Apple's High Performance mode: the Mac's screen as video over UDP. The
+  session begins in Standard mode, goes over when the first whole picture of
+  the video is there, and comes back by itself when video does not start or
+  ends. It does nothing in an app yet: the package has no proposal of its own
+  to make to a Mac, and a session with it on says so. Nothing of it has been
+  tried against a real Mac (README, "High Performance").
 - `RemoteCore`: `RemoteSessionMode.videoFailure`, a
   `RemoteSessionMode.VideoFailure`, says why a session shows no video although
   it was asked for, beside the sentence in `notice`. The new parameter of the

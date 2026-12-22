@@ -44,6 +44,9 @@ final class ARDAttempts: AttemptPolicy {
     /// The options' limits, which the opening, the framer and the decoder
     /// use too.
     private let rfbLimits: RFBLimits
+    private let mediaTools: MediaTools
+    /// What one Standard session leaves for the next.
+    private let memory: SessionMemory
     private(set) var current: Kind
     private(set) var logins = 1
     private var retried = false
@@ -54,8 +57,11 @@ final class ARDAttempts: AttemptPolicy {
     private var provedThisAttempt = false
     private var seen = ListSeen()
 
-    init(configuration: PlusARDConfiguration, limits: ARDLimits, rfbLimits: RFBLimits) {
+    init(configuration: PlusARDConfiguration, limits: ARDLimits, rfbLimits: RFBLimits,
+         mediaTools: MediaTools = MediaTools()) {
         self.configuration = configuration
+        self.mediaTools = mediaTools
+        memory = SessionMemory(displaySize: configuration.displaySize)
         hostRecord = configuration.hostRecord
         self.limits = limits
         self.rfbLimits = rfbLimits
@@ -105,10 +111,19 @@ final class ARDAttempts: AttemptPolicy {
             let basic = isBasic
             let quality = configuration.quality
             let clipboard = configuration.clipboard
-            let encodings = basic ? ARDNumbers.basicEncodings : ARDNumbers.standardEncodings
+            // Video, unless it has failed in this backend before.
+            let memory = self.memory
+            let tools = mediaTools
+            let proposals = configuration.mediaProposals
+            let isVideoWanted = !basic && configuration.highPerformance && memory.now.videoFailure == nil
+            let standard = isVideoWanted && proposals != nil ? ARDNumbers.videoEncodings : ARDNumbers.standardEncodings
+            let encodings = basic ? ARDNumbers.basicEncodings : standard
             var dialect = StandardDialect.make(limits: limits, rfbLimits: rfbLimits, clipboard: configuration.clipboard)
             var makeSession: RFBLink.SessionFactory = {
-                StandardSession(limits: limits, rfbLimits: rfbLimits, quality: quality, clipboard: clipboard)
+                StandardSession(limits: limits, rfbLimits: rfbLimits, quality: quality, clipboard: clipboard,
+                                memory: memory,
+                                director: isVideoWanted ? MediaDirector(proposals: proposals, tools: tools, memory: memory,
+                                                                        limits: limits, rfbLimits: rfbLimits) : nil)
             }
             if basic {
                 dialect = BasicSession.dialect(limits)
@@ -133,7 +148,8 @@ final class ARDAttempts: AttemptPolicy {
     private func mode(_ kind: Kind, notice: String?) -> RemoteSessionMode {
         switch kind {
         case .encrypted:
-            return RemoteSessionMode(name: isBasic ? "Standard (basic)" : "Standard", isEncrypted: true, notice: notice)
+            return RemoteSessionMode(name: isBasic ? "Standard (basic)" : "Standard", isEncrypted: true, notice: notice,
+                                     videoFailure: memory.now.videoFailure)
         case .plain:
             return RemoteSessionMode(name: "VNC", isEncrypted: false, notice: notice)
         }
@@ -219,6 +235,12 @@ final class ARDAttempts: AttemptPolicy {
             return end(ARDFailure(.serverInit("after a retry"), .hostProved).rfb, offer: listOffers)
         case .noPicture, .session:
             return sessionEnded(failure, listOffers: listOffers)
+        case .videoEnded(let reason):
+            return withoutVideo(reason)
+        case .displayTurns:
+            // The owner's doing and no login that failed, so it does not
+            // count (ard.md 29.5). The size is in the memory.
+            return .attempt(parts(.encrypted), mode: mode(.encrypted, notice: nil), keepsPicture: true)
         default:
             // Rows 2, 10 to 16 and the credential: refusals, too many
             // rounds, anything after our proof without a right proof from
@@ -246,6 +268,18 @@ final class ARDAttempts: AttemptPolicy {
         }
         return .end(RemoteBackendError(.connection, message: "This Mac's encrypted session could not be kept going.",
                                        offersUnencryptedRetry: listOffers))
+    }
+
+    /// The rectangles did not come back after video: Standard in a new
+    /// connection, which offers none (ard.md 29.5, step 4 of the way back).
+    /// It is a login like any other.
+    private func withoutVideo(_ reason: RemoteSessionMode.VideoFailure) -> AttemptDecision {
+        guard logins < Self.maximumLogins else {
+            return .end(RemoteBackendError(.connection, message: "This Mac's encrypted session could not be kept going.",
+                                           offersUnencryptedRetry: false))
+        }
+        logins += 1
+        return .attempt(parts(.encrypted), mode: mode(.encrypted, notice: reason.notice), keepsPicture: true)
     }
 
     /// Row 22: the connection closed, also before the greeting of the

@@ -61,6 +61,19 @@ struct MediaMac {
             down = PerChannel { _ in key() }
         }
 
+        /// Those of a media offer (20.3): each stream's two keys stand in
+        /// front of its proposal. Nil when the lengths do not add up.
+        init?(offer: [UInt8]) {
+            func number(_ at: Int) -> Int { Int(offer[at]) << 8 | Int(offer[at + 1]) }
+            guard offer.count >= 220, offer[0] == 28, number(2) == offer.count - 4 else { return nil }
+            let (sound, picture) = (number(10), number(12))
+            guard offer.count == 36 + 4 * 46 + sound + picture else { return nil }
+            func key(_ at: Int) -> [UInt8] { Array(offer[at..<(at + 46)]) }
+            let second = 128 + sound
+            up = PerChannel { key($0 == .picture ? second : 36) }
+            down = PerChannel { key($0 == .picture ? second + 46 : 82) }
+        }
+
         /// The same for the client, in memory of its own.
         var offered: MediaOffer.Keys {
             func secret(_ bytes: [UInt8]) -> SecretBuffer {
@@ -143,7 +156,7 @@ struct MediaMac {
     var keepsRecords = true
 
     // What it does.
-    private let begin: UInt64
+    private var begin: UInt64
     private var makers: PerChannel<PacketMaker>
     private var openers: PerChannel<PacketMaker>
     private var oldOpeners: PerChannel<PacketMaker>?
@@ -206,11 +219,14 @@ struct MediaMac {
     /// The video begins anew for another offer: new keys, new sources, a key
     /// picture (27, step 4). `names`: this offer named the client in another
     /// way.
-    mutating func restart(film: Film, seed: UInt64, at time: UInt64, names: PerChannel<UInt32>? = nil) {
+    /// `keys`: those of the offer, in place of made-up ones.
+    mutating func restart(film: Film, seed: UInt64, at time: UInt64, names: PerChannel<UInt32>? = nil,
+                          keys offered: Keys? = nil) {
         self.film = film
         if let names { clientNames = names }
         var random = SplitMix64Local(seed: seed)
-        keys = Keys(seed: random.next())
+        let made = Keys(seed: random.next())
+        keys = offered ?? made
         let keys = keys
         makers = PerChannel { PacketMaker(mediaKey: keys.down[$0]) }
         oldOpeners = openers
@@ -226,6 +242,19 @@ struct MediaMac {
         due = []
         while begin + tick * Self.second / 60 < time { tick += 1 }
         nextTick = begin + tick * Self.second / 60
+    }
+
+    /// Before anything has left: the keys of the first offer, and the time of
+    /// the first packet.
+    mutating func take(_ offered: Keys, names: PerChannel<UInt32>?, at time: UInt64) {
+        keys = offered
+        if let names { clientNames = names }
+        makers = PerChannel { PacketMaker(mediaKey: offered.down[$0]) }
+        openers = PerChannel { PacketMaker(mediaKey: offered.up[$0]) }
+        begin = time
+        nextTick = time
+        nextSound = time + 3_000_000
+        nextReport = time + 905_000_000
     }
 
     // MARK: What it sends
