@@ -6,6 +6,9 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusRFB` and `PlusARD`: no new try of a host that closes before its first
+  byte begins later than 20 seconds after the first one. Before, a host that
+  takes its time to close was waited for up to five times 20 seconds.
 - `PlusRFB` and `PlusARD`: a host that resets the connection before its first
   byte is tried again like one that closes it. Before, it ended the
   connection at once with "Connection reset by peer".

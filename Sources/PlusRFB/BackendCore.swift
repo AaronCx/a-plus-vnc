@@ -62,8 +62,9 @@ package enum AttemptDecision {
 ///
 /// Before the policy, and for a backend without one, comes a host that
 /// closes before its first byte: the same attempt is made again after each
-/// of `RFBLimits.greetingWaits` (docs/protocol/rfb.md 19, row 37). The
-/// policy hears of it only when the waits are used up.
+/// of `RFBLimits.greetingWaits`, within `RFBLimits.greetingTrySeconds`
+/// (docs/protocol/rfb.md 19, row 37). The policy hears of it only when the
+/// waits or the time are used up.
 @MainActor
 package final class BackendCore {
     private enum Stage {
@@ -116,6 +117,8 @@ package final class BackendCore {
     /// How often the attempt in hand was tried again because the host
     /// closed before its first byte (rfb.md 19, row 37).
     private var greetingTries = 0
+    /// When the first of these tries began, by the options' clock.
+    private var greetingTriesBeganAt: UInt64 = 0
     /// Between two such tries: there is no link.
     private var isWaiting = false
     /// The owner's last mode says that the host is tried again.
@@ -159,6 +162,7 @@ package final class BackendCore {
     private func begin(_ parts: LinkParts) -> Delivery {
         attempt += 1
         self.parts = parts
+        if greetingTries == 0 { greetingTriesBeganAt = options.clock() }
         let delivery = makeDelivery()
         if let sink = delivery.frameSink {
             sink.attach(source: delivery.source)
@@ -337,8 +341,8 @@ package final class BackendCore {
     /// The link of the attempt in hand has ended: the same again, another
     /// attempt, or the end of the connection.
     private func ended(_ failure: RFBFailure?) {
-        if failure == .closedBeforeGreeting, stage == .open, greetingTries < options.limits.greetingWaits.count {
-            return tryAgain(after: options.limits.greetingWaits[greetingTries])
+        if failure == .closedBeforeGreeting, stage == .open, let wait = nextGreetingWait {
+            return tryAgain(after: wait)
         }
         if let failure, stage == .open, let policy {
             switch policy.next(after: failure, wasConnected: hasConnected) {
@@ -349,6 +353,19 @@ package final class BackendCore {
             }
         }
         move(to: .disconnected(failure?.backendError(host: configuration.host, port: configuration.port)))
+    }
+
+    /// The wait before the next try of a host that closed before its first
+    /// byte, in milliseconds. Nil when there is none: every wait was used, or
+    /// the try would begin too late.
+    private var nextGreetingWait: Int? {
+        let limits = options.limits
+        guard greetingTries < limits.greetingWaits.count else { return nil }
+        let wait = limits.greetingWaits[greetingTries]
+        let now = options.clock()
+        let passed = now > greetingTriesBeganAt ? now - greetingTriesBeganAt : 0
+        let time = UInt64(max(0, limits.greetingTrySeconds)) * 1_000_000_000
+        return passed + UInt64(max(0, wait)) * 1_000_000 <= time ? wait : nil
     }
 
     /// The attempt in hand once more, `wait` milliseconds from now. Not an
