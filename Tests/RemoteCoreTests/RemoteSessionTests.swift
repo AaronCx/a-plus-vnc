@@ -74,5 +74,15 @@ final class RemoteSessionTests: XCTestCase {
         OlderSink().backendDidNote(RemoteDiagnostic(code: "record.skipped", detail: "type 99, 12 bytes"))
         XCTAssertEqual(display.id, 7)
         XCTAssertEqual(mode.notice, nil)
+        XCTAssertNil(mode.videoFailure, "nobody asked for video")
+    }
+
+    /// An app may keep the reason, so its text is part of the interface.
+    func testTheReasonsForNoVideoHaveNamesThatStay() {
+        XCTAssertEqual(RemoteSessionMode.VideoFailure.allCases.map(\.rawValue),
+                       ["needsDirectConnection", "cannotDecode", "unavailable", "notOffered", "portsClosed",
+                        "protocolChanged", "unreadable", "stopped"])
+        let mode = RemoteSessionMode(name: "Standard", isEncrypted: true, notice: "x", videoFailure: .stopped)
+        XCTAssertNotEqual(mode, RemoteSessionMode(name: "Standard", isEncrypted: true, notice: "x"))
     }
 }

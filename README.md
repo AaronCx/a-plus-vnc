@@ -105,8 +105,13 @@ public type, one list item each, with its members.
   `updateStatistics` and `displayChoice`. A backend without a capability
   returns false from the matching call and sends nothing.
 - `RemoteSessionMode`: what kind of session a backend runs, for a backend
-  that can run more than one. `init(name:isEncrypted:notice:)`, `name`,
-  `isEncrypted`, and `notice`, the one line about what was given up, or nil.
+  that can run more than one. `init(name:isEncrypted:notice:videoFailure:)`,
+  the last nil by default, `name`, `isEncrypted`, `notice`, the one line about
+  what was given up, or nil, and `videoFailure`: why there is no video
+  although it was asked for, or nil. A `RemoteSessionMode.VideoFailure` is
+  `needsDirectConnection`, `cannotDecode`, `unavailable`, `notOffered`,
+  `portsClosed`, `protocolChanged`, `unreadable` or `stopped`; its `rawValue`
+  is a `String`, and `allCases` lists them.
 - `RemoteDisplay` (`Identifiable`): one display of the host.
   `init(id:isMain:pixelSize:)`, `id` (the host's own number, a `UInt32`),
   `isMain` and `pixelSize`.

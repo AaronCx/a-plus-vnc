@@ -12,6 +12,10 @@ listed here.
   `videoPictureDidArrive(_:source:)` and `videoDidEnd(source:)`, all with
   default implementations, so a sink written before compiles and behaves as
   it did. No backend sends video yet.
+- `RemoteCore`: `RemoteSessionMode.videoFailure`, a
+  `RemoteSessionMode.VideoFailure`, says why a session shows no video although
+  it was asked for, beside the sentence in `notice`. The new parameter of the
+  initialiser is nil by default.
 - `RemoteCore`: a backend that connects again by itself after video calls
   `attach(source:)` for the new connection without a `detach` of the old one,
   so that the last picture stays. A sink that shows no video never sees it.

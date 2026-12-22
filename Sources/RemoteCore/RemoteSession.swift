@@ -16,10 +16,39 @@ public struct RemoteSessionMode: Sendable, Equatable {
     /// nothing to say.
     public var notice: String?
 
-    public init(name: String, isEncrypted: Bool, notice: String?) {
+    /// Why the session shows no video although it was asked for, for an app
+    /// that says so in words of its own. Nil while video is still possible,
+    /// while it runs, and when nobody asked for it.
+    public var videoFailure: VideoFailure?
+
+    public init(name: String, isEncrypted: Bool, notice: String?, videoFailure: VideoFailure? = nil) {
         self.name = name
         self.isEncrypted = isEncrypted
         self.notice = notice
+        self.videoFailure = videoFailure
+    }
+
+    /// What can keep a host's screen from being shown as video.
+    public enum VideoFailure: String, Sendable, Equatable, CaseIterable {
+        /// The connection goes through a tunnel or a proxy, and video needs a
+        /// direct one.
+        case needsDirectConnection
+        /// This device has no decoder for the host's video.
+        case cannotDecode
+        /// Something on this device that video needs is not to be had now.
+        /// Another connection may have it.
+        case unavailable
+        /// The host did not answer when it was offered video.
+        case notOffered
+        /// The host agreed, and nothing of the video arrived: most likely the
+        /// network does not let its ports through.
+        case portsClosed
+        /// Something arrived that this client cannot check.
+        case protocolChanged
+        /// The video arrived, and no picture could be made of it.
+        case unreadable
+        /// Video was on the screen, and no more came.
+        case stopped
     }
 }
 
