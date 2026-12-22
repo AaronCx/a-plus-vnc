@@ -4882,7 +4882,10 @@ choice, every item]
    has gone out. Then the client sends on each socket every two seconds, until
    the first packet has passed, a receiver report without a block, under the
    same identifier. That a packet of ours arrives before the Mac's first one
-   has not been tried. (E41)
+   has not been tried. (E41) Each flow is looked at by itself: the way of one
+   can be open and that of the other not. Before our identifiers are known, one
+   drawn at random stands in this report, because the packet has to go out and
+   nobody has to read it. [our choice]
 5. From the first packet of a flow on the client sends its reports there, for
    as long as the session lasts, also when sound is off. They keep the path
    through a router open.
@@ -5570,11 +5573,17 @@ otherwise]
    other key picture is asked for. A strip that came whole and was dropped,
    because it was too late or had no place, is missing like a lost one: the
    next strip of its source says so. When more waits than row 65 allows, all
-   of it is dropped, and item 7 holds again.
+   of it is dropped, and item 7 holds again. A hole that is given up when a key
+   picture is here already, but the strip of that source is still on its way to
+   it, does not count: what was before the key picture does not matter any
+   more, and item 5 says whether the strip itself is lost.
 7. *The start.* Nothing leaves before the first whole key strip. That one
    comes by itself, so it is asked for only when something of it is lost, when
    a source has sent a second strip and no key strip has come, or when the
-   line falls silent for 200 milliseconds without one.
+   line falls silent for 200 milliseconds without one. A source begins with
+   the first packet that is heard of it. When the network has put that one in
+   front of an earlier one, the strip seems to lack its beginning, and a key
+   picture is asked for that nobody would have needed.
 8. *A new beginning.* A whole key strip always has a place. If it has none in
    a picture that waits, because its source is not of the group or because its
    time stamp is not behind what is over, it begins a new group, and
@@ -5603,8 +5612,22 @@ that keep a strip open and add nothing to it, such as sets beyond row 66.
 One loss shows nowhere in these packets: the last picture before a still
 screen, when all of its packets are lost. It is found when the screen moves
 again. The Mac's reports go on meanwhile and count the packets of the first
-strip's source (sections 26.2 and 26.5), so a client could compare them; ours
-does not yet. [inferred; our choice]
+strip's source (sections 26.2 and 26.5), so the client compares them: the
+count less the highest sequence number that has come is the same in every
+report, and more by what is missing at the end. [inferred; our choice]
+
+- As if the lowest sequence number that has come was the first one sent, the
+  difference follows from it. Where more was sent before that, two reports
+  with packets between them and the same difference show the right one.
+- A report and the packets counted in it can overtake each other. So a loss is
+  believed only when no further packet of that source has come 200
+  milliseconds after the report (row 63), and a packet that does come says by
+  its number what is missing. Each loss is told once.
+- When nothing at all of the first strip's source has come and a report counts
+  packets of it, they are lost in the same way. The report is also the only
+  thing that names this source then (section 26.3, item 2).
+- The other three strips are not in any report. A loss of theirs alone shows,
+  because the first strip of the same picture has come (item 5).
 
 ## 24. The picture
 
@@ -6094,10 +6117,22 @@ Performance sessions]
    sends key pictures (section 24.2), when: a packet is given up as lost; the
    decoder returns one of the errors of section 25.4; the stream has started
    and no key picture has come within half a second; a new group of sources
-   has appeared without one. The first one can go out with the first packet.
-3. Not more than one request every 250 milliseconds. The first ones are of
-   type 206 with format 1. If no key picture has come about a second after the
-   first of them, the next ones are of type 206 with format 4. A Mac took
+   has appeared without one; the Mac's report counts packets at the end that
+   did not come (section 23.3). The first one can go out with the first packet.
+   The first source is the lowest one that sends; when a report has come from
+   one that is up to 3 below it, it is that one, because only the first
+   strip's source reports (section 26.5) and its packets may be the ones that
+   are lost.
+3. Not more than one request every 250 milliseconds, and **for the same loss
+   not before 700** (section 32, row 92). A Mac took 40 to 620 milliseconds to
+   answer, so a client that repeats every 250 asks up to three times for one
+   loss, and gets up to three key pictures, each as large as some hundred
+   packets, on a network that has just lost one. While packets of a key
+   picture come in, none is asked for until 200 milliseconds after the last of
+   them, because that picture may be the answer. When a part of that picture is
+   lost, or a loss is known behind it, the 250 count again. The first ones are
+   of type 206 with format 1. If no key picture has come about a second after
+   the first of them, the next ones are of type 206 with format 4. A Mac took
    both, and 620 milliseconds is the longest wait we have written down
    (section 26.5), so a second leaves a slow answer room. Type 192, which the
    write-up reports of Apple's viewer, is not sent: we have not tried it, and
@@ -6106,8 +6141,11 @@ Performance sessions]
 4. No request for lost packets and no confirmation of pictures in the first
    version. Both wait for E39.
 5. While a picture is missing, the last whole picture stays on the screen.
-   Units that depend on lost ones are still given to the decoder, whose errors
-   are expected, unless the next key picture is already there.
+   Strips that depend on lost ones are **not** given to the decoder. They would
+   come out damaged or not at all, nobody would show them, and its errors would
+   look like further losses. The next thing it gets is the next key strip. The
+   same holds when the decoder itself reports trouble: until the next key strip
+   it gets nothing, and what it still has inside is not shown.
 6. Reports also go out when nothing is wrong. Silence could make the Mac think
    that the client has gone.
 7. Whether one is needed is a question the client can ask at any time, and not
@@ -6117,6 +6155,20 @@ Performance sessions]
    lost, stands in section 23.3; a stream that begins without a key picture,
    and a new group without one, are known there before the half second of
    item 2 is over.
+8. The decoder reports trouble some time after it was given the strip that
+   caused it. If a key strip has been given to it since, the trouble may be
+   from before that one, and then all is well. So a key picture is asked for
+   only when no picture from that key strip on has come out within 200
+   milliseconds (section 32, row 94). Trouble while a loss is known anyway
+   changes nothing.
+9. As long as our identifier for the picture's flow is not known, nothing is
+   asked and nothing reported there, because the Mac would not listen (section
+   26.5). It is known from the offer, or from the block of the Mac's first
+   report. The Mac's word counts more than ours: when its report names another
+   one, that one is used from then on. Only a report of the old video that
+   comes behind a new offer does not change what that offer said.
+10. A request goes out behind a full report (section 26.2), so the second of
+   item 1 begins again with it.
 
 ### 26.4 Bandwidth
 
@@ -6313,16 +6365,24 @@ How the client gets from the old stream to the new one: [our choice]
 
 1. At step 3 it prepares a second set of keys and empty state beside the old
    one. The old picture stays on the screen.
-2. A packet whose source is known goes to the set that knows it. A packet from
-   an unknown source is checked with the new keys first, then with the old
-   ones.
-3. When the first picture of the new group has all its strips, it creates the
-   new surface, announces the new size, shows the picture, and drops the old
-   set.
+2. A packet is checked with the new keys first, then with the old ones, and
+   the check alone says whose it is. Its source does not: the name of a new one
+   can be that of an old one.
+3. With the first strip of the new group that goes to the decoder the old set
+   is dropped. The old picture stays on the screen until the first picture of
+   the new group has all its strips; with that one the new size is announced.
 4. If that does not happen within the time of section 32, row 74, the session
    falls back (section 29.4).
 5. While one change is under way, further layouts are only remembered. The
-   last one is handled when the change is done.
+   last one is handled when the change is done. An offer that is made all the
+   same waits for the first picture of the one before it, if the decoder has
+   heard of that one; else it takes its place at once, because the Mac's video
+   follows the last offer.
+6. From the display request to the first picture of the new size neither
+   silence nor a missing picture is a fault, and no key picture is asked for
+   before the new offer. Behind the offer a loss is one like any other.
+7. Our reports go out under the newest keys with which a packet has come on
+   that flow. Before that the Mac may not have the new ones yet.
 
 The layout comes by TCP and the video by UDP, so a key picture of the old
 stream can still arrive after the layout with the new size. The strip decoder
@@ -6600,6 +6660,23 @@ that network the 5 seconds had room to spare, though not much, and E39 has to
 look at a worse one. [own capture, 2026-12-22, Apple's viewer in a High
 Performance session; inferred; our choice]
 
+**Time in which the client did not run does not count.** An app that the system
+stops for a while, or a device that sleeps, finds its waits over when it goes
+on, and the Mac's packets waiting. So of a gap between two moments in which the
+receiver did something at most 1 second counts for the waits of the table
+(section 32, row 93), and as long as it waits for something it looks at the
+clock that often. [our choice]
+
+**Row 68 is counted from two sides.** The strip decoder counts what it was
+given. But strips behind a loss do not go there any more (section 26.3, item
+5), so the receiver counts as well: 2 seconds of time in which packets of the
+picture come, a key picture is needed, and nothing can be shown. Of a gap
+between two packets at most 250 milliseconds count there too. [our choice]
+
+**A valid packet stands for the answer.** The Mac's first packet can be here
+before its answer (section 21.2), and with it the first two waits are over.
+[our choice]
+
 **After a second display request the picture's silence is expected** (section
 27). From the request to the layout row 80 of section 32 counts, and from the
 layout to the first whole picture of the new size row 74; "media worked and
@@ -6854,6 +6931,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 89 | packets that wait in a flow's socket | 4 MiB asked for; if the system refuses, half of that, and so on down to 256 KiB. What it gave is noted | the system drops what finds no room, and says nothing |
 | 90 | packets read from a flow's socket in one go, before everything else on the queue has its turn | 256 readings, and none after 512 KiB. That is all of a flow that is ever in memory and not yet handed on | the rest waits in the socket. If all 256 readings failed, the flow ends: fall back |
 | 91 | sends of a flow that are refused one after the other, while no packet comes | 5 seconds from the first one | the flow ends: fall back |
+| 93 | a gap in which the receiver did not run, as far as it counts for the waits of section 29.4 | 1 second of each | the wait goes on |
 
 Row 65 in figures: key pictures of strips of 3840 by 540, made by Apple's
 encoder from a busy pattern with no rate limit, took about 330 KB; those of
@@ -6898,11 +6976,13 @@ observation, 2026-12-22, our first High Performance sessions; own observation,
 | 81 | time to the first picture after the first request | 10 seconds, then the way back of section 29.3 |
 | 82 | ClientCutText | 65,490 bytes of text after conversion, so that it fits in one record (section 16.2); a longer text is refused |
 | 83 | wheel steps in one call | 64 on each axis |
-| 84 | requests for a key picture | one every 250 milliseconds |
+| 84 | requests for a key picture | one every 250 milliseconds; for the same loss see row 92 |
 | 85 | reports | one a second on each flow, and those of row 84 |
 | 86 | a media offer | proposals of at most 16 KiB each, so that it fits one record |
 | 87 | waiting for one answer of the Mac during a login, from our last byte to the last byte of the answer. Our own arithmetic does not count | 5 seconds for the key reply, for the challenge and for the four values of type 30; 10 seconds for what follows our proof or the credential of type 30. Beyond it: section 29.2 |
 | 88 | time for the first display layout after the encryption follow-up, before the host scale is decided | 1 second in a session that begins without a display request. It came after 3 thousandths of a second to Apple's viewer and after about 0.01 seconds in our two starts with 1101 listed; to lists without 1101 it never came (section 3.4). 5 seconds in a session that begins with one, counted from the request, as in row 80: the first layout then waits for the new display, and came 2.41 seconds after the follow-up (section 3.1) |
+| 92 | a second request for a key picture for the same loss, while nothing of an answer has come | 700 milliseconds after the last one. The longest answer we have written down took 620 (section 26.5) |
+| 94 | the time a decoder has to show a picture from a key strip on, after it has reported trouble that may be from before that strip | 200 milliseconds, then a key picture is asked for (section 26.3, item 8) |
 
 ## 33. Our own observations and checks
 
