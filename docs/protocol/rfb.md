@@ -949,6 +949,11 @@ the Mac's last byte]
   may close in place of sending its result and the likeliest cause is then
   the password; a close just before the login arrived cannot be told apart
   from one just after. [our choice]
+- A network that breaks is not a close: the system tells it apart from a close
+  and from a reset by the server (section 19, row 37). Whatever had been sent
+  by then, it is reported as the network's failure and never as a refused
+  password. The one exception is a refusal that has begun to arrive: that is
+  what the owner is told, as far as it is here. [our choice]
 - A reason string longer than 4096 bytes is cut off at 4096 for display; if
   its length field is above 65,536 we stop reading and close. [our choice]
 - The whole handshake has a time limit of our own, because neither

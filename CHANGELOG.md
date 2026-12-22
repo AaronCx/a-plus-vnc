@@ -35,6 +35,9 @@ listed here.
   seconds. Video that had been on the screen for a minute and stopped is
   offered again. Another display gets a new offer also when it has the size of
   the last one (`docs/protocol/ard.md` 29.5 and 33.15).
+- `PlusRFB` and `PlusARD`: a network that breaks during the login is reported as
+  such, with the category `connection`. It was taken for a close by the host,
+  and so for a refused account or password.
 - `PlusRFB` and `PlusARD`: a `disconnect()` that meets a failure on its way ends
   with `.disconnected(nil)`, as `RemoteConnectionState` says, and not with that
   failure's error.

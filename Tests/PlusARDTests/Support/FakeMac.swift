@@ -73,6 +73,14 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         /// The network breaks at the session's first message, after the
         /// login and before the first arm.
         case networkBreaksAtTheStart
+        /// The network breaks inside the login. Not a close: the Mac has said
+        /// nothing.
+        case networkBreaks(Moment)
+    }
+
+    /// Where a login can be when the network breaks.
+    enum Moment: CaseIterable {
+        case beforeItsKey, beforeItsChallenge, duringOurArithmetic, beforeItsProof
     }
 
     static let salt = [UInt8](repeating: 0x5a, count: 32)
@@ -329,6 +337,11 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     /// The end is the network's, not a close of the Mac's.
     private var networkBroke = false
 
+    private func breakTheNetwork() {
+        networkBroke = true
+        close()
+    }
+
     // MARK: The Mac
 
     private func take(_ count: Int) -> [UInt8]? {
@@ -378,6 +391,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             guard request[0] == 33, record.writes.last?.count == 15 else { close(); return false }
             switch fault {
             case .closeAfterKeyRequest: close(); return false
+            case .networkBreaks(.beforeItsKey): breakTheNetwork(); return false
             case .silentKeyReply: stage = 99; return false
             case .badKeyReply: outbox += [0, 0, 0, 9, 0, 1, 0, 0, 0, 3, 1, 2, 3]; stage = 99; return false
             default: break
@@ -395,10 +409,15 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
                 stage = 99
                 return false
             }
+            if fault == .networkBreaks(.beforeItsChallenge) { breakTheNetwork(); return false }
             challenge()
+            // The end is behind the challenge, so the client computes when it
+            // comes.
+            if fault == .networkBreaks(.duringOurArithmetic) { breakTheNetwork() }
             stage = 3
         case 3:
             guard inbox.count >= 4, let message = take(4 + u32(inbox)) else { return false }
+            if fault == .networkBreaks(.beforeItsProof) { breakTheNetwork(); return false }
             proofArrived(message)
             stage = fault == .silentAfterProof ? 99 : 4
         case 4:
@@ -591,8 +610,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         case 9:
             record.automaticUpdates += 1
         case 13 where fault == .networkBreaksAtTheStart:
-            networkBroke = true
-            close()
+            breakTheNetwork()
         case 13 where message.count == 8:
             // The choice of all displays brings no layout by itself (17.2),
             // unless a test wants one.

@@ -67,6 +67,10 @@ package final class PlainOpening: ConnectionOpening {
         machine.streamEnded()
     }
 
+    package func streamBroke() -> RFBFailure? {
+        machine.isReadingARefusal ? machine.streamEnded() : nil
+    }
+
     package func timeIsUp() -> RFBFailure {
         .handshakeTimeout(machine.awaiting)
     }

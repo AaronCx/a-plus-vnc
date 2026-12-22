@@ -408,6 +408,12 @@ final class PlusRFBBackendTests: XCTestCase {
                    "Too many failed attempts; the host asks you to wait.")
         assertEnds([.send(password), .expect(version + [2] + hex("69 9c 4a a8 87 26 a0 f0 cc 4f 72 53 87 6f 67 c7")),
                     .end(.closedByPeer)], .authentication, "The host rejected the password.")
+        // A reset is a close; a network that breaks says nothing about the
+        // password.
+        assertEnds([.send(password), .expect(version + [2] + hex("69 9c 4a a8 87 26 a0 f0 cc 4f 72 53 87 6f 67 c7")),
+                    .end(.reset("Connection reset by peer"))], .authentication, "The host rejected the password.")
+        assertEnds([.send(password), .expect(version + [2] + hex("69 9c 4a a8 87 26 a0 f0 cc 4f 72 53 87 6f 67 c7")),
+                    .end(.failed("Network is down"))], .connection, "Could not reach example.invalid: Network is down.")
         assertEnds([.send(version + [1, 1, 0, 0, 0, 1] + reason("no"))], .connection, "The host ended the sign-in: no.")
 
         // The account login of a Mac (rfb.md 15.2, 15.3).
