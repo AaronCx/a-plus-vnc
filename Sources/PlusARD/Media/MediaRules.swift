@@ -171,6 +171,10 @@ struct MediaRules {
     private var firstPacketDue: UInt64?
     private var firstPictureDue: UInt64?
     private var silenceDue: UInt64?
+    /// Rows 96 and 97: the picture's flow alone, and a key picture that is
+    /// needed and of which nothing comes.
+    private var pictureSilenceDue: UInt64?
+    private var keyPictureDue: UInt64?
 
     private(set) var isOver = false
     private var counted = MediaCounts()
@@ -318,6 +322,9 @@ struct MediaRules {
         }
         if let newest = rounds.indices.last, rounds[newest].tail.expire(at: now) { rounds[newest].hasLostTail = true }
         if let doubtUntil, now >= doubtUntil { breakChain() }
+        // Row 97: from here on, or from the last packet of an answer.
+        let due = keyPictureDue ?? MediaOrder.later(attended, by: limits.keyPictureWait)
+        keyPictureDue = needsKeyPicture ? due : nil
         lookForTrouble(&actions)
         guard !isOver else { return }
         ask(&actions)
@@ -342,15 +349,21 @@ struct MediaRules {
             let noPicture = lastRound == 1 ? MediaReceiver.Failure.noPicture : .newSizeNotShown
             waits.append((firstPictureDue, counted.packets > 0 ? noPicture : nothingValid))
         }
-        if let silenceDue, !isDisplayChanging, lastRound == 1 || rounds.last?.isShown == true {
-            waits.append((silenceDue, .stopped))
+        if !isDisplayChanging, lastRound == 1 || rounds.last?.isShown == true {
+            for due in [silenceDue, pictureSilenceDue, keyPictureDue] {
+                if let due { waits.append((due, .stopped)) }
+            }
         }
         return waits
     }
 
-    private mutating func startSilence() {
+    /// From here on nothing has been heard: on this flow, or on both.
+    private mutating func startSilence(on channel: MediaChannel? = nil) {
         guard isHeard.picture || isHeard.sound else { return }
         silenceDue = MediaOrder.later(attended, by: limits.mediaSilenceWait)
+        // The sound comes all the time and says nothing about the picture.
+        guard isHeard.picture, channel != .sound else { return }
+        pictureSilenceDue = MediaOrder.later(attended, by: limits.pictureSilenceWait)
     }
 
     // MARK: Datagrams
@@ -420,7 +433,7 @@ struct MediaRules {
             // The first report goes out with the first packet (26.3, item 1).
             nextReport[channel] = time
         }
-        startSilence()
+        startSilence(on: channel)
     }
 
     private mutating func take(_ report: OpenedReport, _ bytes: [UInt8], at arrival: UInt64, on channel: MediaChannel,
@@ -466,7 +479,10 @@ struct MediaRules {
             let isAnswer = packet.bytes.withUnsafeBytes {
                 VideoUnitReader.isOfKeyPicture(UnsafeRawBufferPointer(rebasing: $0[packet.content]))
             }
-            if isAnswer { requests.partCame(at: arrival) }
+            if isAnswer {
+                requests.partCame(at: arrival)
+                keyPictureDue = nil
+            }
         }
         work(rounds[index].assembler.receive(packet, at: arrival), of: rounds[index].number, &actions)
     }

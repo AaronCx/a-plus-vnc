@@ -281,9 +281,10 @@ final class MediaRulesTests: XCTestCase {
         XCTAssertTrue(run.isUpToDate)
     }
 
-    /// On a still screen the Mac is asked for as long as it takes, and that
-    /// ends no session: the last whole picture stays.
-    func testAMacThatNeverAnswersIsAskedAgainOnAStillScreen() {
+    /// On a still screen the Mac is asked again and again, while the last whole
+    /// picture stays. But a picture that stays for good with a hole in it is
+    /// no video: after ten seconds of that Standard has its turn (row 97).
+    func testAMacThatNeverAnswersIsAskedAgainOnAStillScreen() throws {
         let run = session { mac in
             mac.standsStill = { $0 > MediaRun.begin + Self.second }
             mac.answers = { _ in nil }
@@ -292,9 +293,27 @@ final class MediaRulesTests: XCTestCase {
             guard case .strip(_, 1, _, _, _) = datagram.label else { return .arrives }
             return time > MediaRun.begin + 980 * Self.ms ? .lost : .arrives
         }
-        run.run(until: 31 * Self.second)
-        check(run)
-        XCTAssertEqual(Double(run.requests.count), 30 / 0.7, accuracy: 2)
+        let (time, reason) = try XCTUnwrap(failure(run))
+        XCTAssertEqual(reason, .stopped)
+        XCTAssertEqual(run.requests.count, 15)
+        XCTAssertEqual(time, (run.requests.first?.time ?? 0) + 10_000, accuracy: 5)
+        XCTAssertEqual(run.needless, [])
+
+        // An answer that comes late, but comes, begins the ten seconds anew:
+        // here from the moment at which its last strip is given up.
+        let late = session { mac in
+            mac.standsStill = { $0 > MediaRun.begin + Self.second }
+            mac.answers = { $0 == 13 ? 40 * Self.ms : nil }
+        }
+        late.road = run.road
+        late.road.fate = { datagram, time in
+            guard case .strip(_, let place, _, _, let isKey) = datagram.label else { return .arrives }
+            return time > MediaRun.begin + 980 * Self.ms && place == (isKey ? 3 : 1) ? .lost : .arrives
+        }
+        let (end, last) = try XCTUnwrap(failure(late, until: 25 * Self.second))
+        XCTAssertEqual(last, .stopped)
+        let answered = try XCTUnwrap(late.requests.dropFirst(13).first?.time)
+        XCTAssertEqual(end, answered + 10_250, accuracy: 25)
     }
 
     /// The same on a moving one: row 68's two seconds.
@@ -471,6 +490,52 @@ final class MediaRulesTests: XCTestCase {
         check(run)
         XCTAssertTrue(run.isUpToDate)
         XCTAssertLessThan(run.requests.count, 3)
+    }
+
+    /// 29.4: the sound goes on, and it says nothing about the picture, whose own
+    /// flow has died. On that one a report came every second, also from a
+    /// still screen.
+    func testThePicturesFlowDiesAlone() throws {
+        for isStill in [false, true] {
+            let run = session { mac in
+                if isStill { mac.standsStill = { $0 > MediaRun.begin + 2 * Self.second } }
+            }
+            run.road = Road { datagram, time in
+                datagram.flow == .picture && time > MediaRun.begin + 3 * Self.second ? .lost : .arrives
+            }
+            let (time, reason) = try XCTUnwrap(failure(run), "still \(isStill)")
+            XCTAssertEqual(reason, .stopped)
+            // The last report came at 2.1 seconds.
+            XCTAssertEqual(time, isStill ? 12_107 : 12_987, accuracy: 25)
+            XCTAssertEqual(run.requests.count, 0)
+        }
+    }
+
+    /// Nine reports in a row are lost while the screen stands still, and the
+    /// sound comes all the time: that ends nothing.
+    func testALongSilenceOfThePicturesFlow() {
+        let run = session { mac in mac.standsStill = { $0 > MediaRun.begin + 2 * Self.second && $0 < MediaRun.begin + 15 * Self.second } }
+        run.road = Road { datagram, time in
+            datagram.flow == .picture && time > MediaRun.begin + 2_500 * Self.ms && time < MediaRun.begin + 11_500 * Self.ms
+                ? .lost : .arrives
+        }
+        run.run(until: 18 * Self.second)
+        check(run)
+        XCTAssertTrue(run.isUpToDate)
+        XCTAssertEqual(run.requests.count, 0)
+    }
+
+    /// Too far for the search of 22.5: nothing of the picture is believed any
+    /// more, but its reports are, so nobody could say that the flow is dead.
+    /// The requests that bring nothing end video (row 97).
+    func testAPauseThatIsTooLong() throws {
+        let run = session()
+        run.at(3 * Self.second) { $0.skip(packets: 4_300_000) }
+        let (time, reason) = try XCTUnwrap(failure(run))
+        XCTAssertEqual(reason, .stopped)
+        // The next report but one, its 200 ms, and ten seconds.
+        XCTAssertEqual(time, 13_310, accuracy: 20)
+        XCTAssertEqual(run.requests.count, 15)
     }
 
     // MARK: The decoder

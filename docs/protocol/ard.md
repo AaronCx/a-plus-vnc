@@ -6186,7 +6186,8 @@ Performance sessions]
    of type 206 with format 1. If no key picture has come about a second after
    the first of them, the next ones are of type 206 with format 4. A Mac took
    both, and 620 milliseconds is the longest wait we have written down
-   (section 26.5), so a second leaves a slow answer room. Type 192, which the
+   (section 26.5), so a second leaves a slow answer room. Requests that bring
+   nothing at all end video after 10 seconds (section 29.4). Type 192, which the
    write-up reports of Apple's viewer, is not sent: we have not tried it, and
    its layout is not known to us. [own observation, 2026-12-22, our first High
    Performance sessions; write-up, section 10.8]
@@ -6696,7 +6697,8 @@ So what our client does depends on one thing alone, whether an offer has left:
 | It answered, and no packet came that passes its check | 5 seconds after the answer | High Performance needs UDP ports 5900 and 5901; using Standard |
 | Packets came and none passed its check | the same, with a count of failures | High Performance did not start (protocol change); using Standard |
 | Packets passed, and no picture could be decoded | 5 seconds after the first one | High Performance video could not be read; using Standard |
-| Media worked and stopped | 5 seconds without a valid packet, also when nothing at all gets through (section 29.5) | High Performance stopped; using Standard |
+| Media worked and stopped | 5 seconds without a valid packet on either flow, or 10 without one on the picture's, also when nothing at all gets through (section 29.5) | High Performance stopped; using Standard |
+| The Mac does not send the key picture that is needed | 10 seconds without a packet of one | The same |
 | Decoding fails again and again, or the system withholds what it decoded | section 32, row 68 | The same as "could not be read" |
 
 [our choice]
@@ -6741,8 +6743,7 @@ observation, 2026-12-22, our later High Performance sessions; own capture,
 **A still screen sends no picture packets.** Once none came for 5.9 seconds,
 and then the video went on as before; the sound's packets and the Mac's
 reports had not stopped. So "a valid packet" in the table is any packet that
-passes its check, reports and sound included, on either flow, and the picture
-alone may be silent for as long as it likes. With the sound switched off
+passes its check, reports and sound included. With the sound switched off
 (section 28.4) only the reports may be left, one a second on each flow. On the
 picture's flow alone the recorded session lost three of them in a row, and 4.2
 seconds went by between two that arrived. The wait counts both flows, and
@@ -6750,6 +6751,33 @@ across the two the longest silence between reports was 3.10 seconds. So on
 that network the 5 seconds had room to spare, though not much, and E39 has to
 look at a worse one. [own capture, 2026-12-22, Apple's viewer in a High
 Performance session; inferred; our choice]
+
+**The picture's flow has a limit of its own.** Packets of sound come all the
+time, about 100 a second (section 28.1). So the 5 seconds above are a watch on
+the sound's flow, and that one says nothing about the picture's: when the
+picture's alone died, the last picture stood still for as long as anybody
+cared to look, with no request and no end, because without packets nothing is
+missing. But its flow is never silent on a still screen: a report comes there
+every second. The longest gap seen between two packets that arrived on it is
+the 4.2 seconds above, with three reports lost in a row. So video is over as
+well when no valid packet, reports included, has come on the picture's flow
+for 10 seconds (section 32, row 96). On a still screen that takes nine reports
+lost in a row; when the picture moves, nothing less than a dead flow does it.
+It is twice the 5 seconds because the last whole picture is on the screen, and
+right, if the screen does stand still. [scratch check, 2026-12-22, with our own
+receiver; own capture, 2026-12-22, Apple's viewer in a High Performance
+session; inferred; our choice]
+
+**Requests that bring nothing end too.** A key picture is needed, and for 10
+seconds no packet of one has come (section 32, row 97). Then our packets do not
+reach the Mac, or it does not answer, or we refuse what it sends, because we
+were away for longer than the search of section 22.5 reaches. The picture has a
+hole that nobody will mend, while the reports go on and keep the other waits
+from ending. In 10 seconds 15 requests go out, and the longest answer took 0.62
+seconds, so none of this is a slow Mac or an unlucky one. A key picture that
+comes and comes damaged is not meant here: its packets count for row 68, which
+ends after eight in vain. [our choice; own observation, 2026-12-22, our first
+High Performance sessions, for the answer]
 
 **Time in which the client did not run does not count.** An app that the system
 stops for a while, or a device that sleeps, finds its waits over when it goes
@@ -7236,6 +7264,8 @@ Every number here can change when a real session has been seen. [our choice]
 | 91 | sends of a flow that are refused one after the other, while no packet comes | 5 seconds from the first one | the flow ends: fall back |
 | 93 | a gap in which the receiver did not run, as far as it counts for the waits of section 29.4 | 1 second of each | the wait goes on |
 | 95 | gone: the wait for rectangles after video (section 29.5, "What went, and why") | | |
+| 96 | the picture's flow without a valid packet, reports included, whatever comes on the other one (section 29.4) | 10 seconds | fall back |
+| 97 | a key picture is needed and no packet of one comes (section 29.4) | 10 seconds | fall back |
 | 98 | after video, tries to connect while the Mac cannot be reached (section 29.5) | one at a time, 2 seconds after the end of the last; none begins later than 45 seconds after the end of video, which is as long as Standard lasts without a network by rfb.md, section 19, row 35. The tries of row 37 there, for a Mac that closes before it answers, are inside one of these and can go on for 20 seconds more | the end, with the reason of the last try |
 | 99 | video that worked: how long it was on the screen of one connection before it stopped (section 29.5) | 1 minute | no other offer before the app connects anew, and the next login counts |
 

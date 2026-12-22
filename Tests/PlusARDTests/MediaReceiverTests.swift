@@ -23,8 +23,9 @@ final class MediaReceiverTests: XCTestCase {
     /// No silence and no slow machine ends video.
     private static var patient: ARDLimits {
         var limits = ARDLimits.standard
-        for wait in [\.mediaAnswerWait, \.firstMediaPacketWait, \.mediaSilenceWait, \.firstVideoPictureWait,
-                     \.undecodedWait] as [WritableKeyPath<ARDLimits, UInt64>] { limits[keyPath: wait] = 600_000_000_000 }
+        for wait in [\.mediaAnswerWait, \.firstMediaPacketWait, \.mediaSilenceWait, \.pictureSilenceWait,
+                     \.keyPictureWait, \.firstVideoPictureWait, \.undecodedWait]
+            as [WritableKeyPath<ARDLimits, UInt64>] { limits[keyPath: wait] = 600_000_000_000 }
         return limits
     }
 
