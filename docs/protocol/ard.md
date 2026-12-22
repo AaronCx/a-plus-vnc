@@ -6000,8 +6000,9 @@ The layout comes by TCP and the video by UDP, so a key picture of the old
 stream can still arrive after the layout with the new size. The strip decoder
 therefore goes by the parameter sets: until some come that fit the new size, a
 picture has the old one, whether its sets are the old ones again or others for
-the old size. Sets that fit neither end video (section 32, row 67). [our
-choice]
+the old size. What the decoder was given before it heard of the size has the
+old one in any case. Sets that fit neither end video (section 32, row 67).
+[our choice]
 
 A strip does not say which stream it is from, but its source does. So whoever
 gives the strips to the decoder keeps two things from it: [our choice]
