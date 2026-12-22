@@ -551,6 +551,39 @@ final class StripDecoderTests: XCTestCase {
         }
     }
 
+    /// What still waits for the decoder when a size is named came before it.
+    /// An old key picture among it keeps the old size, although its strips
+    /// would make up the new one too.
+    func testWhatWaitsWhenASizeIsNamedHasTheOldOne() {
+        let run = StripRun(height: 192)
+        let sets = CarriedStrips.tall.sets
+        run.send(1, key: true, sets: sets)
+        run.send(2)
+        run.send(3, key: true, sets: sets)
+        run.decoder.expect(size: RemotePixelSize(width: 128, height: 180))
+        run.send(4, key: true, sets: sets)
+        run.send(5)
+        while run.script.inside > 0 {
+            run.script.finish()
+            run.settle()
+        }
+        XCTAssertEqual(run.told, (1...5).map { "picture \($0)" })
+        XCTAssertEqual(run.pictures.map(\.pixelHeight), [192, 192, 192, 180, 180])
+
+        // The strip behind which it was named is let go, and it holds.
+        let behind = StripRun(height: 192)
+        behind.send(1, key: true, sets: sets)
+        behind.send(2)
+        behind.decoder.expect(size: RemotePixelSize(width: 128, height: 180))
+        for picture in 3...19 { behind.send(picture, key: picture == 3 || picture == 18, sets: sets) }
+        while behind.script.inside > 0 {
+            behind.script.finish()
+            behind.settle()
+        }
+        XCTAssertEqual(behind.told, [1, 2, 18, 19].map { "picture \($0)" })
+        XCTAssertEqual(behind.pictures.map(\.pixelHeight), [192, 192, 180, 180])
+    }
+
     /// Sets that fit neither size end video, also while a new one is due.
     func testSetsThatFitNeitherSizeEndVideo() {
         let run = StripRun()
@@ -901,6 +934,30 @@ final class StripDecoderTests: XCTestCase {
         }
         XCTAssertEqual(run.told, Array(repeating: "key decoder(-12909)", count: 20)
             + ["failed unreadable(PlusARD.StripDecoder.Trouble.decoder(-12909))"])
+    }
+
+    /// The five seconds are the new stream's own: how long the old one had
+    /// been in trouble does not count.
+    func testTheOldStreamsTroubleIsNotTheNewOnes() {
+        let run = StripRun()
+        run.answerAtOnce()
+        run.send(1, key: true)
+        run.settle()
+        run.answerAtOnce { _ in .failed(-12909) }
+        for picture in 2...20 {
+            run.pass(milliseconds: 100)
+            run.send(picture)
+        }
+        run.decoder.expect(size: RemotePixelSize(width: 128, height: 192))
+        for picture in 21...70 {
+            run.pass(milliseconds: 100)
+            run.send(picture)
+        }
+        XCTAssertEqual(run.told, ["picture 1"] + Array(repeating: "key decoder(-12909)", count: 69 * 4),
+                       "1,800 milliseconds before it and 4,900 behind it are borne")
+        run.pass(milliseconds: 100)
+        run.send(71)
+        XCTAssertEqual(run.told.last, "failed unreadable(PlusARD.StripDecoder.Trouble.decoder(-12909))")
     }
 
     /// While the screen stands still no strips come (29.4), so nothing can go

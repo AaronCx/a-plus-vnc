@@ -52,7 +52,8 @@ actor StripDecoder {
         /// every strip that is in trouble, so that a request that was lost is
         /// made again; whoever sends the requests keeps their pace (section
         /// 32, row 84). On a still screen no strip comes and nothing is said,
-        /// so he also repeats a request that brought nothing (26.3).
+        /// so he sees by himself that the last picture has a hole (24.2), and
+        /// repeats a request that brought nothing (26.3).
         case needsKeyPicture(Trouble)
         /// Video cannot go on in this session. The last event.
         case failed(Failure)
@@ -110,6 +111,13 @@ actor StripDecoder {
         var isPassedOver = false
     }
 
+    /// A strip that waits for the decoder.
+    private struct Waiting {
+        let strip: Strip
+        /// The size that `expect` named right in front of it.
+        let newSize: RemotePixelSize?
+    }
+
     /// How strips of the current format make up a picture.
     private struct Shape: Equatable {
         let size: RemotePixelSize
@@ -132,15 +140,17 @@ actor StripDecoder {
     private nonisolated let isSilent = Atomic<Bool>(false)
 
     private var size: RemotePixelSize
-    /// The size that `expect` named last, until parameter sets come that fit
-    /// it.
+    /// The size that `expect` named last, until the next strip comes, ...
+    private var namedSize: RemotePixelSize?
+    /// ... and from when that strip has its turn, until parameter sets come
+    /// that fit it. What waited in front of the strip is older than the size.
     private var nextSize: RemotePixelSize?
     private var sets = ParameterSets()
     private var format: StripFormat?
     /// How the strips of `format` lie. Nil when they fit no size.
     private var shape: Shape?
 
-    private var waiting: [Strip] = []
+    private var waiting: [Waiting] = []
     private var waitingBytes = 0
     /// After falling behind: what comes before the next key picture is let
     /// go.
@@ -192,7 +202,8 @@ actor StripDecoder {
     /// The video gets another size, as in `init`. It holds from the next
     /// parameter sets on that fit it: they come with each change of size
     /// (24.1). Until then everything still has the old one, also a key picture
-    /// that was on its way when the size changed, with sets of its own.
+    /// that was on its way when the size changed, with sets of its own. What
+    /// was given before this call has it in any case, however long it waits.
     ///
     /// The strips do not say which stream they belong to, and the caller
     /// knows it: a new size comes with a new group of sources (27). So he
@@ -208,7 +219,7 @@ actor StripDecoder {
     ///   item 5). Only one is remembered, and the sets of a size that was
     ///   passed over fit neither the last one nor the next, which ends video.
     nonisolated func expect(size: RemotePixelSize) {
-        queue.async { self.assumeIsolated { $0.nextSize = size } }
+        queue.async { self.assumeIsolated { $0.namedSize = size } }
     }
 
     /// No more video. No event begins after this returns; one that is being
@@ -226,14 +237,16 @@ actor StripDecoder {
         let now = clock()
         if let lastStrip, now > lastStrip { stripTime += min(now - lastStrip, limits.troubleGap) }
         lastStrip = now
+        let next = Waiting(strip: strip, newSize: namedSize)
+        namedSize = nil
         if skipsToKeyPicture {
             guard strip.isKeyPicture else {
-                takeSets(of: strip)
+                reach(next)
                 return trouble(.fellBehind)
             }
             skipsToKeyPicture = false
         }
-        waiting.append(strip)
+        waiting.append(next)
         waitingBytes += strip.byteCount
         pump()
         if tooMuchWaits { catchUp() }
@@ -252,7 +265,7 @@ actor StripDecoder {
     /// for all strips (24.2), so nothing is lost by beginning at the newest
     /// one, and nothing after a hole can be decoded without one.
     private func catchUp() {
-        if let newest = waiting.lastIndex(where: \.isKeyPicture), newest > 0 {
+        if let newest = waiting.lastIndex(where: \.strip.isKeyPicture), newest > 0 {
             letGo(newest)
             // Nothing to ask for, but trouble all the same: a decoder that
             // never answers would let the picture stand still for good.
@@ -265,26 +278,37 @@ actor StripDecoder {
     }
 
     /// The first `count` strips that wait are not decoded. Parameter sets
-    /// among them still hold for what comes after.
+    /// among them, and a new size, still hold for what comes after.
     private func letGo(_ count: Int) {
-        waiting.prefix(count).forEach(takeSets(of:))
+        waiting.prefix(count).forEach(reach)
         waiting.removeFirst(count)
-        waitingBytes = waiting.reduce(0) { $0 + $1.byteCount }
+        waitingBytes = waiting.reduce(0) { $0 + $1.strip.byteCount }
         for index in pictures.indices { pictures[index].isPassedOver = true }
     }
 
     private func pump() {
         while !isOver, inside < limits.stripsInDecoder, !waiting.isEmpty {
-            let strip = waiting.removeFirst()
-            waitingBytes -= strip.byteCount
-            give(strip)
+            let next = waiting.removeFirst()
+            waitingBytes -= next.strip.byteCount
+            reach(next)
+            give(next.strip)
         }
+    }
+
+    /// A strip has its turn, to be decoded or let go: what it changes for
+    /// itself and for those behind it.
+    private func reach(_ next: Waiting) {
+        if let newSize = next.newSize {
+            nextSize = newSize
+            // The old stream's trouble is not the new one's.
+            troubleSince = nil
+        }
+        takeSets(of: next.strip)
     }
 
     // MARK: Into the decoder
 
     private func give(_ strip: Strip) {
-        takeSets(of: strip)
         // A unit without a whole header has no type and is no unit.
         let units = strip.units.filter { $0.count >= 2 && !ParameterSets.types.contains(Self.type(of: $0)) }
         guard !units.isEmpty else { return }
