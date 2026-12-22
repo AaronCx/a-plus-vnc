@@ -1,0 +1,618 @@
+import Foundation
+import RemoteCore
+
+/// The two UDP flows of a session with video (docs/protocol/ard.md 21.1).
+enum MediaChannel: Int, CaseIterable, Sendable {
+    case picture
+    case sound
+
+    var payloadType: UInt8 { self == .picture ? ARDNumbers.MediaType.picture : ARDNumbers.MediaType.sound }
+    var clockRate: Double { self == .picture ? ARDNumbers.MediaType.pictureClock : ARDNumbers.MediaType.soundClock }
+}
+
+/// One value for each of the two.
+struct PerChannel<Value> {
+    var picture: Value
+    var sound: Value
+
+    init(_ make: (MediaChannel) throws -> Value) rethrows {
+        picture = try make(.picture)
+        sound = try make(.sound)
+    }
+
+    subscript(channel: MediaChannel) -> Value {
+        get { channel == .picture ? picture : sound }
+        set { if channel == .picture { picture = newValue } else { sound = newValue } }
+    }
+}
+
+extension PerChannel: Sendable where Value: Sendable {}
+
+/// What a session with video has counted, for the owner's overlay.
+struct MediaCounts: Equatable, Sendable {
+    /// Datagrams that passed their check, on both flows, and all their
+    /// bytes, protection included. A report counts as one.
+    var packets = 0
+    var bytes = 0
+    var soundPackets = 0
+    var reports = 0
+    /// Packets that never came, by the numbers left out between those that
+    /// did.
+    var lost = 0
+    /// What failed its check or made no sense, and what came twice or too
+    /// late.
+    var refused = 0
+    var repeated = 0
+    /// Requests sent, and whole key pictures' first strips that came, asked
+    /// for or not.
+    var keyPicturesAsked = 0
+    var keyPicturesCame = 0
+    /// Whole pictures out of the decoder.
+    var pictures = 0
+}
+
+/// Everything a session with video decides by itself: which packet is
+/// believed, what the decoder is given, when the Mac gets a report or a
+/// request, and when video is over (docs/protocol/ard.md 21.2, 26.3, 27 and
+/// 29.4).
+///
+/// It has no socket, no decoder, no timer and no clock. The owner,
+/// `MediaReceiver`, says what came and when, calls `pass` when `deadline` has
+/// come, and carries out the actions in their order. So minutes of a session
+/// can be tried in a second.
+///
+/// All of it comes from a network on which anybody can send, and from a Mac
+/// that may be hostile: whatever is kept has its bound in `ARDLimits`.
+struct MediaRules {
+    enum Action {
+        /// One protected datagram for the Mac.
+        case send([UInt8], MediaChannel)
+        /// The strips behind this are of a new video of this size.
+        case expect(RemotePixelSize)
+        case decode(StripDecoder.Strip)
+        case firstPacket
+        /// The last action there is.
+        case fail(MediaReceiver.Failure)
+    }
+
+    /// What to do with a picture out of the decoder.
+    enum Verdict: Equatable {
+        case show(isFirst: Bool)
+        case drop
+    }
+
+    /// One offer's keys, and what has come under them.
+    private struct Round {
+        let number: Int
+        let size: RemotePixelSize
+        let openers: PerChannel<PacketOpener>
+        let sealers: PerChannel<ReportSealer>
+        var assembler: PictureAssembler
+        var tail: TailLoss
+        /// The last packets in front of a still screen are lost.
+        var hasLostTail = false
+        /// The source the Mac's reports come from: that of the first strip,
+        /// and no other sends one (26.5).
+        var reporter: UInt32?
+        /// Whether a packet has come under its keys.
+        var isHeard = PerChannel { _ in false }
+        /// Whether the decoder has been given a strip of it, and a picture of
+        /// it been shown.
+        var hasBegun = false
+        var isShown = false
+
+        /// Whom to ask for a key picture (24.2). When nothing of the first
+        /// strip has come, only the reports know its source.
+        var source: UInt32? {
+            guard let first = assembler.firstSource else { return reporter }
+            guard let reporter, first &- reporter < UInt32(ARDNumbers.MediaType.strips) else { return first }
+            return reporter
+        }
+    }
+
+    /// A picture whose strips the decoder has.
+    private struct Given {
+        let timeStamp: UInt32
+        let round: Int
+        let number: Int
+    }
+
+    private let limits: ARDLimits
+    private let name: [UInt8]
+    /// Our identifiers as long as nobody has told us the ones the Mac listens
+    /// to.
+    private let strangers: PerChannel<UInt32>
+
+    /// Never earlier than before.
+    private var time: UInt64
+    /// The clock of 29.4's waits. It leaves out what row 93 leaves out.
+    private var attended: UInt64 = 0
+
+    /// The set of keys in use, and behind it a new one of which nothing has
+    /// been shown yet (row 59).
+    private var rounds: [Round] = []
+    private var lastRound = 0
+    /// A further one, which waits for that picture.
+    private var held: MediaReceiver.Round?
+    private var isDisplayChanging = false
+
+    // These belong to the flows, and live as long.
+    private let reportNumbers: PerChannel<ReportNumbers>
+    private var receptions: PerChannel<Reception>
+    private var names = PerChannel<UInt32?> { _ in nil }
+    private var nextReport = PerChannel<UInt64?> { _ in nil }
+    private var nextOpening = PerChannel<UInt64?> { _ in nil }
+    private var isHeard = PerChannel { _ in false }
+
+    private var requests: KeyPictureRequests
+    /// What the decoder has cannot be continued: it gets nothing before the
+    /// next key strip.
+    private var isChainBroken = false
+    /// The decoder is in trouble, and it may be about what was before the
+    /// last key strip. So long is waited for a picture that says so.
+    private var doubtUntil: UInt64?
+    private var given: [Given] = []
+    private var lastGiven = 0
+    /// The numbers of the last key picture, and of the first picture that
+    /// may be shown.
+    private var lastKey = 0
+    private var firstGood = 0
+    private var isKeyShown = false
+
+    /// Row 68's clock: it stands still while no packet of the picture comes.
+    private var motion: UInt64 = 0
+    private var lastPicturePacket: UInt64?
+    /// Since when something has been missing and no picture was shown, on that
+    /// clock.
+    private var troubledSince: UInt64?
+
+    /// The ends of 29.4's waits, on the clock of `attended`.
+    private var answerDue: UInt64?
+    private var firstPacketDue: UInt64?
+    private var firstPictureDue: UInt64?
+    private var silenceDue: UInt64?
+
+    private(set) var isOver = false
+    private var counted = MediaCounts()
+
+    init(limits: ARDLimits, name: [UInt8], strangers: PerChannel<UInt32>, at now: UInt64) {
+        self.limits = limits
+        self.name = name
+        self.strangers = strangers
+        time = now
+        reportNumbers = PerChannel { _ in ReportNumbers(limits: limits) }
+        receptions = PerChannel { Reception(clockRate: $0.clockRate, limits: limits) }
+        requests = KeyPictureRequests(limits: limits)
+    }
+
+    var counts: MediaCounts {
+        var counts = counted
+        counts.lost = receptions.picture.lost + receptions.sound.lost
+        return counts
+    }
+
+    /// What waits here, for the test that nothing grows.
+    var bytesHeld: Int { rounds.reduce(0) { $0 + $1.assembler.bytesHeld } }
+    var picturesGiven: Int { given.count }
+
+    // MARK: What the owner says
+
+    /// An offer with these keys is about to leave (27, step 3).
+    mutating func begin(_ round: MediaReceiver.Round, at now: UInt64, _ actions: inout [Action]) {
+        guard !isOver else { return round.wipe() }
+        advance(to: now)
+        // The decoder has been told of the last one's size, and can take no
+        // further one before a picture of it: row 59.
+        if let newest = rounds.last, newest.hasBegun, !newest.isShown {
+            held?.wipe()
+            held = round
+            isDisplayChanging = false
+            return
+        }
+        defer { round.wipe() }
+        held?.wipe()
+        held = nil
+        guard let new = made(round) else { return fail(.noCipher, &actions) }
+        for channel in MediaChannel.allCases {
+            if let name = round.names?[channel] { names[channel] = name }
+        }
+        // One of which the decoder has nothing is over: the Mac's video
+        // follows the last offer.
+        if rounds.last?.hasBegun == false { rounds.removeLast() }
+        let isFirst = lastRound == 1
+        rounds.append(new)
+        isDisplayChanging = false
+        troubledSince = nil
+        if isFirst {
+            answerDue = MediaOrder.later(attended, by: limits.mediaAnswerWait)
+        } else {
+            // Row 74, for all there is to wait for.
+            answerDue = nil
+            firstPacketDue = nil
+            firstPictureDue = MediaOrder.later(attended, by: limits.firstVideoPictureWait)
+        }
+    }
+
+    private mutating func made(_ round: MediaReceiver.Round) -> Round? {
+        let keys = round.keys
+        guard let picture = PacketOpener(mediaKey: keys.pictureDown, sources: limits.videoSources, limits: limits),
+              let sound = PacketOpener(mediaKey: keys.soundDown, sources: limits.soundSources, limits: limits),
+              let pictureUp = ReportSealer(mediaKey: keys.pictureUp, numbers: reportNumbers.picture),
+              let soundUp = ReportSealer(mediaKey: keys.soundUp, numbers: reportNumbers.sound) else { return nil }
+        lastRound += 1
+        return Round(number: lastRound, size: round.size, openers: PerChannel { $0 == .picture ? picture : sound },
+                     sealers: PerChannel { $0 == .picture ? pictureUp : soundUp },
+                     assembler: PictureAssembler(limits: limits), tail: TailLoss(limits: limits))
+    }
+
+    /// The Mac's answer to the offer is here.
+    mutating func answered(at now: UInt64) {
+        advance(to: now)
+        guard !isOver, !rounds.isEmpty else { return }
+        // A valid packet can have been here before it.
+        if answerDue != nil {
+            answerDue = nil
+            firstPacketDue = MediaOrder.later(attended, by: limits.firstMediaPacketWait)
+        }
+        for channel in MediaChannel.allCases where !isHeard[channel] && nextOpening[channel] == nil {
+            nextOpening[channel] = MediaOrder.later(time, by: limits.openingWait)
+        }
+    }
+
+    /// The Mac has been asked for another display, or it turned out that
+    /// there will be none.
+    mutating func displayChanges(_ isChanging: Bool, at now: UInt64) {
+        advance(to: now)
+        guard !isOver, isDisplayChanging != isChanging else { return }
+        isDisplayChanging = isChanging
+        troubledSince = nil
+        startSilence()
+    }
+
+    /// Nothing more is done, and the keys are wiped.
+    mutating func end() {
+        isOver = true
+        rounds = []
+        held?.wipe()
+        held = nil
+        given = []
+    }
+
+    mutating func fail(_ failure: MediaReceiver.Failure, _ actions: inout [Action]) {
+        guard !isOver else { return }
+        end()
+        actions.append(.fail(failure))
+    }
+
+    // MARK: Time
+
+    /// When `pass` has something to do, if nothing comes until then.
+    var deadline: UInt64? {
+        guard !isOver else { return nil }
+        var first = doubtUntil ?? .max
+        for round in rounds { first = min(first, round.assembler.deadline ?? .max) }
+        if let newest = rounds.last {
+            first = min(first, newest.tail.deadline ?? .max)
+            if names.picture != nil, needsKeyPicture, let source = newest.source {
+                first = min(first, requests.due(for: source))
+            }
+        }
+        for channel in MediaChannel.allCases {
+            if names[channel] != nil { first = min(first, nextReport[channel] ?? .max) }
+            first = min(first, nextOpening[channel] ?? .max)
+        }
+        // More than row 93's gap would not count in full.
+        if let due = waits.map(\.due).min() {
+            first = min(first, MediaOrder.later(time, by: min(due - min(due, attended), limits.unattendedGap)))
+        }
+        return first == .max ? nil : first
+    }
+
+    /// Does what is due at `now`.
+    mutating func pass(to now: UInt64, _ actions: inout [Action]) {
+        guard !isOver else { return }
+        advance(to: now)
+        for number in rounds.map(\.number) {
+            guard let index = rounds.firstIndex(where: { $0.number == number }) else { continue }
+            work(rounds[index].assembler.expire(at: now), of: number, &actions)
+        }
+        if let newest = rounds.indices.last, rounds[newest].tail.expire(at: now) { rounds[newest].hasLostTail = true }
+        if let doubtUntil, now >= doubtUntil { breakChain() }
+        lookForTrouble(&actions)
+        guard !isOver else { return }
+        ask(&actions)
+        report(&actions)
+        if let wait = waits.first(where: { attended >= $0.due }) { fail(wait.failure, &actions) }
+    }
+
+    private mutating func advance(to now: UInt64) {
+        guard now > time else { return }
+        attended += min(now - time, limits.unattendedGap)
+        time = now
+    }
+
+    /// What is being waited for, and what it means when it does not come
+    /// (29.4).
+    private var waits: [(due: UInt64, failure: MediaReceiver.Failure)] {
+        var waits: [(due: UInt64, failure: MediaReceiver.Failure)] = []
+        let nothingValid = counted.refused > 0 ? MediaReceiver.Failure.noneValid(counted.refused) : .nothingCame
+        if let answerDue { waits.append((answerDue, .noAnswer)) }
+        if let firstPacketDue { waits.append((firstPacketDue, nothingValid)) }
+        if let firstPictureDue {
+            let noPicture = lastRound == 1 ? MediaReceiver.Failure.noPicture : .newSizeNotShown
+            waits.append((firstPictureDue, counted.packets > 0 ? noPicture : nothingValid))
+        }
+        if let silenceDue, !isDisplayChanging, lastRound == 1 || rounds.last?.isShown == true {
+            waits.append((silenceDue, .stopped))
+        }
+        return waits
+    }
+
+    private mutating func startSilence() {
+        guard isHeard.picture || isHeard.sound else { return }
+        silenceDue = MediaOrder.later(attended, by: limits.mediaSilenceWait)
+    }
+
+    // MARK: Datagrams
+
+    /// A datagram has come. The caller lets `pass` follow behind the last one
+    /// of those that came together.
+    mutating func receive(_ packet: FlowPacket, on channel: MediaChannel, _ actions: inout [Action]) {
+        // Without keys nothing can be believed, not even that it counts.
+        guard !isOver, !rounds.isEmpty else { return }
+        advance(to: packet.arrival)
+        var bytes = packet.bytes
+        let kind = bytes.withUnsafeBytes { MediaDatagram($0, flow: channel.payloadType, limits: limits) }
+        guard let kind, kind == .report || channel == .picture || bytes.count <= limits.soundPacketBytes else {
+            counted.refused += 1
+            return
+        }
+        // The new keys first, then the old ones. The check says whose it is,
+        // and not its source, whose name can be the same in both (27, item 2).
+        var isRepeated = false
+        for index in rounds.indices.reversed() {
+            let opener = rounds[index].openers[channel]
+            let opened = bytes.withUnsafeMutableBytes { raw in
+                Result { () throws(PacketRefusal) -> OpenedReport? in
+                    guard kind == .report else {
+                        _ = try opener.openMedia(raw)
+                        return nil
+                    }
+                    return try opener.openReport(raw)
+                }
+            }
+            switch opened {
+            case .success(let report):
+                heard(on: channel, index, bytes.count, &actions)
+                if let report {
+                    take(report, bytes, at: packet.arrival, on: channel, index)
+                } else {
+                    bytes.removeLast(ARDNumbers.MediaProtection.tagBytes)
+                    take(bytes, at: packet.arrival, on: channel, index, &actions)
+                }
+                return
+            case .failure(.repeated), .failure(.late): isRepeated = true
+            // The bytes may not be the ones that came any more.
+            case .failure(.system):
+                counted.refused += 1
+                return
+            case .failure: break
+            }
+        }
+        if isRepeated { counted.repeated += 1 } else { counted.refused += 1 }
+    }
+
+    /// A packet has passed its check: the Mac is there, and our keys are
+    /// right.
+    private mutating func heard(on channel: MediaChannel, _ index: Int, _ bytes: Int, _ actions: inout [Action]) {
+        counted.packets += 1
+        counted.bytes += bytes
+        if !isHeard.picture, !isHeard.sound {
+            answerDue = nil
+            firstPacketDue = nil
+            if lastRound == 1 { firstPictureDue = MediaOrder.later(attended, by: limits.firstVideoPictureWait) }
+            actions.append(.firstPacket)
+        }
+        rounds[index].isHeard[channel] = true
+        if !isHeard[channel] {
+            isHeard[channel] = true
+            nextOpening[channel] = nil
+            // The first report goes out with the first packet (26.3, item 1).
+            nextReport[channel] = time
+        }
+        startSilence()
+    }
+
+    private mutating func take(_ report: OpenedReport, _ bytes: [UInt8], at arrival: UInt64, on channel: MediaChannel,
+                               _ index: Int) {
+        let reports = bytes.withUnsafeBytes {
+            ReportPackets.senderReports(UnsafeRawBufferPointer(rebasing: $0[..<report.bytes]), limits: limits)
+        }
+        guard let reports else {
+            counted.refused += 1
+            return
+        }
+        counted.reports += 1
+        for report in reports {
+            receptions[channel].count(report, at: arrival)
+            // The one the Mac listens to, whatever the offer was thought to
+            // say (26.5). A late report of the old video knows nothing of the
+            // new offer.
+            if let name = report.about, index == rounds.count - 1 || names[channel] == nil { names[channel] = name }
+            if channel == .picture, index == rounds.count - 1 {
+                rounds[index].reporter = report.source
+                rounds[index].tail.take(report, receptions.picture.numbers(of: report.source), at: arrival)
+            }
+        }
+    }
+
+    private mutating func take(_ bytes: [UInt8], at arrival: UInt64, on channel: MediaChannel, _ index: Int,
+                               _ actions: inout [Action]) {
+        guard let packet = try? MediaPacket(opened: bytes) else {
+            counted.refused += 1
+            return
+        }
+        receptions[channel].count(packet, at: arrival)
+        guard channel == .picture else {
+            // Counted, and not played yet.
+            counted.soundPackets += 1
+            return
+        }
+        if let last = lastPicturePacket, arrival > last { motion += min(arrival - last, limits.troubleGap) }
+        lastPicturePacket = max(lastPicturePacket ?? 0, arrival)
+        if index == rounds.count - 1 {
+            let source = packet.header.source
+            if rounds[index].tail.deadline != nil {
+                rounds[index].tail.heard(source, receptions.picture.numbers(of: source))
+            }
+            let isAnswer = packet.bytes.withUnsafeBytes {
+                VideoUnitReader.isOfKeyPicture(UnsafeRawBufferPointer(rebasing: $0[packet.content]))
+            }
+            if isAnswer { requests.partCame(at: arrival) }
+        }
+        work(rounds[index].assembler.receive(packet, at: arrival), of: rounds[index].number, &actions)
+    }
+
+    // MARK: Strips
+
+    private mutating func work(_ events: [VideoEvent], of number: Int, _ actions: inout [Action]) {
+        for event in events {
+            // An old one may be dropped on the way.
+            guard let index = rounds.firstIndex(where: { $0.number == number }) else { return }
+            switch event {
+            case .strip(let strip): give(strip, index, &actions)
+            case .pictureEnd: break
+            case .keyPictureNeeded(let loss): if index == rounds.count - 1 { requests.lossCame(loss) }
+            }
+        }
+    }
+
+    /// Hands a strip to the decoder, if it can be decoded: one behind a loss
+    /// would come out damaged or not at all, and nobody would show it (26.3,
+    /// item 5).
+    private mutating func give(_ strip: VideoStrip, _ index: Int, _ actions: inout [Action]) {
+        guard !strip.followsLoss, strip.isKey || !isChainBroken else { return }
+        let round = rounds[index]
+        if !round.hasBegun {
+            // Right in front of the first strip of a group, and none of the
+            // old one behind it (27).
+            actions.append(.expect(round.size))
+            rounds[index].hasBegun = true
+            rounds.removeFirst(index)
+        }
+        if given.last?.timeStamp != strip.timeStamp || given.last?.round != round.number || strip.isKey {
+            lastGiven += 1
+            given.append(Given(timeStamp: strip.timeStamp, round: round.number, number: lastGiven))
+            // The decoder keeps less than this (row 69).
+            if given.count > limits.stripsWaiting + limits.stripsInDecoder { given.removeFirst() }
+        }
+        if strip.isKey {
+            counted.keyPicturesCame += 1
+            if round.number == rounds.last?.number {
+                requests.keyPictureCame()
+                rounds[rounds.count - 1].hasLostTail = false
+            }
+            if isChainBroken { firstGood = lastGiven }
+            isChainBroken = false
+            doubtUntil = nil
+            lastKey = lastGiven
+            isKeyShown = false
+        }
+        actions.append(.decode(StripDecoder.Strip(units: strip.units.map(\.bytes), place: strip.place,
+                                                  timeStamp: strip.timeStamp, arrival: strip.firstArrival)))
+    }
+
+    // MARK: The decoder
+
+    /// A whole picture has come out of the decoder.
+    mutating func decoded(_ timeStamp: UInt32, at now: UInt64, _ actions: inout [Action]) -> Verdict {
+        guard !isOver, let at = given.firstIndex(where: { $0.timeStamp == timeStamp }) else { return .drop }
+        advance(to: now)
+        let picture = given[at]
+        given.removeFirst(at + 1)
+        guard !isChainBroken, picture.number >= firstGood else { return .drop }
+        counted.pictures += 1
+        troubledSince = nil
+        if picture.number >= lastKey {
+            isKeyShown = true
+            doubtUntil = nil
+        }
+        guard let newest = rounds.last, picture.round == newest.number, !newest.isShown else {
+            return .show(isFirst: false)
+        }
+        rounds[rounds.count - 1].isShown = true
+        firstPictureDue = nil
+        startSilence()
+        if let next = held {
+            held = nil
+            begin(next, at: now, &actions)
+        }
+        return .show(isFirst: true)
+    }
+
+    /// The decoder says that it needs a key picture.
+    mutating func decoderIsInTrouble(at now: UInt64) {
+        // For a loss that is known one is asked for anyway, and what is
+        // wrong behind the next one is said again.
+        guard !isOver, !isChainBroken, rounds.last?.assembler.needsKeyPicture == false else { return }
+        advance(to: now)
+        // It speaks of strips that it was given some time ago. As long as no
+        // picture from the last key picture on is out, they can be from
+        // before that one, and all is well again.
+        guard !isKeyShown else { return breakChain() }
+        doubtUntil = doubtUntil ?? MediaOrder.later(time, by: limits.decoderDoubtWait)
+    }
+
+    private mutating func breakChain() {
+        doubtUntil = nil
+        isChainBroken = true
+    }
+
+    // MARK: What goes to the Mac
+
+    /// Whether to ask. Nothing is asked for between a display request and the
+    /// new video (27).
+    private var needsKeyPicture: Bool {
+        guard !isDisplayChanging, let newest = rounds.last else { return false }
+        return newest.assembler.needsKeyPicture || newest.hasLostTail || newest.hasBegun && isChainBroken
+    }
+
+    /// Row 68, seen from the packets: they come, and no picture can be shown
+    /// for too long. Before the first picture of a size, 29.4's own wait
+    /// holds.
+    private mutating func lookForTrouble(_ actions: inout [Action]) {
+        if needsKeyPicture { troubledSince = troubledSince ?? motion }
+        guard let troubledSince, !isDisplayChanging, rounds.last?.isShown == true else { return }
+        if motion - troubledSince >= limits.undecodedWait { fail(.unreadable, &actions) }
+    }
+
+    private mutating func ask(_ actions: inout [Action]) {
+        guard needsKeyPicture, names.picture != nil, let source = rounds.last?.source,
+              time >= requests.due(for: source) else { return }
+        counted.keyPicturesAsked += 1
+        send(on: .picture, asking: requests.next(for: source, at: time), &actions)
+    }
+
+    /// The reports that are due, and the packets that open a way through a
+    /// router (21.2, item 4).
+    private mutating func report(_ actions: inout [Action]) {
+        for channel in MediaChannel.allCases {
+            if let next = nextReport[channel], time >= next, names[channel] != nil { send(on: channel, &actions) }
+            if let next = nextOpening[channel], time >= next {
+                nextOpening[channel] = MediaOrder.later(time, by: limits.openingSpacing)
+                send(on: channel, &actions)
+            }
+        }
+    }
+
+    /// A report on this flow, with a request behind it or without.
+    private mutating func send(on channel: MediaChannel, asking request: ReportPackets.Request? = nil,
+                               _ actions: inout [Action]) {
+        // With the keys the Mac uses there now.
+        guard let round = rounds.last(where: { $0.isHeard[channel] }) ?? rounds.last else { return }
+        let report = ReportPackets.datagram(from: names[channel] ?? strangers[channel], name: name,
+                                            blocks: receptions[channel].blocks(at: time), asking: request)
+        if isHeard[channel] { nextReport[channel] = MediaOrder.later(time, by: limits.reportSpacing) }
+        if let packet = round.sealers[channel].seal(report) { actions.append(.send(packet, channel)) }
+    }
+}

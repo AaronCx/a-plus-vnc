@@ -1,0 +1,344 @@
+import Foundation
+import PlusRFB
+import RemoteCore
+import Synchronization
+
+/// The receiving side of a session with video (docs/protocol/ard.md 21 to
+/// 29): it owns the two UDP flows, puts whole pictures together, and sends
+/// the Mac the reports and requests it needs.
+///
+/// Its order of use, by the session that talks to the Mac over TCP:
+///
+/// 1. `init`, before the offer is made: both sockets are open then.
+/// 2. `begin` with the offer's keys, right before the offer leaves, because
+///    the Mac's first packet can be here before its answer.
+/// 3. `answered`, when the Mac's answer has come.
+/// 4. When the display is to change: `expectNewDisplay` right before the
+///    display request, then `begin` with the keys of a new offer when the
+///    layout is here, or `keepDisplay` when it turned out that the size of
+///    the video stays.
+/// 5. `end`, at any time.
+///
+/// `tell` is called on the receiver's queue, one event after the other, and
+/// has to return at once. `failed` is the last one: the receiver has ended
+/// itself, and the session goes on in Standard (29.4).
+///
+/// Everything it decides stands in `MediaRules`. All of that runs on one queue
+/// of its own, which never waits for anything: the decoder has queues of its
+/// own.
+actor MediaReceiver {
+    /// What belongs to one offer.
+    ///
+    /// Unchecked because of the keys' memory: whoever hands a round over has
+    /// written its offer already, and does not touch the keys again. The
+    /// receiver wipes them.
+    struct Round: @unchecked Sendable {
+        var keys: MediaOffer.Keys
+        /// The size of the video: the display's logical size times its own
+        /// scale, and not the layout's size in pixels (24.3).
+        var size: RemotePixelSize
+        /// The source identifiers that the offer's proposals name for us, one
+        /// for each flow (20.6). Nil when they are not known: then they are
+        /// those of the round before, or learned from the Mac's first report
+        /// on each flow (26.5), and until then nothing is asked for.
+        var names: PerChannel<UInt32>?
+
+        func wipe() {
+            for key in [keys.soundUp, keys.soundDown, keys.pictureUp, keys.pictureDown] { key.wipe() }
+        }
+    }
+
+    enum Event: Sendable {
+        /// The first packet that passed its check: the Mac sends, and its
+        /// packets reach us.
+        case firstPacket
+        /// The next whole picture. `isFirst`: of the last round, so the
+        /// video's size is another one from here on, or video begins.
+        case picture(RemoteVideoPicture, isFirst: Bool)
+        /// Video cannot go on. The last event.
+        case failed(Failure)
+    }
+
+    /// Why Standard has to take over: the lines of 29.4's table that can be
+    /// found out here, and what the system can do to a flow.
+    enum Failure: Equatable, Sendable {
+        /// No answer to the media offer.
+        case noAnswer
+        /// It answered, and nothing came on either flow.
+        case nothingCame
+        /// So many packets came, and none passed its check.
+        case noneValid(Int)
+        /// Packets passed, and no whole picture came of them.
+        case noPicture
+        /// Nothing valid has come for too long, reports included.
+        case stopped
+        /// Row 68: packets of the picture come, and none can be shown.
+        case unreadable
+        /// No whole picture of a new size (row 74).
+        case newSizeNotShown
+        /// This device has no decoder for the format; the system's error.
+        case cannotDecode(OSStatus)
+        /// It has one, and it is not to be had now.
+        case decoderUnavailable
+        /// Row 67: strips of this size do not make up the video's.
+        case wrongSize(width: Int, height: Int)
+        /// The system closed a flow, or let nothing out of it (row 91).
+        case flowEnded(MediaChannel, MediaFlowEnd)
+        /// The system refused a cipher for the keys.
+        case noCipher
+    }
+
+    private struct Flows: Sendable {
+        let picture: MediaFlow
+        let sound: MediaFlow
+
+        subscript(channel: MediaChannel) -> MediaFlow { channel == .picture ? picture : sound }
+    }
+
+    nonisolated let queue = DispatchSerialQueue(label: "plusard.media", qos: .userInteractive)
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+    private let limits: ARDLimits
+    private let make: DecoderMaker
+    private let tell: @Sendable (Event) -> Void
+    private nonisolated let clock = RFBOptions.standard.clock
+    /// Nil only while `init` runs.
+    private nonisolated let flows = Mutex<Flows?>(nil)
+    private nonisolated let shared = Mutex(MediaCounts())
+    /// Set by `end()` on the caller's thread, so that nothing is told after
+    /// it, however much is still on its way.
+    private nonisolated let isSilent = Atomic<Bool>(false)
+
+    private var rules: MediaRules
+    private var decoder: StripDecoder?
+    private let timer: any DispatchSourceTimer
+    /// When the timer comes, if it is set.
+    private var alarm: UInt64?
+    private var isOver = false
+
+    /// Opens both flows. `ports`: the Mac's, which it names before any offer
+    /// (20.1). `wantedPorts`: ours, and only there the Mac finds us (21.2).
+    init(
+        path: RemoteStreamPath,
+        ports: PerChannel<UInt16>,
+        wantedPorts: PerChannel<UInt16>,
+        limits: ARDLimits = .standard,
+        random: MediaOffer.RandomSource = RFBOptions.standard.random,
+        make: @escaping DecoderMaker = VideoToolboxSession.hardware,
+        tell: @escaping @Sendable (Event) -> Void
+    ) throws(MediaFlowFailure) {
+        self.limits = limits
+        self.make = make
+        self.tell = tell
+        // One 4-byte number for each flow and three for the name.
+        var drawn = [UInt8](repeating: 0, count: 20)
+        _ = drawn.withUnsafeMutableBytes { random($0) }
+        rules = MediaRules(
+            limits: limits, name: drawn[8...].map { String(format: "%02x", $0) }.joined().utf8.map { $0 },
+            strangers: PerChannel { channel in
+                drawn.withUnsafeBytes { LayoutReader.u32($0, 4 * channel.rawValue) }
+            },
+            at: clock()
+        )
+        timer = DispatchSource.makeTimerSource(queue: queue)
+
+        // A flow can speak before anybody has it. Its first words wait until
+        // both are in their place.
+        queue.suspend()
+        defer { queue.resume() }
+        let picture = try Self.open(.picture, path, ports, wantedPorts, queue, limits) { [weak self] in
+            self?.came($0, on: .picture)
+        }
+        let sound = try Self.open(.sound, path, ports, wantedPorts, queue, limits) { [weak self] in
+            self?.came($0, on: .sound)
+        }
+        flows.withLock { $0 = Flows(picture: picture, sound: sound) }
+        timer.setEventHandler { [weak self] in self?.assumeIsolated { $0.alarmRang() } }
+        timer.activate()
+    }
+
+    deinit {
+        timer.cancel()
+        decoder?.end()
+    }
+
+    private static func open(
+        _ channel: MediaChannel, _ path: RemoteStreamPath, _ ports: PerChannel<UInt16>,
+        _ wantedPorts: PerChannel<UInt16>, _ queue: DispatchSerialQueue, _ limits: ARDLimits,
+        handler: @escaping @Sendable (MediaFlowEvent) -> Void
+    ) throws(MediaFlowFailure) -> MediaFlow {
+        try MediaFlow(path: path, port: ports[channel], wantedPort: wantedPorts[channel], queue: queue,
+                      limits: limits, handler: handler)
+    }
+
+    // MARK: From outside, on any thread
+
+    /// Whether both flows have the ports the Mac sends to. If not, nothing
+    /// is expected to come (21.2, item 2).
+    nonisolated var hasWantedPorts: Bool {
+        flows.withLock { flows in MediaChannel.allCases.allSatisfy { flows?[$0].hasWantedPort == true } }
+    }
+
+    nonisolated func localPort(_ channel: MediaChannel) -> UInt16 { flows.withLock { $0?[channel].localPort ?? 0 } }
+
+    /// As of the last packets or the last alarm.
+    nonisolated var counts: MediaCounts { shared.withLock { $0 } }
+
+    /// What the socket of a flow has counted, which is before any check.
+    nonisolated func flowCounts(_ channel: MediaChannel) -> MediaFlowCounts {
+        flows.withLock { $0?[channel].counts ?? MediaFlowCounts() }
+    }
+
+    /// An offer with these keys is about to leave. The first one begins the
+    /// video; each further one a new size, whose first picture follows with
+    /// `isFirst`. Before that picture no other offer may be made: a round that
+    /// comes too early waits for it, and what the Mac sends meanwhile under
+    /// its keys is refused (27, item 5).
+    nonisolated func begin(_ round: Round) {
+        onQueue { receiver, actions in receiver.rules.begin(round, at: receiver.clock(), &actions) }
+    }
+
+    /// The Mac's answer to the last offer has come.
+    nonisolated func answered() {
+        onQueue { receiver, _ in receiver.rules.answered(at: receiver.clock()) }
+    }
+
+    /// The Mac is about to be asked for another display. From here to the
+    /// first picture of the next round silence is no fault, and no key
+    /// picture is asked for. How long the layout may take is the session's
+    /// to watch (row 80).
+    nonisolated func expectNewDisplay() {
+        onQueue { receiver, _ in receiver.rules.displayChanges(true, at: receiver.clock()) }
+    }
+
+    /// The display, or at least the size of the video, stays as it was.
+    nonisolated func keepDisplay() {
+        onQueue { receiver, _ in receiver.rules.displayChanges(false, at: receiver.clock()) }
+    }
+
+    /// No more video. No event begins after this returns; one that is being
+    /// told on the queue at this moment may still be under way. Both ports are
+    /// free again shortly after, and the keys are wiped.
+    nonisolated func end() {
+        isSilent.store(true, ordering: .sequentiallyConsistent)
+        flows.withLock { flows in MediaChannel.allCases.forEach { flows?[$0].cancel() } }
+        queue.async { self.assumeIsolated { $0.close() } }
+    }
+
+    /// Does something with the rules on the queue, then what follows from it.
+    private nonisolated func onQueue(_ work: @escaping @Sendable (isolated MediaReceiver, inout [MediaRules.Action]) -> Void) {
+        queue.async {
+            self.assumeIsolated { receiver in
+                var actions: [MediaRules.Action] = []
+                work(receiver, &actions)
+                receiver.goOn(receiver.clock(), &actions)
+            }
+        }
+    }
+
+    // MARK: On the queue
+
+    private nonisolated func came(_ event: MediaFlowEvent, on channel: MediaChannel) {
+        assumeIsolated { $0.take(event, on: channel) }
+    }
+
+    private func take(_ event: MediaFlowEvent, on channel: MediaChannel) {
+        guard !isOver else { return }
+        var actions: [MediaRules.Action] = []
+        switch event {
+        case .packets(let packets):
+            for packet in packets { rules.receive(packet, on: channel, &actions) }
+            // Not to the time it is now: more packets that came before it can
+            // still wait in the socket, and would be given up as lost.
+            goOn(packets.last?.arrival ?? 0, &actions)
+        case .ended(let end):
+            rules.fail(.flowEnded(channel, end), &actions)
+            carryOut(actions)
+        }
+    }
+
+    private func alarmRang() {
+        alarm = nil
+        guard !isOver else { return }
+        var actions: [MediaRules.Action] = []
+        goOn(clock(), &actions)
+    }
+
+    /// What is due, what follows from it, and the next alarm.
+    private func goOn(_ now: UInt64, _ actions: inout [MediaRules.Action]) {
+        guard !isOver else { return }
+        rules.pass(to: now, &actions)
+        let counts = rules.counts
+        shared.withLock { $0 = counts }
+        carryOut(actions)
+        // An alarm that comes too early finds nothing to do and sets the next
+        // one: that is cheaper than to move it with every packet.
+        guard !isOver, let deadline = rules.deadline, deadline < alarm ?? .max else { return }
+        alarm = deadline
+        timer.schedule(deadline: DispatchTime(uptimeNanoseconds: deadline))
+    }
+
+    private func carryOut(_ actions: [MediaRules.Action]) {
+        for action in actions {
+            switch action {
+            case .send(let packet, let channel): _ = flows.withLock { $0?[channel].send(packet) }
+            case .expect(let size): expect(size)
+            case .decode(let strip): decoder?.decode(strip)
+            case .firstPacket: say(.firstPacket)
+            case .fail(let failure):
+                close()
+                say(.failed(failure))
+            }
+        }
+    }
+
+    private func expect(_ size: RemotePixelSize) {
+        if let decoder { return decoder.expect(size: size) }
+        decoder = StripDecoder(size: size, limits: limits, clock: clock, make: make) { [weak self] event in
+            guard let self else { return }
+            // One queue for all that is told, so one order, and one end.
+            self.queue.async { self.assumeIsolated { $0.take(event) } }
+        }
+    }
+
+    private func take(_ event: StripDecoder.Event) {
+        guard !isOver else { return }
+        var actions: [MediaRules.Action] = []
+        switch event {
+        case .picture(let picture):
+            if case .show(let isFirst) = rules.decoded(picture.timeStamp, at: clock(), &actions) {
+                say(.picture(picture, isFirst: isFirst))
+            }
+        case .needsKeyPicture:
+            rules.decoderIsInTrouble(at: clock())
+        case .failed(let failure):
+            rules.fail(Self.failure(for: failure), &actions)
+            return carryOut(actions)
+        }
+        goOn(clock(), &actions)
+    }
+
+    private static func failure(for failure: StripDecoder.Failure) -> Failure {
+        switch failure {
+        case .cannotDecode(let status): .cannotDecode(status)
+        case .unavailable: .decoderUnavailable
+        case .unreadable: .unreadable
+        case .wrongSize(let width, let height): .wrongSize(width: width, height: height)
+        }
+    }
+
+    private func close() {
+        guard !isOver else { return }
+        isOver = true
+        timer.cancel()
+        flows.withLock { flows in MediaChannel.allCases.forEach { flows?[$0].cancel() } }
+        decoder?.end()
+        decoder = nil
+        rules.end()
+    }
+
+    private func say(_ event: Event) {
+        guard !isSilent.load(ordering: .sequentiallyConsistent) else { return }
+        tell(event)
+    }
+}
