@@ -1,4 +1,5 @@
 import Foundation
+import RemoteCore
 
 /// How to reach one Mac with PlusARD, and what this app has learnt about
 /// it. A value: the owner keeps it with the host.
@@ -65,10 +66,27 @@ public struct PlusARDConfiguration: Sendable, Equatable {
     public var mode: Mode
     public var hostRecord: HostRecord
     public var unencryptedFallback: UnencryptedFallback
+    /// Whether the session goes over to High Performance, Apple's name for a
+    /// Mac's screen as video over UDP, once Standard mode shows a picture.
+    /// Off unless it is turned on. It needs a frame sink that `canShowVideo`,
+    /// a direct connection and a device that decodes the video; without one
+    /// of them, or when video ends, the session goes on in Standard mode and
+    /// `RemoteSessionMode.videoFailure` says why.
+    ///
+    /// **It does nothing yet in an app.** What the client has to propose to
+    /// a Mac is not part of the package, so every session with this on says
+    /// `unavailable`.
+    public var highPerformance: Bool
+    /// What is proposed: handed in from outside until the package has its
+    /// own.
+    package var mediaProposals: MediaProposals?
+    /// The size in pixels of a display that the Mac makes for the session
+    /// and shows in place of its own (docs/protocol/ard.md 18), or nil.
+    package var displaySize: RemotePixelSize?
 
     public init(host: String, port: Int = 5900, quality: Quality = .balanced, clipboard: Clipboard = .off,
                 mode: Mode = .automatic, hostRecord: HostRecord = HostRecord(),
-                unencryptedFallback: UnencryptedFallback = .ifNeverProved) {
+                unencryptedFallback: UnencryptedFallback = .ifNeverProved, highPerformance: Bool = false) {
         self.host = host
         self.port = port
         self.quality = quality
@@ -76,5 +94,6 @@ public struct PlusARDConfiguration: Sendable, Equatable {
         self.mode = mode
         self.hostRecord = hostRecord
         self.unencryptedFallback = unencryptedFallback
+        self.highPerformance = highPerformance
     }
 }

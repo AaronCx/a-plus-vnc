@@ -24,6 +24,14 @@ import RemoteCore
 ///   proof has gone out; otherwise the end's `RemoteBackendError` says,
 ///   with `offersUnencryptedRetry`, whether the owner may offer it, and the
 ///   owner then makes a new backend with `mode: .vnc`.
+/// - With `highPerformance` it offers the Mac video once Standard mode has
+///   shown a picture, and goes back to Standard mode when there is none or it
+///   ends. Each change is told with `backend(_:didChangeMode:)`, whose mode
+///   says in `videoFailure` why there is no video. If the Mac sends no
+///   rectangles after video, the backend connects again by itself, which is
+///   told as `.connecting` and `.connected`; the credential is asked for
+///   again, as for every login, and the frame sink keeps the last picture
+///   meanwhile.
 /// - It never sends the phone's clipboard, and passes the Mac's on only with
 ///   `clipboard: .fromMac`.
 @MainActor
@@ -76,8 +84,9 @@ public final class PlusARDBackend: RemoteDesktopBackend {
     }
 
     init(configuration: PlusARDConfiguration, options: RFBOptions, limits: ARDLimits,
-         factory: @escaping RFBLink.StreamFactory) {
-        attempts = ARDAttempts(configuration: configuration, limits: limits, rfbLimits: options.limits)
+         mediaTools: MediaTools = MediaTools(), factory: @escaping RFBLink.StreamFactory) {
+        attempts = ARDAttempts(configuration: configuration, limits: limits, rfbLimits: options.limits,
+                               mediaTools: mediaTools)
         var allowed: RemoteBackendCapabilities = [.updateStatistics, .displayChoice]
         if configuration.clipboard == .fromMac { allowed.insert(.clipboardReceive) }
         let (parts, mode) = attempts.first()
@@ -120,6 +129,17 @@ public final class PlusARDBackend: RemoteDesktopBackend {
     @discardableResult
     public func chooseDisplay(_ id: UInt32?) -> Bool {
         core.chooseDisplay(id)
+    }
+
+    /// Asks the Mac for a display of so many pixels, in place of its own or
+    /// of the one made before (docs/protocol/ard.md 18.5). A turn from lying to
+    /// upright or back is a new connection, told as `.connecting` and then
+    /// `.connected` again. Not in the interface yet: `requestDisplay(size:)`
+    /// comes with the size of a pane, its waits and its limits. False before
+    /// `.connected`.
+    @discardableResult
+    package func askForDisplay(_ size: RemotePixelSize) -> Bool {
+        core.askForDisplay(size)
     }
 }
 

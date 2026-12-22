@@ -12,7 +12,7 @@ called `PlusRemote`.
 |---|---|---|
 | `RemoteCore` | The interface every backend is written against: connection state, input events, keysyms, the keyboard layer, frame surfaces, statistics. | In use by a+Terminal. |
 | `PlusRFB` | Our own RFB (VNC) client. | A whole client, written from `docs/protocol/rfb.md`. In a+Terminal's test builds, behind a switch; not in an App Store build yet. It has: no login, the VNC password, and the account login of a Mac (security type 30, with our own small integer arithmetic); Raw, CopyRect, Hextile and ZRLE; pointer shapes; changes of size; the clipboard. Still to come: Tight with JPEG, continuous updates, and asking a host for a size. |
-| `PlusARD` | Our own Apple Screen Sharing client. | Written from `docs/protocol/ard.md`, for Standard mode. In a+Terminal's test builds, behind a switch of its own; not in an App Store build. It has: the login of type 33, Apple's encrypted records, the basic session (a still picture refreshed by requests), Standard mode with moving pictures, the cursor, input, the Mac's clipboard and the choice of displays, the attempt policy with the way back to the basic session, and new tries when a Mac closes before its greeting. Still to come: High Performance and sound, and what `docs/protocol/ard.md` 35 still asks of real Macs. |
+| `PlusARD` | Our own Apple Screen Sharing client. | Written from `docs/protocol/ard.md`, for Standard mode. In a+Terminal's test builds, behind a switch of its own; not in an App Store build. It has: the login of type 33, Apple's encrypted records, the basic session (a still picture refreshed by requests), Standard mode with moving pictures, the cursor, input, the Mac's clipboard and the choice of displays, the attempt policy with the way back to the basic session, and new tries when a Mac closes before its greeting. High Performance, the Mac's screen as video, is written and tested against a Mac that the tests play, but no app can use it yet: see [High Performance](#high-performance). Still to come: what it proposes to a Mac, sound, and what `docs/protocol/ard.md` 35 still asks of real Macs. |
 
 ## Using it
 
@@ -230,8 +230,8 @@ host, so that no user-interface framework is needed to describe either.
   nil for strips that do not cover the picture. A
   `RemoteVideoPicture.Strip` has `pixels` (a `CVPixelBuffer`), `firstRow`
   and `rowCount`, set through `init(pixels:firstRow:rowCount:)`;
-  `RemoteVideoPicture.Matrix` is `itu601`, `itu709` or `itu2020`. No backend
-  makes such pictures yet.
+  `RemoteVideoPicture.Matrix` is `itu601`, `itu709` or `itu2020`. `PlusARD`
+  makes such pictures, once it can offer video in an app.
 - `RemotePixelSize`: a size in whole pixels. `init(width:height:)`, `width`
   and `height`.
 
@@ -311,11 +311,14 @@ In the module `PlusARD`:
   Standard mode: the Mac sends pictures by itself where the screen changes,
   at half the pixels of a Retina display unless the quality is `sharp`, and
   the main display alone when there are several; `mode: .standardBasic`
-  pins the basic session, a still picture refreshed by requests.
+  pins the basic session, a still picture refreshed by requests. With
+  `highPerformance` it goes over to video and back by itself; see
+  [High Performance](#high-performance).
 - `PlusARDConfiguration`: how to reach one Mac and what this app has learnt
-  about it. `init(host:port:quality:clipboard:mode:hostRecord:unencryptedFallback:)`
-  with port 5900, `balanced`, `off`, `automatic`, an empty record and
-  `ifNeverProved` as defaults, and the same seven properties.
+  about it.
+  `init(host:port:quality:clipboard:mode:hostRecord:unencryptedFallback:highPerformance:)`
+  with port 5900, `balanced`, `off`, `automatic`, an empty record,
+  `ifNeverProved` and false as defaults, and the same eight properties.
   `PlusARDConfiguration.Quality` is `sharp`, `balanced` or `fast`;
   `PlusARDConfiguration.Clipboard` is `off` or `fromMac`;
   `PlusARDConfiguration.Mode` is `automatic`, `standard`, `standardBasic` or
@@ -325,6 +328,47 @@ In the module `PlusARD`:
   `PlusARDConfiguration.HostRecord` (`Codable`) holds no secret:
   `hasProvedAccount` and `publicKeyDigest` (SHA-256 of the Mac's RSA key),
   with `init(hasProvedAccount:publicKeyDigest:)`.
+
+## High Performance
+
+Apple's name for a Mac's screen sent as video over UDP, instead of rectangles
+over TCP. `PlusARDConfiguration.highPerformance` turns it on; it is off by
+default. **In an app it does nothing yet:** the package has no proposal of its
+own to make to a Mac, so every session with it on says `unavailable` and goes
+on in Standard mode. What follows is what the client does with proposals
+handed to it from outside, as its tests do.
+
+A session starts in Standard mode. After its first picture the client offers
+video, and the first whole picture of it takes the screen's place
+(`videoPictureDidArrive(_:source:)`, mode "High Performance"). When video
+does not start, stops or cannot be read, the session goes back to Standard
+mode, with the last picture on the screen until the Mac draws again, and
+`RemoteSessionMode.videoFailure` says why. If the Mac sends nothing within 2
+seconds after that, the client connects again by itself, without video: the
+delegate is asked for the credential again and hears `.connecting` and
+`.connected`, and the login counts as one of the three of a `connect()`.
+Video is tried once in a connection. `docs/protocol/ard.md` 29.4 and 29.5
+have every step, wait and reason.
+
+What it needs and does not do:
+
+- A frame sink whose `canShowVideo` is true.
+- A direct connection to the Mac. Behind a forward to this machine's own
+  loopback address it is not tried. A forward that ends on another machine
+  looks direct, and there only the waits find out.
+- UDP ports 5900 and 5901, open in both directions between the two.
+- A device that decodes HEVC with 4:4:4 colour in hardware.
+- Sound is received and counted, and not played.
+- When the display turns from lying to upright, the client connects again.
+- The host scale is not sent again for a display the Mac makes during the
+  session.
+
+**Not proved against a real Mac.** The waits, the rules for lost packets, the
+media's keys and the way back rest on `docs/protocol/ard.md` and were tested
+against a Mac that the tests play, over the loopback. Open above all:
+whether a Mac that has already sent rectangles takes the offer, whether it
+sends them again after video by itself, on request or only after a new
+connection, and how a real network treats the ports.
 
 ## Where the protocol knowledge comes from
 

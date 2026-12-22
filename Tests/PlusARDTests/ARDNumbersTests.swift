@@ -64,6 +64,19 @@ final class ARDNumbersTests: XCTestCase {
         XCTAssertEqual(limits.displayAnswerWait, 3_000_000_000)
         XCTAssertEqual(limits.displayRequestWait, 5_000_000_000)
         XCTAssertEqual(limits.firstLayoutWait, 1_000_000_000)
+        XCTAssertEqual(limits.displayRequestSpacing, 500_000_000)
+        XCTAssertEqual(limits.mediaAnswersBeyond, 4)
+        XCTAssertEqual(limits.mediaRoundSpacing, 1_000_000_000)
+        XCTAssertEqual(limits.mediaRoundsPerMinute, 10)
+        XCTAssertEqual(limits.rectangleAfterVideoWait, 2_000_000_000)
+    }
+
+    /// 20.1, 21.1 and 29.5: what a session that is to have video sends in
+    /// front of its list, and where the Mac's packets come from.
+    func testVideoAddsOneNumberInFrontOfTheList() {
+        XCTAssertEqual(ARDNumbers.videoEncodings, [1_010] + ARDNumbers.standardEncodings)
+        XCTAssertFalse(ARDNumbers.standardEncodings.contains(1_010))
+        XCTAssertEqual([ARDNumbers.MediaExchange.ports[.sound], ARDNumbers.MediaExchange.ports[.picture]], [5_900, 5_901])
     }
 
     // MARK: Failures
@@ -77,6 +90,7 @@ final class ARDNumbersTests: XCTestCase {
             .notAMac, .emptyList(reason: nil), .noSRP(offered: [30]), .closedAfterKeyRequest, .mismatch("x"),
             .silence, .tooMuchWork(rounds: 6_000_000), .wrongProof, .serverInit("x"), .clearPhase("x"),
             .badRecord("digest", counter: 0), .counterLimit, .secondKeyChange(number: 2), .noPicture, .system("x"),
+            .videoEnded(.stopped), .displayTurns,
         ]
         for kind in authentication {
             XCTAssertEqual(ARDFailure(kind, .proofSent).rfb.category, .authentication, "\(kind)")

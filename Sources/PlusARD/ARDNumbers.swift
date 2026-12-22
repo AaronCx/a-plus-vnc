@@ -184,6 +184,10 @@ enum ARDNumbers {
     /// (34.5, "SetEncodings, ours").
     static let standardEncodings: [Int32] = [16, 6, 1, 0, 1104, 1100, 1105, 1109, 1107, 1110, -239, -223, 1101]
 
+    /// The same for a session that is to have video: 1010 first, as on every
+    /// list of a session in which a Mac took a media offer (20.1, 29.5).
+    static let videoEncodings: [Int32] = [Encoding.mediaAnnouncement] + standardEncodings
+
     /// The key change (8.1): an update of one rectangle with no size, the
     /// number at offset 16, the session key and the start block, each 16
     /// bytes encrypted.
@@ -216,6 +220,9 @@ enum ARDNumbers {
         static let identifierBytes = 16
         /// One media key (20.5): a master key and its salt (22.1).
         static let keyBytes = MediaProtection.masterKeyBytes + MediaProtection.masterSaltBytes
+        /// The UDP ports, the same on both sides (21.1), unless the Mac's
+        /// announcement names others for itself.
+        static let ports = PerChannel<UInt16> { $0 == .picture ? 5_901 : 5_900 }
         /// The four bytes behind the length field of 1010: the ports a Mac
         /// names before any offer (20.1), and its answer to one (20.7).
         static let portsVersion: UInt32 = 0x0001_0001

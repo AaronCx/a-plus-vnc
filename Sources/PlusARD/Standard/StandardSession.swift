@@ -26,6 +26,11 @@ import RemoteCore
 /// 11.3. Rectangles that cannot be read (1011, 1101, any unknown encoding)
 /// are counted; the third in a row with no picture between ends the
 /// session (row 41).
+///
+/// With a `MediaDirector` the session goes over to video once it shows a
+/// picture, and back when video ends (29.5). While video has the screen,
+/// the watchdog and row 41 rest, because no rectangle need come; everything
+/// else goes on as before.
 final class StandardSession: SessionDriver {
     enum Timer {
         static let firstLayout = 1
@@ -37,6 +42,9 @@ final class StandardSession: SessionDriver {
         static let clipboardNotice = 7
         static let sessionNotice = 8
         static let mainAloneAnswer = 9
+        static let sizeAnswer = 10
+        static let nextSize = 11
+        // From 21 on they are the director's.
     }
 
     enum Stage: Equatable {
@@ -53,6 +61,9 @@ final class StandardSession: SessionDriver {
     private let rfbLimits: RFBLimits
     private let quality: PlusARDConfiguration.Quality
     private let clipboard: PlusARDConfiguration.Clipboard
+    private let memory: SessionMemory
+    /// Nil when nobody asked for video, or it has failed before.
+    private let director: MediaDirector?
     private(set) var stage = Stage.firstLayout
     /// The newest layout read.
     private(set) var layout: DisplayLayout?
@@ -67,6 +78,11 @@ final class StandardSession: SessionDriver {
     private var mainAloneWaiting: RemotePixelSize?
     /// The owner's display choice waits for its layout (row 80).
     private var choicePending = false
+    /// A display request waits for its layout (row 80), and with it the
+    /// size the owner asked for since (row 79).
+    private var sizePending = false
+    private var sizeWaiting: RemotePixelSize?
+    private var lastSizeAt: UInt64?
     /// What `.established` granted last.
     private var granted: RemoteBackendCapabilities = []
     private(set) var hadPicture = false
@@ -85,8 +101,11 @@ final class StandardSession: SessionDriver {
     private var unreadInARow = 0
 
     init(limits: ARDLimits, rfbLimits: RFBLimits, quality: PlusARDConfiguration.Quality,
-         clipboard: PlusARDConfiguration.Clipboard = .off) {
+         clipboard: PlusARDConfiguration.Clipboard = .off, memory: SessionMemory = SessionMemory(),
+         director: MediaDirector? = nil) {
         self.limits = limits
+        self.memory = memory
+        self.director = director
         self.clipboard = clipboard
         self.rfbLimits = rfbLimits
         self.quality = quality
@@ -100,14 +119,54 @@ final class StandardSession: SessionDriver {
         .note(RemoteDiagnostic(code: code, detail: detail))
     }
 
+    /// The session's kind as it is now, with something to say.
+    private func mode(notice: String) -> SessionEffect {
+        .post(.mode(RemoteSessionMode(name: director?.isShowing == true ? MediaDirector.modeName : "Standard",
+                                      isEncrypted: true, notice: notice, videoFailure: memory.now.videoFailure)))
+    }
+
+    /// Lets the director do something, and does what follows from it for
+    /// the rectangles (29.5).
+    private func direct(_ context: SessionContext, _ body: (MediaDirector) -> [SessionEffect]) -> [SessionEffect] {
+        guard let director else { return [] }
+        let (wasShowing, wasReturning) = (director.isShowing, director.isReturning)
+        var effects = body(director)
+        if director.isShowing, !wasShowing {
+            unreadInARow = 0
+            if watching {
+                watching = false
+                effects.append(.cancelTimer(Timer.watchdog))
+            }
+        }
+        if director.isReturning, !wasReturning {
+            // At once: it answers no layout, so the brake has no say.
+            heldArm = true
+            effects += sendHeld(context)
+        }
+        return effects
+    }
+
     // MARK: SessionDriver
 
     func begin(_ context: SessionContext) -> [SessionEffect] {
         guard let list = ClientMessage.setEncodings(context.encodings) else { return [.fail(.internalError)] }
-        return [
-            .flow(.hostDrivesUpdates(canStop: false)),
+        var effects: [SessionEffect] = [.flow(.hostDrivesUpdates(canStop: false))]
+        var wait = limits.firstLayoutWait
+        // A display of the owner's size is asked for in front of all else
+        // (3.1 step 13), and the first layout takes as long as the Mac needs
+        // to make it.
+        if let size = memory.now.displaySize {
+            if let request = DisplayRequest(modes: [DisplayRequest.Mode(pixels: size)]).message(limits: limits) {
+                effects.append(.send(request))
+                lastSizeAt = context.now
+                wait = limits.displayRequestWait
+            } else {
+                effects.append(Self.note("display.badSize", "\(size.width)x\(size.height)"))
+            }
+        }
+        return effects + [
             .send(StandardMessages.allDisplays), .send(ClientMessage.setPixelFormat(context.format)), .send(list),
-            .timer(Timer.firstLayout, afterNanoseconds: limits.firstLayoutWait),
+            .timer(Timer.firstLayout, afterNanoseconds: wait),
         ]
     }
 
@@ -155,8 +214,22 @@ final class StandardSession: SessionDriver {
             watching = false
             effects.append(.cancelTimer(Timer.watchdog))
         }
+        effects += director?.rectangleBegan() ?? []
         return effects + release(context)
     }
+
+    func pictureShown(_ context: SessionContext) -> [SessionEffect] {
+        // Not for one that the Mac sent before it was asked.
+        guard stage == .armed, hadPicture else { return [] }
+        return direct(context) { $0.pictureShown(context) }
+    }
+
+    func heard(_ news: any Sendable, _ context: SessionContext) -> [SessionEffect] {
+        guard let news = news as? MediaDirector.News else { return [] }
+        return direct(context) { $0.heard(news, context) }
+    }
+
+    func ended() { director?.ended() }
 
     func timerFired(_ timer: Int, _ context: SessionContext) -> [SessionEffect] {
         switch timer {
@@ -165,9 +238,18 @@ final class StandardSession: SessionDriver {
         case Timer.displayAnswer where stage == .armed && choicePending:
             // Design 4.3: the session keeps what it shows.
             choicePending = false
+            displayStays()
             let notice = "The Mac did not switch displays"
-            return [Self.note("display.unanswered", notice),
-                    .post(.mode(RemoteSessionMode(name: "Standard", isEncrypted: true, notice: notice)))]
+            return [Self.note("display.unanswered", notice), mode(notice: notice)]
+        case Timer.sizeAnswer where sizePending:
+            // 18.5 step 6: what is shown stays, and a layout that comes later
+            // counts like every other.
+            sizePending = false
+            displayStays()
+            let notice = "The Mac did not change its display"
+            return [Self.note("display.sizeUnanswered", notice), mode(notice: notice)] + askForWaitingSize(context)
+        case Timer.nextSize:
+            return askForWaitingSize(context)
         case Timer.displayAnswer:
             guard case .display = stage else { return [] }
             return [Self.note("display.unanswered", "the Mac did not switch displays")] + hostScaleStep(context)
@@ -195,20 +277,42 @@ final class StandardSession: SessionDriver {
             // Once more, and the count goes on (11.3).
             watchResent = true
             return arm(context, automatic: true) + [.timer(Timer.watchdog, afterNanoseconds: limits.armWatchdog)]
+        case MediaDirector.Timer.rectangle:
+            return director?.noRectangleCame() ?? []
+        case MediaDirector.Timer.nextRound:
+            return direct(context) { $0.nextRoundIsDue(context) }
         default:
             return []
         }
     }
 
+    /// Nothing that was asked for changes the display any more.
+    private func displayStays() {
+        if !choicePending, !sizePending { director?.displayStays() }
+    }
+
     // MARK: The start
 
     private func afterFirstLayout(_ context: SessionContext) -> [SessionEffect] {
-        if let layout, layout.current == nil, layout.displays.count > 1, let main = layout.main {
-            stage = .display(main.id, main.pixelSize)
-            return [.send(StandardMessages.displayChoice(main.id)),
+        if let layout, let first = firstDisplay(of: layout), first.id != layout.current {
+            stage = .display(first.id, first.pixelSize)
+            return [.send(StandardMessages.displayChoice(first.id)),
                     .timer(Timer.displayAnswer, afterNanoseconds: limits.displayAnswerWait)]
         }
         return hostScaleStep(context)
+    }
+
+    /// The display to begin with, or nil for what the layout shows: the one
+    /// the owner chose in the connection before this one, else the main
+    /// display alone when there are several.
+    private func firstDisplay(of layout: DisplayLayout) -> LayoutDisplay? {
+        switch memory.now.choice {
+        case .all: return nil
+        case .one(let id):
+            if let chosen = layout.displays.first(where: { $0.id == id }) { return chosen }
+        case .none: break
+        }
+        return layout.current == nil && layout.displays.count > 1 ? layout.main : nil
     }
 
     private func hostScaleStep(_ context: SessionContext) -> [SessionEffect] {
@@ -254,9 +358,9 @@ final class StandardSession: SessionDriver {
         case ARDNumbers.Encoding.extraKeysyms, ARDNumbers.Encoding.inputSource, ARDNumbers.Encoding.hostModel:
             return [extras(header.encoding, bytes)]
         case ARDNumbers.Encoding.mediaAnnouncement:
-            // No offer goes out yet, so what the Mac says is only noted.
+            // Without a director no offer goes out, and it is only noted.
             let said = bytes.withUnsafeBytes { MediaAnnouncement.read($0, limits: limits) }
-            return [Self.note("media.announcement", "\(said)")]
+            return [Self.note("media.announcement", "\(said)")] + direct(context) { $0.announced(said) }
         case ARDNumbers.Encoding.cursorShape:
             return [.decode(unit)]
         case ARDNumbers.Encoding.pointerPlace:
@@ -317,8 +421,8 @@ final class StandardSession: SessionDriver {
             }
             mainAloneAsked = true
             mainAloneWaiting = size
-            let notice = "This Mac's displays together are too large for this phone; showing the main one"
-            effects.append(.post(.mode(RemoteSessionMode(name: "Standard", isEncrypted: true, notice: notice))))
+            effects.append(mode(notice: "This Mac's displays together are too large for this phone; "
+                                + "showing the main one"))
             if stage != .armed {
                 // The start goes on from the layout that fits; none of its
                 // own waits may arm the session in the old size meanwhile.
@@ -331,6 +435,7 @@ final class StandardSession: SessionDriver {
                 choicePending = false
                 effects.append(.cancelTimer(Timer.displayAnswer))
             }
+            director?.displayWillChange()
             return effects + [.send(StandardMessages.displayChoice(main.id)),
                               .timer(Timer.mainAloneAnswer, afterNanoseconds: limits.displayAnswerWait)]
         }
@@ -342,6 +447,7 @@ final class StandardSession: SessionDriver {
         let same = bytes == lastLayoutBytes
         lastLayoutBytes = bytes
         layout = read
+        director?.layout = read
         // The cursor is drawn smaller with the picture (13.4): the decoder
         // takes the host scale from the layout, after the shapes before it.
         effects.append(.decode(unit))
@@ -362,7 +468,12 @@ final class StandardSession: SessionDriver {
                 choicePending = false
                 effects.append(.cancelTimer(Timer.displayAnswer))
             }
-            return effects + told() + grant() + oweArm(same: same, context)
+            if sizePending {
+                sizePending = false
+                effects.append(.cancelTimer(Timer.sizeAnswer))
+            }
+            effects += told() + grant() + oweArm(same: same, context) + direct(context) { $0.layoutCame(context) }
+            return effects + askForWaitingSize(context)
         }
     }
 
@@ -378,10 +489,54 @@ final class StandardSession: SessionDriver {
         return [.post(.established(capabilities, isAppleHost: true))]
     }
 
-    // MARK: The owner's display choice (17.2; design 4.3)
+    // MARK: The owner's display choice (17.2; design 4.3) and size (18.5)
 
     func ownerRequested(_ request: OwnerRequest, _ context: SessionContext) -> [SessionEffect] {
-        guard case .display(let id) = request, stage == .armed, let layout else { return [] }
+        guard stage == .armed else { return [] }
+        switch request {
+        case .display(let id): return choose(id)
+        case .displaySize(let size): return askForDisplay(size, context)
+        }
+    }
+
+    /// Another display request, or a new connection for a turn. One request
+    /// waits for its answer at a time, and of the sizes asked for meanwhile
+    /// the newest is kept (row 79).
+    private func askForDisplay(_ size: RemotePixelSize, _ context: SessionContext) -> [SessionEffect] {
+        guard let request = DisplayRequest(modes: [DisplayRequest.Mode(pixels: size)]).message(limits: limits) else {
+            return [Self.note("display.badSize", "\(size.width)x\(size.height)")]
+        }
+        guard !sizePending else {
+            sizeWaiting = size
+            return []
+        }
+        sizeWaiting = nil
+        // The framebuffer follows the host scale, and this does not.
+        let shown = layout.flatMap(MediaDirector.videoSize(of:)) ?? context.framebufferSize
+        guard size != shown else { return [] }
+        memory.change { $0.displaySize = size }
+        if shown.width > shown.height && size.width < size.height
+            || shown.width < shown.height && size.width > size.height {
+            return [.fail(ARDFailure(.displayTurns, .hostProved).rfb)]
+        }
+        if let lastSizeAt, context.now < lastSizeAt &+ limits.displayRequestSpacing {
+            sizeWaiting = size
+            return [.timer(Timer.nextSize,
+                           afterNanoseconds: lastSizeAt &+ limits.displayRequestSpacing &- context.now)]
+        }
+        lastSizeAt = context.now
+        sizePending = true
+        director?.displayWillChange()
+        return [Self.note("display.asked", "\(size.width)x\(size.height)"), .send(request),
+                .timer(Timer.sizeAnswer, afterNanoseconds: limits.displayRequestWait)]
+    }
+
+    private func askForWaitingSize(_ context: SessionContext) -> [SessionEffect] {
+        sizeWaiting.map { askForDisplay($0, context) } ?? []
+    }
+
+    private func choose(_ id: UInt32?) -> [SessionEffect] {
+        guard let layout else { return [] }
         // A choice that changes nothing sends nothing.
         guard id != layout.current else { return [] }
         if let id, !layout.displays.contains(where: { $0.id == id }) {
@@ -393,6 +548,8 @@ final class StandardSession: SessionDriver {
             guard mainAloneWaiting == nil else { return [Self.note("display.tooLarge", "all displays")] }
             mainAloneAsked = false
         }
+        memory.change { $0.choice = id.map { .one($0) } ?? .all }
+        director?.displayWillChange()
         choicePending = true
         let message = id.map { StandardMessages.displayChoice($0) } ?? StandardMessages.allDisplays
         return [.send(message), .timer(Timer.displayAnswer, afterNanoseconds: limits.displayAnswerWait)]
@@ -432,6 +589,8 @@ final class StandardSession: SessionDriver {
     /// Row 41: a rectangle that cannot be read; the third in a row with no
     /// picture between ends the session.
     private func unread(_ encoding: Int32) -> [SessionEffect] {
+        // Between two pictures of video none need come.
+        guard director?.isShowing != true else { return [] }
         unreadInARow += 1
         guard unreadInARow >= limits.unreadInARow else { return [] }
         return [failure("\(unreadInARow) rectangles in a row that cannot be read, the last \(encoding)")]
@@ -503,8 +662,9 @@ final class StandardSession: SessionDriver {
             lastArmAt = context.now
         }
         // After the first picture the watchdog counts from the first arm
-        // that no picture has followed; later arms do not restart it.
-        if hadPicture, !watching {
+        // that no picture has followed; later arms do not restart it. No
+        // picture need follow one while video has the screen.
+        if hadPicture, !watching, director?.isShowing != true {
             watching = true
             watchResent = false
             effects.append(.timer(Timer.watchdog, afterNanoseconds: limits.armWatchdog))
