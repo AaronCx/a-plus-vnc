@@ -37,7 +37,7 @@ extension ARDLimits {
 
     private static var waits: [WritableKeyPath<ARDLimits, UInt64>] {
         [\.answerWait, \.proofAnswerWait, \.keyChangeWait, \.firstPictureWait, \.firstLayoutWait,
-         \.displayAnswerWait, \.armWatchdog]
+         \.displayAnswerWait, \.displayRequestWait, \.armWatchdog]
     }
 }
 

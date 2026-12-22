@@ -61,6 +61,9 @@ final class ARDNumbersTests: XCTestCase {
         XCTAssertEqual(limits.mediaAnswerListBytes, 16_384)
         XCTAssertEqual(limits.mediaAnswerListEntries, 64)
         XCTAssertEqual(limits.mediaPortMinimum, 1_024)
+        XCTAssertEqual(limits.displayAnswerWait, 3_000_000_000)
+        XCTAssertEqual(limits.displayRequestWait, 5_000_000_000)
+        XCTAssertEqual(limits.firstLayoutWait, 1_000_000_000)
     }
 
     // MARK: Failures
