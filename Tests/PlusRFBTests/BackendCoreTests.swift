@@ -401,12 +401,13 @@ final class BackendCoreTests: XCTestCase {
     /// A session with a host that greets as a Mac or not, at a port of its
     /// own for each test: the ends are remembered for the whole process.
     private func session(port: Int, greeting: String = "RFB 003.889\n", then streams: [ScriptedStream] = [],
-                         rest: Int, policy: OneRetry? = nil, end: ScriptedStream.Step = .quiet)
+                         rest: Int, clock: HandClock? = nil, policy: OneRetry? = nil, end: ScriptedStream.Step = .quiet)
         -> (WrappedBackend, Recorder, CountingQueue) {
         let bytes = Array(greeting.utf8) + ServerBytes.handshake(width: 4, height: 4).dropFirst(12)
         let queue = CountingQueue([ScriptedStream([.send(bytes), .held, end])] + streams)
         var options = RFBOptions.standard
         options.limits.macRestMilliseconds = rest
+        if let clock { options.clock = { clock.now } }
         let core = BackendCore(configuration: PlusRFBConfiguration(host: "example.invalid", port: port), options: options,
                                makeStream: { () throws(RFBFailure) in try queue.take() }, policy: policy,
                                allowed: RemoteBackendCapabilities(rawValue: .max))
@@ -416,25 +417,94 @@ final class BackendCoreTests: XCTestCase {
         return (backend, recorder, queue)
     }
 
+    /// Turns the main loop for a while in which nothing is to happen.
+    private func letTimePass() {
+        let deadline = Date().addingTimeInterval(0.2)
+        wait { Date() > deadline }
+    }
+
+    /// The clock stands still until the test moves it, so however slow the
+    /// machine is, the rest is over when the test says so.
     func testTheNextConnectionToAMacWaitsAMoment() {
         for letsGo in [false, true] {
             let port = letsGo ? 6001 : 6002
-            var (first, heard, _): (WrappedBackend?, Recorder, CountingQueue) = session(port: port, rest: 300)
+            let clock = HandClock()
+            var (first, heard, _): (WrappedBackend?, Recorder, CountingQueue) = session(port: port, rest: 20, clock: clock)
             first?.connect()
             wait { heard.lines.contains("state connected") }
-            let ended = Date()
             if letsGo { first = nil } else { first?.disconnect() }
-            let (second, recorder, queue) = session(port: port, rest: 300)
+            let (second, recorder, queue) = session(port: port, rest: 20, clock: clock)
             second.connect()
             XCTAssertEqual(recorder.lines, [], "never inside the call")
-            wait { recorder.lines == ["state connecting"] }
-            XCTAssertEqual(queue.asked, [], "the owner hears of it, the Mac does not")
+            letTimePass()
+            XCTAssertEqual(recorder.lines, ["state connecting"])
+            XCTAssertEqual(queue.asked, [], "the owner hears of it, the Mac does not; lets go: \(letsGo)")
+            clock.advance(seconds: 1)
             wait { recorder.lines.contains("state connected") }
-            XCTAssertGreaterThanOrEqual(queue.asked.first?.timeIntervalSince(ended) ?? 0, 0.299, "lets go: \(letsGo)")
             XCTAssertEqual(recorder.lines, ["state connecting", "state connected"])
             second.disconnect()
             wait { recorder.lines.last == "state disconnected(nil)" }
         }
+    }
+
+    /// By the real clock, with what a session has as its limit.
+    func testTheRestIsASecond() {
+        let rest = RFBOptions.standard.limits.macRestMilliseconds
+        let (first, heard, _) = session(port: 6010, rest: rest)
+        first.connect()
+        wait { heard.lines.contains("state connected") }
+        let ended = Date()
+        first.disconnect()
+        let (second, recorder, queue) = session(port: 6010, rest: rest)
+        second.connect()
+        wait { recorder.lines.contains("state connected") }
+        XCTAssertGreaterThanOrEqual(queue.asked.first?.timeIntervalSince(ended) ?? 0, 0.999)
+        second.disconnect()
+    }
+
+    /// Two sessions with one Mac: the second ends while a third connection
+    /// already waits for the first one's rest.
+    func testASessionThatEndsMeanwhileMakesTheRestLonger() {
+        let clock = HandClock()
+        let (one, heardOne, _) = session(port: 6011, rest: 500, clock: clock)
+        let (other, heardOther, _) = session(port: 6011, rest: 500, clock: clock)
+        one.connect()
+        other.connect()
+        wait { heardOne.lines.contains("state connected") && heardOther.lines.contains("state connected") }
+        one.disconnect()
+        let (third, recorder, queue) = session(port: 6011, rest: 500, clock: clock)
+        third.connect()
+        clock.advance(seconds: 1)
+        other.disconnect()
+        let deadline = Date().addingTimeInterval(0.8)
+        wait { Date() > deadline }
+        XCTAssertEqual(queue.asked, [])
+        clock.advance(seconds: 1)
+        wait { recorder.lines.contains("state connected") }
+        XCTAssertEqual(queue.asked.count, 1)
+        third.disconnect()
+    }
+
+    /// The owner closes while the session comes up: the Mac has had one.
+    func testASessionTheOwnerNeverHeardOfCountsToo() {
+        let clock = HandClock()
+        let (first, heard, streams) = session(port: 6012, rest: 20, clock: clock)
+        first.connect()
+        // Without turning the main loop, so the owner has heard nothing.
+        let deadline = Date().addingTimeInterval(10)
+        // Our version, the type, ClientInit and the pixel format: it is up.
+        while streams.first.map({ $0.written.count < 12 + 1 + 1 + 20 }) == true, Date() < deadline { usleep(1_000) }
+        usleep(20_000)
+        first.disconnect()
+        wait { heard.lines.last == "state disconnected(nil)" }
+        XCTAssertFalse(heard.lines.contains("state connected"))
+        let (second, recorder, queue) = session(port: 6012, rest: 20, clock: clock)
+        second.connect()
+        letTimePass()
+        XCTAssertEqual(queue.asked, [])
+        clock.advance(seconds: 1)
+        wait { recorder.lines.contains("state connected") }
+        second.disconnect()
     }
 
     /// Another host, another port of the same one, a Mac that has had its
@@ -470,37 +540,37 @@ final class BackendCoreTests: XCTestCase {
     }
 
     func testTheOwnerEndsTheRestAtOnce() {
-        let (first, heard, _) = session(port: 6008, rest: 200)
+        let clock = HandClock()
+        let (first, heard, _) = session(port: 6008, rest: 20, clock: clock)
         first.connect()
         wait { heard.lines.contains("state connected") }
         first.disconnect()
-        let (second, recorder, queue) = session(port: 6008, rest: 200)
+        let (second, recorder, queue) = session(port: 6008, rest: 20, clock: clock)
         second.connect()
-        wait { recorder.lines == ["state connecting"] }
+        letTimePass()
         second.disconnect()
         wait { recorder.lines.last == "state disconnected(nil)" }
+        clock.advance(seconds: 1)
+        letTimePass()
         XCTAssertEqual(recorder.lines, ["state connecting", "state disconnecting", "state disconnected(nil)"])
-        let deadline = Date().addingTimeInterval(0.4)
-        wait { Date() > deadline }
         XCTAssertEqual(queue.asked, [])
-        XCTAssertEqual(recorder.lines.count, 3)
     }
 
     /// The way back after a session that broke is a new connection as well.
     func testAnAttemptAfterASessionWaitsToo() {
+        let clock = HandClock()
         let bytes = Array("RFB 003.889\n".utf8) + ServerBytes.handshake(width: 4, height: 4).dropFirst(12)
-        let (backend, recorder, queue) = session(port: 6009, then: [ScriptedStream([.send(bytes), .quiet])], rest: 300,
-                                                 policy: OneRetry(), end: .end(.failed("gone")))
-        let first = Date()
+        let (backend, recorder, queue) = session(port: 6009, then: [ScriptedStream([.send(bytes), .quiet])], rest: 20,
+                                                 clock: clock, policy: OneRetry(), end: .end(.failed("gone")))
         backend.connect()
         wait { recorder.lines.contains("state connected") }
-        XCTAssertLessThan(queue.asked[0].timeIntervalSince(first), 0.25)
-        let ended = Date()
         queue.first?.release()
         wait { recorder.lines.filter { $0 == "state connecting" }.count == 2 }
+        letTimePass()
         XCTAssertEqual(queue.asked.count, 1)
+        clock.advance(seconds: 1)
         wait { recorder.lines.filter { $0 == "state connected" }.count == 2 }
-        XCTAssertGreaterThanOrEqual(queue.asked.last?.timeIntervalSince(ended) ?? 0, 0.299)
+        XCTAssertEqual(queue.asked.count, 2)
         backend.disconnect()
         wait { recorder.lines.last == "state disconnected(nil)" }
     }

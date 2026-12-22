@@ -102,6 +102,7 @@ source of the package reads a system pasteboard.
 | 5.7, 32 row 87 (arithmetic off the link, its time not counted) | `Sources/PlusRFB/Session/RFBLink.swift`: the login queue (`compute`, `loginQueue`), which runs a login's arithmetic off the link's queue, so that a close never waits for it |
 | 15.2 (pointer space) | `Sources/PlusRFB/Input/InputEncoder.swift`: `pointerSpace` |
 | 14.2 (modifier keysyms) | `Sources/PlusRFB/Input/InputEncoder.swift`: `AppleKeyMap` |
+| 33.10 (a Mac hangs up right after a session) | `Sources/PlusRFB/BackendCore.swift`: `MacSessions`; `Sources/PlusRFB/Session/RFBLink.swift`: `isUnanswered` |
 
 ## Package rules
 

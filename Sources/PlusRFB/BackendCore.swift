@@ -126,7 +126,8 @@ package final class BackendCore {
     /// Between two such tries, or while a Mac has its rest: there is no
     /// link.
     private var isWaiting = false
-    /// A session with a Mac is up, and its end has not been noted.
+    /// A Mac has taken our login, or a session with it is up, and the end
+    /// has not been noted.
     private var hasMacSession = false
     /// The owner's last mode says that the host is tried again.
     private var saysTryingAgain = false
@@ -165,19 +166,32 @@ package final class BackendCore {
     /// Begins an attempt and tells the owner what it is, both at once, but
     /// a Mac has its rest before the connection is made.
     private func start(_ parts: LinkParts, mode: RemoteSessionMode?, tellsConnecting: Bool) {
-        let rest = MacSessions.rest(before: configuration, at: options.clock(), of: options.limits.macRestMilliseconds)
-        if rest > 0 {
+        let rests = macsRest > 0
+        if rests {
             link = nil
             attempt += 1
         }
-        let delivery = rest > 0 ? makeDelivery() : begin(parts)
+        let delivery = rests ? makeDelivery() : begin(parts)
         if let mode { delivery.post(.mode(mode)) }
         if tellsConnecting { delivery.post(.state(.connecting)) }
-        guard rest > 0 else { return link?.post { $0.start() } ?? () }
-        wait(milliseconds: rest) { core in
-            _ = core.begin(parts)
-            core.link?.post { $0.start() }
+        if rests { beginAfterTheRest(parts) } else { link?.post { $0.start() } }
+    }
+
+    /// Milliseconds the Mac at this address is still to be left alone.
+    private var macsRest: Int {
+        MacSessions.rest(before: configuration, at: options.clock(), of: options.limits.macRestMilliseconds)
+    }
+
+    /// Asks again when the rest is over: another backend's session may have
+    /// ended meanwhile.
+    private func beginAfterTheRest(_ parts: LinkParts) {
+        let rest = macsRest
+        guard rest > 0 else {
+            _ = begin(parts)
+            link?.post { $0.start() }
+            return
         }
+        wait(milliseconds: rest) { $0.beginAfterTheRest(parts) }
     }
 
     /// Calls `body` later, unless the owner has closed or let go by then.
@@ -191,6 +205,13 @@ package final class BackendCore {
                 body(self)
             }
         }
+    }
+
+    /// The Mac has let us in. The owner may have closed before that was
+    /// heard; then the session is over already.
+    private func macSessionBegan() {
+        hasMacSession = true
+        if stage != .open { noteTheEnd() }
     }
 
     /// The session in hand is over, by whichever side.
@@ -331,7 +352,11 @@ package final class BackendCore {
         if case .ended(let failure) = event { return ended(failure) }
         // Kept also when the owner has just closed: what was proved stays
         // proved.
-        if case .hostProved(let digest) = event { return policy?.hostProved(publicKeyDigest: digest) ?? () }
+        if case .hostProved(let digest) = event {
+            macSessionBegan()
+            return policy?.hostProved(publicKeyDigest: digest) ?? ()
+        }
+        if case .established(_, isAppleHost: true) = event { macSessionBegan() }
         // The owner has closed the connection: what it was about to say no
         // longer matters.
         guard stage == .open else { return }
@@ -350,7 +375,6 @@ package final class BackendCore {
             resized(to: size, owner: owner)
         case .established(let granted, let isAppleHost):
             input.isAppleHost = isAppleHost
-            hasMacSession = isAppleHost
             capabilities = granted.intersection(allowed)
         case .cursorWaiting:
             switch delivery?.cursor.take() {
@@ -430,8 +454,7 @@ package final class BackendCore {
         self.wait(milliseconds: wait) { core in
             // An app that slept meanwhile wakes long after the wait.
             guard core.mayTryAgain(in: 0) else { return core.ended(.closedUnanswered) }
-            _ = core.begin(core.parts)
-            core.link?.post { $0.start() }
+            core.beginAfterTheRest(core.parts)
         }
         // Last: the owner may disconnect inside the call.
         saysTryingAgain = true
@@ -525,8 +548,8 @@ package final class BackendCore {
 }
 
 /// When the last session with each Mac ended, for the whole process: the
-/// next connection may be another backend's (rfb.md 19, row 38). One time
-/// for each address that a session was held with.
+/// next connection may be another backend's (rfb.md 19, row 38, for
+/// ard.md 33.10). One time for each address that a session was held with.
 private enum MacSessions {
     private static let ends = Mutex<[String: UInt64]>([:])
 
