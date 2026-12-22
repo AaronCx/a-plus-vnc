@@ -1,0 +1,234 @@
+import Foundation
+import RemoteCore
+import Synchronization
+import XCTest
+@testable import PlusARD
+@testable import PlusRFB
+
+/// What follows the end of video, by the attempt policy alone (docs/protocol/
+/// ard.md 29.5): how long a Mac that cannot be reached is tried, what counts
+/// as a login, and when video may be offered again. The network and its time
+/// are the test's, so that a gap of 40 seconds takes none.
+@MainActor
+final class ARDAttemptsTests: XCTestCase {
+    private final class Clock: Sendable {
+        private let time = Mutex<UInt64>(1_000_000_000_000)
+        /// In milliseconds since the test began.
+        var now: Int {
+            get { Int(time.withLock { $0 } / 1_000_000) - 1_000_000 }
+            set { time.withLock { $0 = UInt64(newValue + 1_000_000) * 1_000_000 } }
+        }
+        var read: @Sendable () -> UInt64 { { self.time.withLock { $0 } } }
+    }
+
+    private struct Bench {
+        let clock = Clock()
+        let attempts: ARDAttempts
+        /// The parts of the connection in hand.
+        var parts: LinkParts
+
+        @MainActor
+        init(_ mode: PlusARDConfiguration.Mode = .automatic) {
+            var options = RFBOptions.standard
+            options.clock = clock.read
+            var configuration = PlusARDConfiguration(host: "example.invalid", mode: mode, highPerformance: true)
+            configuration.mediaProposals = MediaPlay.proposals
+            attempts = ARDAttempts(configuration: configuration, limits: .standard, options: options)
+            parts = attempts.first().0
+            attempts.hostProved(publicKeyDigest: [1])
+        }
+
+        /// Whether a session with these parts would ask for video.
+        var hasVideo: Bool { (parts.makeSession() as? StandardSession)?.director != nil }
+
+        /// The connection in hand has ended. Its successor's pause in
+        /// milliseconds, or the end's error.
+        @MainActor
+        mutating func ended(_ failure: RFBFailure) -> (pause: Int?, error: RemoteBackendError?) {
+            switch attempts.next(after: failure, wasConnected: true) {
+            case .end(let error):
+                return (nil, error)
+            case .attempt(let next, _, let keepsPicture, let pause):
+                XCTAssertTrue(keepsPicture, "\(failure)")
+                parts = next
+                return (pause, nil)
+            }
+        }
+
+        /// Video ends, as the director leaves it behind.
+        @MainActor
+        mutating func videoEnded(_ reason: RemoteSessionMode.VideoFailure = .stopped, mayComeBack: Bool = false)
+            -> (pause: Int?, error: RemoteBackendError?) {
+            attempts.memory.change { ($0.videoFailure, $0.offersVideo) = (reason, mayComeBack) }
+            return ended(ARDFailure(.videoEnded(reason), .hostProved).rfb)
+        }
+
+        /// The Mac's list has been read in the connection in hand.
+        @MainActor
+        func sawTheList() throws {
+            let opening = parts.makeOpening(.standard)
+            _ = opening.consume(Data("RFB 003.889\n".utf8))
+            _ = opening.consume(Data([1, 33]))
+            opening.cancel()
+            XCTAssertEqual(attempts.seen.offered, [33])
+        }
+    }
+
+    // MARK: A gap in the network
+
+    /// How a connection fails while nothing gets through: at once, because the
+    /// device knows that there is no way; or after 15 seconds without an answer
+    /// (rfb.md 19, row 33), and one that is still under way when the network
+    /// comes back gets through.
+    private enum Gap: CaseIterable { case noRoute, lost }
+
+    /// Plays a gap that begins at 0. Returns when the Mac is reached again, or
+    /// nil if the session has ended, and when each try began.
+    private func play(_ gap: Gap, until end: Int) -> (reached: Int?, tries: [Int]) {
+        var bench = Bench()
+        // The receiver's five seconds (29.4).
+        bench.clock.now = 5_000
+        var (pause, error) = bench.videoEnded()
+        // The Mac's rest (rfb.md 19, row 38).
+        var next = bench.clock.now + 1_000
+        var tries: [Int] = []
+        while pause != nil {
+            tries.append(next)
+            let fails = gap == .noRoute ? next : next + 15_000
+            if end <= fails {
+                XCTAssertNil(error)
+                return (max(end, next), tries)
+            }
+            bench.clock.now = fails
+            (pause, error) = bench.ended(.transport(.unreachable(gap == .noRoute ? "No route to host" : "Operation timed out")))
+            next = fails + (pause ?? 0)
+        }
+        XCTAssertEqual(error?.category, .connection)
+        XCTAssertEqual(error?.offersUnencryptedRetry, false)
+        XCTAssertEqual(bench.attempts.logins, 2, "a try that reached nobody is no login")
+        return (nil, tries)
+    }
+
+    /// After 9, 20 and 40 seconds without any network the session goes on,
+    /// some seconds after the network is back at the latest.
+    func testGapsThatStandardSurvivesAreSurvivedAfterVideoToo() throws {
+        for gap in Gap.allCases {
+            for seconds in [6, 9, 20, 40, 45] {
+                let (reached, tries) = play(gap, until: seconds * 1_000)
+                let after = try XCTUnwrap(reached, "\(gap), \(seconds) s: the session has ended")
+                XCTAssertLessThanOrEqual(after - seconds * 1_000, 2_000, "\(gap), \(seconds) s")
+                // One at a time, with a pause between.
+                for (one, two) in zip(tries, tries.dropFirst()) {
+                    XCTAssertEqual(two - one, gap == .noRoute ? 2_000 : 17_000, "\(gap), \(seconds) s")
+                }
+            }
+        }
+    }
+
+    /// And the tries have an end: none begins later than 45 seconds after the
+    /// end of video, which is as long as a connection of Standard's lives
+    /// without its path.
+    func testTheTriesHaveAnEnd() {
+        XCTAssertEqual(RFBLimits.standard.silentPathSeconds, 45)
+        for (gap, count, last) in [(Gap.noRoute, 23, 50_000), (.lost, 3, 40_000)] {
+            let (reached, tries) = play(gap, until: 3_600_000)
+            XCTAssertNil(reached, "\(gap)")
+            XCTAssertEqual(tries.count, count, "\(gap)")
+            XCTAssertEqual(tries.last, last, "\(gap)")
+        }
+    }
+
+    // MARK: Which failure is what
+
+    /// Everything that says no more than that the Mac was not reached. The
+    /// first ones have reached no login, and there can be any number of them.
+    func testWhatIsTriedAgainAndWhatOfItCounts() throws {
+        let unheard: [RFBFailure] = [
+            .transport(.refused), .transport(.unreachable("no route")), .transport(.failed("reset")), .closedUnanswered,
+            .closedDuringHandshake(.version), .closedDuringHandshake(.security), .handshakeTimeout(.version),
+            .handshakeTimeout(.security),
+        ]
+        var bench = Bench()
+        XCTAssertEqual(bench.videoEnded().pause, 0)
+        for failure in unheard + unheard {
+            XCTAssertEqual(bench.ended(failure).pause, 2_000, "\(failure)")
+        }
+        XCTAssertEqual(bench.attempts.logins, 2)
+        XCTAssertFalse(bench.hasVideo)
+        // Behind the Mac's list the owner is asked, and it counts.
+        try bench.sawTheList()
+        XCTAssertEqual(bench.ended(ARDFailure(.silence, .nothingDerivedSent).rfb).pause, 2_000)
+        XCTAssertEqual(bench.attempts.logins, 3)
+        XCTAssertEqual(bench.ended(.transport(.refused)).pause, 2_000, "no list in this one")
+        try bench.sawTheList()
+        let end = bench.ended(ARDFailure(.silence, .nothingDerivedSent).rfb)
+        XCTAssertEqual(end.error?.message, "This Mac did not answer.", "three logins are all there are")
+        XCTAssertEqual(end.error?.offersUnencryptedRetry, false)
+    }
+
+    /// The Mac's word ends it at once, and so does silence behind our proof,
+    /// which can be a refusal that the Mac holds back (5.9).
+    func testWhatIsNotTriedAgain() {
+        for failure in [ARDFailure(.refused, .proofSent), ARDFailure(.accountNotAccepted, .nothingDerivedSent),
+                        ARDFailure(.wrongProof, .proofSent), ARDFailure(.silence, .proofSent),
+                        ARDFailure(.emptyList(reason: nil), .nothingSent), ARDFailure(.notAMac, .nothingSent),
+                        ARDFailure(.credentialMissing, .nothingDerivedSent)] {
+            var bench = Bench()
+            _ = bench.videoEnded()
+            XCTAssertNotNil(bench.ended(failure.rfb).error, "\(failure)")
+        }
+    }
+
+    /// Behind a right proof the way back is over: a network that breaks then
+    /// ends the session as it ends any other, and so it does without video.
+    func testWithoutAnEndOfVideoNothingIsTriedAgain() {
+        var bench = Bench()
+        XCTAssertNotNil(bench.ended(.transport(.unreachable("no route"))).error)
+        bench = Bench()
+        _ = bench.videoEnded()
+        XCTAssertEqual(bench.ended(.transport(.refused)).pause, 2_000)
+        bench.attempts.hostProved(publicKeyDigest: [1])
+        XCTAssertNotNil(bench.ended(.transport(.unreachable("no route"))).error)
+    }
+
+    // MARK: Logins, and video once more
+
+    /// Video that may not come back costs a login, and there are three.
+    func testTheEndOfVideoCountsAndHasAnEnd() {
+        var bench = Bench()
+        XCTAssertTrue(bench.hasVideo)
+        XCTAssertEqual(bench.attempts.logins, 1)
+        for logins in [2, 3] {
+            XCTAssertEqual(bench.videoEnded(.unreadable).pause, 0)
+            XCTAssertEqual(bench.attempts.logins, logins)
+            XCTAssertFalse(bench.hasVideo)
+        }
+        let end = bench.videoEnded(.unreadable)
+        XCTAssertEqual(end.error?.message, "This Mac's encrypted session could not be kept going.")
+        XCTAssertEqual(end.error?.offersUnencryptedRetry, false)
+    }
+
+    /// Video that had worked and stopped comes back as often as that happens,
+    /// and no login is counted for it, also with none left.
+    func testVideoThatWorkedCostsNoLogin() {
+        var bench = Bench()
+        for _ in 0..<20 {
+            XCTAssertEqual(bench.videoEnded(mayComeBack: true).pause, 0)
+            XCTAssertTrue(bench.hasVideo)
+            bench.attempts.hostProved(publicKeyDigest: [1])
+        }
+        XCTAssertEqual(bench.attempts.logins, 1)
+        _ = bench.videoEnded()
+        XCTAssertEqual(bench.attempts.logins, 2)
+        XCTAssertFalse(bench.hasVideo)
+    }
+
+    /// The tries of the way back keep what it was begun for.
+    func testVideoIsStillWantedWhenTheMacWasOutOfReach() {
+        var bench = Bench()
+        _ = bench.videoEnded(mayComeBack: true)
+        XCTAssertEqual(bench.ended(.transport(.unreachable("no route"))).pause, 2_000)
+        XCTAssertTrue(bench.hasVideo)
+        XCTAssertEqual(bench.attempts.logins, 1)
+    }
+}

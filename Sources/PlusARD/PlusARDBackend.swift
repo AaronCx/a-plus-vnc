@@ -27,11 +27,12 @@ import RemoteCore
 /// - With `highPerformance` it offers the Mac video once Standard mode has
 ///   shown a picture, and goes back to Standard mode when there is none or it
 ///   ends. Each change is told with `backend(_:didChangeMode:)`, whose mode
-///   says in `videoFailure` why there is no video. If the Mac sends no
-///   rectangles after video, the backend connects again by itself, which is
-///   told as `.connecting` and `.connected`; the credential is asked for
+///   says in `videoFailure` why there is no video. Once it has made an offer
+///   the way back is a new connection, which the backend makes by itself and
+///   tells as `.connecting` and `.connected`; the credential is asked for
 ///   again, as for every login, and the frame sink keeps the last picture
-///   meanwhile.
+///   meanwhile. While the Mac cannot be reached it goes on trying, for about
+///   45 seconds after the end of video.
 /// - It never sends the phone's clipboard, and passes the Mac's on only with
 ///   `clipboard: .fromMac`.
 @MainActor
@@ -85,8 +86,7 @@ public final class PlusARDBackend: RemoteDesktopBackend {
 
     init(configuration: PlusARDConfiguration, options: RFBOptions, limits: ARDLimits,
          mediaTools: MediaTools = MediaTools(), factory: @escaping RFBLink.StreamFactory) {
-        attempts = ARDAttempts(configuration: configuration, limits: limits, rfbLimits: options.limits,
-                               mediaTools: mediaTools)
+        attempts = ARDAttempts(configuration: configuration, limits: limits, options: options, mediaTools: mediaTools)
         var allowed: RemoteBackendCapabilities = [.updateStatistics, .displayChoice]
         if configuration.clipboard == .fromMac { allowed.insert(.clipboardReceive) }
         let (parts, mode) = attempts.first()

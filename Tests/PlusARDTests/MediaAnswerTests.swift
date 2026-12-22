@@ -45,6 +45,21 @@ final class MediaAnswerTests: XCTestCase {
         return answer
     }
 
+    // MARK: The refusal
+
+    /// 20.7 and 33.15: the Mac's no is known by its first two numbers, 3 and 1.
+    func testARefusalIsKnownByItsTwoNumbers() {
+        XCTAssertEqual(MediaPlay.data(.refusal).count, 20)
+        for bytes in [MediaPlay.data(.refusal), [0, 4, 0, 3, 0, 1], [0, 6, 0, 3, 0, 1, 9, 9]] as [[UInt8]] {
+            XCTAssertEqual(read(bytes), .refusal, "\(bytes.count)")
+            XCTAssertEqual("\(read(bytes))", "refused")
+        }
+        for bytes in [[0, 4, 0, 3, 0, 0], [0, 4, 0, 3, 0, 2], [0, 4, 0, 1, 0, 3], [0, 5, 0, 3, 0, 1], [0, 2, 0, 3],
+                      [0, 0]] as [[UInt8]] {
+            XCTAssertTrue(isUnreadable(bytes), "\(bytes)")
+        }
+    }
+
     // MARK: The first announcement
 
     private static let ports = hex("0024 0001 0001 00000000 17d4 00000001 17d5 00000001") + [UInt8](repeating: 0, count: 16)

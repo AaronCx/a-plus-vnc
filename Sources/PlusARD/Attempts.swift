@@ -26,7 +26,9 @@ final class ListSeen: Sendable {
 /// offer; nothing is offered after our proof went out without a right
 /// proof from the Mac, with an authentication failure, or after too many
 /// rounds; one backend makes at most three logins, at most one of them not
-/// type 33.
+/// type 33. Two kinds do not count: one for a display that turns, and one
+/// behind video that had worked (29.5, row 99), which has a minute of video
+/// in front of it.
 @MainActor
 final class ARDAttempts: AttemptPolicy {
     enum Kind: Equatable {
@@ -45,8 +47,10 @@ final class ARDAttempts: AttemptPolicy {
     /// use too.
     private let rfbLimits: RFBLimits
     private let mediaTools: MediaTools
+    /// The options' clock.
+    private let clock: @Sendable () -> UInt64
     /// What one Standard session leaves for the next.
-    private let memory: SessionMemory
+    let memory: SessionMemory
     private(set) var current: Kind
     private(set) var logins = 1
     private var retried = false
@@ -55,16 +59,20 @@ final class ARDAttempts: AttemptPolicy {
     private var provedHere = false
     /// ... and in the attempt in hand.
     private var provedThisAttempt = false
-    private var seen = ListSeen()
+    /// Video has ended, and no Mac has proved itself since: until this time a
+    /// connection that does not reach it is tried again (29.5, row 98).
+    private var wayBackEnds: UInt64?
+    private(set) var seen = ListSeen()
 
-    init(configuration: PlusARDConfiguration, limits: ARDLimits, rfbLimits: RFBLimits,
+    init(configuration: PlusARDConfiguration, limits: ARDLimits, options: RFBOptions,
          mediaTools: MediaTools = MediaTools()) {
         self.configuration = configuration
         self.mediaTools = mediaTools
+        clock = options.clock
         memory = SessionMemory(displaySize: configuration.displaySize)
         hostRecord = configuration.hostRecord
         self.limits = limits
-        self.rfbLimits = rfbLimits
+        rfbLimits = options.limits
         current = configuration.mode == .vnc ? .plain([ARDNumbers.LoginType.none, ARDNumbers.LoginType.accountLogin])
             : .encrypted
         if case .plain = current { plainTaken = true }
@@ -111,13 +119,14 @@ final class ARDAttempts: AttemptPolicy {
             let basic = isBasic
             let quality = configuration.quality
             let clipboard = configuration.clipboard
-            // Video, unless it has failed in this backend before.
+            // Video, unless it has failed in this backend before. The first
+            // list says nothing of it: the director sends another one with its
+            // first offer (29.5).
             let memory = self.memory
             let tools = mediaTools
             let proposals = configuration.mediaProposals
-            let isVideoWanted = !basic && configuration.highPerformance && memory.now.videoFailure == nil
-            let standard = isVideoWanted && proposals != nil ? ARDNumbers.videoEncodings : ARDNumbers.standardEncodings
-            let encodings = basic ? ARDNumbers.basicEncodings : standard
+            let isVideoWanted = !basic && configuration.highPerformance && memory.now.offersVideo
+            let encodings = basic ? ARDNumbers.basicEncodings : ARDNumbers.standardEncodings
             var dialect = StandardDialect.make(limits: limits, rfbLimits: rfbLimits, clipboard: configuration.clipboard)
             var makeSession: RFBLink.SessionFactory = {
                 StandardSession(limits: limits, rfbLimits: rfbLimits, quality: quality, clipboard: clipboard,
@@ -160,6 +169,7 @@ final class ARDAttempts: AttemptPolicy {
     func hostProved(publicKeyDigest: [UInt8]) {
         provedHere = true
         provedThisAttempt = true
+        wayBackEnds = nil
         let record = PlusARDConfiguration.HostRecord(hasProvedAccount: true, publicKeyDigest: publicKeyDigest)
         guard record != hostRecord else { return }
         hostRecord = record
@@ -183,6 +193,7 @@ final class ARDAttempts: AttemptPolicy {
         }
         // A plain VNC attempt ends the backend with its own sentence.
         guard case .encrypted = current else { return end(failure) }
+        if let wayBackEnds, Self.isOutOfReach(failure) { return tryAgainAfterVideo(failure, until: wayBackEnds) }
         guard let ard = ARDFailure(failure) else {
             // Not one of the opening's or the records': the network, the
             // overall limit, or the session's framer.
@@ -236,7 +247,7 @@ final class ARDAttempts: AttemptPolicy {
         case .noPicture, .session:
             return sessionEnded(failure, listOffers: listOffers)
         case .videoEnded(let reason):
-            return withoutVideo(reason)
+            return afterVideo(reason)
         case .displayTurns:
             // The owner's doing and no login that failed, so it does not
             // count (ard.md 29.5). The size is in the memory.
@@ -270,16 +281,47 @@ final class ARDAttempts: AttemptPolicy {
                                        offersUnencryptedRetry: listOffers))
     }
 
-    /// The rectangles did not come back after video: Standard in a new
-    /// connection, which offers none (ard.md 29.5, step 4 of the way back).
-    /// It is a login like any other.
-    private func withoutVideo(_ reason: RemoteSessionMode.VideoFailure) -> AttemptDecision {
-        guard logins < Self.maximumLogins else {
-            return .end(RemoteBackendError(.connection, message: "This Mac's encrypted session could not be kept going.",
-                                           offersUnencryptedRetry: false))
+    /// Video has ended, or has not come: Standard in a new connection (ard.md
+    /// 29.5). It is a login like any other, unless the session may offer video
+    /// again, because it had worked for long enough.
+    private func afterVideo(_ reason: RemoteSessionMode.VideoFailure) -> AttemptDecision {
+        if !memory.now.offersVideo {
+            guard logins < Self.maximumLogins else {
+                return .end(RemoteBackendError(.connection, message: "This Mac's encrypted session could not be kept "
+                                               + "going.", offersUnencryptedRetry: false))
+            }
+            logins += 1
         }
-        logins += 1
+        wayBackEnds = clock() &+ UInt64(max(0, rfbLimits.silentPathSeconds)) * 1_000_000_000
         return .attempt(parts(.encrypted), mode: mode(.encrypted, notice: reason.notice), keepsPicture: true)
+    }
+
+    /// The connection after video did not reach the Mac: once more after a
+    /// pause, for as long as Standard mode would have outlived the gap in the
+    /// network (29.5, row 98). The owner is told nothing, because nothing has
+    /// changed since the first try. A try that has read the Mac's list has
+    /// begun a login, and the next one counts as one more.
+    private func tryAgainAfterVideo(_ failure: RFBFailure, until end: UInt64) -> AttemptDecision {
+        let counts = seen.offered != nil
+        guard clock() &+ limits.videoReturnPause <= end, !counts || logins < Self.maximumLogins else {
+            // The network's end, so without the offer (4.12).
+            return .end(failure.backendError(host: configuration.host, port: configuration.port))
+        }
+        if counts { logins += 1 }
+        return .attempt(parts(.encrypted), mode: nil, keepsPicture: true,
+                        afterMilliseconds: Int(clamping: limits.videoReturnPause / 1_000_000))
+    }
+
+    /// Nothing a Mac has said to our login ended the attempt: it was not
+    /// found, went away before its list, or fell silent before our proof.
+    private static func isOutOfReach(_ failure: RFBFailure) -> Bool {
+        switch failure {
+        case .transport, .closedUnanswered, .closedDuringHandshake(.version), .closedDuringHandshake(.security),
+             .handshakeTimeout(.version), .handshakeTimeout(.security):
+            return true
+        default:
+            return ARDFailure(failure).map { $0.kind == .silence && $0.progress < .proofSent } ?? false
+        }
     }
 
     /// Row 22: the connection closed, also before the greeting of the

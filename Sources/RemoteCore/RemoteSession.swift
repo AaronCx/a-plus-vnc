@@ -18,7 +18,8 @@ public struct RemoteSessionMode: Sendable, Equatable {
 
     /// Why the session shows no video although it was asked for, for an app
     /// that says so in words of its own. Nil while video is still possible,
-    /// while it runs, and when nobody asked for it.
+    /// while it runs, and when nobody asked for it. Behind video that stopped
+    /// it stays until video is on the screen again, if it comes back.
     public var videoFailure: VideoFailure?
 
     public init(name: String, isEncrypted: Bool, notice: String?, videoFailure: VideoFailure? = nil) {

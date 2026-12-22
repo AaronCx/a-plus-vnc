@@ -23,7 +23,11 @@ import PlusRFB
 /// answered with a layout of what was chosen.
 ///
 /// With a `MediaPlay` it answers media offers as well, and it makes the
-/// display that a display request asks for.
+/// display that a display request asks for. It does then what a real Mac was
+/// seen to do with encoding 1010 (ard.md 33.15): while the client's newest
+/// list has it, no request is answered with a picture; when it has gone from
+/// the list after an offer, a few rectangles come and then none; and the end of
+/// the connection ends the video only if it was listed.
 final class FakeMac: RemoteByteStream, @unchecked Sendable {
     enum Fault: Equatable {
         case none
@@ -130,6 +134,10 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     private var pictures = 0
     // The Standard session's play.
     private var clearList: [Int32] = []
+    /// The newest list, in the clear or in a record.
+    private var list: [Int32] = []
+    /// How many pictures it still sends. Nil: no end is set.
+    private var picturesLeft: Int?
     private var scaleAsked = 1.0
     private var shownDisplay: UInt32?
     /// Displays side by side, numbered from 7; set before the connection.
@@ -188,7 +196,8 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         isWithoutRectangles = !does
     }
 
-    /// Sends a picture that nobody asked for, of its whole screen.
+    /// Sends a picture that nobody asked for, of its whole screen, whatever is
+    /// on the client's list: the test's doing, and not a Mac's.
     func paint() {
         lock.lock()
         defer { lock.unlock() }
@@ -288,8 +297,14 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard !ended else { return }
-        ended = true
+        over()
         if let queue, let handler { queue.async { handler(.ended(.cancelled)) } }
+    }
+
+    /// With the lock held: the connection has ended.
+    private func over() {
+        ended = true
+        if list.contains(1010) { media?.connectionEnded() }
     }
 
     /// Hands what waits to the client, one piece per receive; then the end.
@@ -301,7 +316,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             wanted = 0
             queue.async { handler(.bytes(Data(piece))) }
         } else if closing, outbox.isEmpty {
-            ended = true
+            over()
             let end: RemoteByteStreamEnd = networkBroke ? .failed("the network went away") : .closedByPeer
             queue.async { handler(.ended(end)) }
         }
@@ -401,6 +416,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             let count = Int(inbox[84]) << 8 | Int(inbox[85])
             guard let clear = take(86 + 4 * count) else { return false }
             clearList = (0..<count).map { Int32(bitPattern: UInt32(u32(clear, 86 + 4 * $0))) }
+            list = clearList
             outbox += [0x14, 0, 0, 4, 0, 1, 0, 4]
             switch fault {
             case .noKeyChange: stage = 99; return false
@@ -559,7 +575,9 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     private func answer(_ message: [UInt8]) {
         switch message.first {
         case 2 where message.count >= 4:
-            let list = (0..<(message.count - 4) / 4).map { Int32(bitPattern: UInt32(u32(message, 4 + 4 * $0))) }
+            let hadMedia = list.contains(1010)
+            list = (0..<(message.count - 4) / 4).map { Int32(bitPattern: UInt32(u32(message, 4 + 4 * $0))) }
+            if hadMedia, !list.contains(1010), record.messages.contains(where: { $0.first == 28 }) { picturesLeft = 17 }
             if list.contains(1101) { sendLayout() }
             if list.contains(1010), let media, !hasAnnounced {
                 hasAnnounced = true
@@ -588,7 +606,6 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             picture(width: Int(message[6]) << 8 | Int(message[7]), height: Int(message[8]) << 8 | Int(message[9]))
         case 28:
             guard let media else { return }
-            if media.stopsRectangles { isWithoutRectangles = true }
             // The video does not follow the host scale (24.3).
             let rows = 2 * shownSize.height / (scaleAsked < 1 ? 1 : 2)
             for data in media.offered(message, rows: rows) { sendRectangle(1010, data) }
@@ -660,7 +677,8 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
 
     /// A request: the area asked for, as Raw, from 0, 0.
     private func picture(width: Int, height: Int) {
-        guard fault != .noPicture, !isWithoutRectangles else { return }
+        guard fault != .noPicture, !isWithoutRectangles, !list.contains(1010), picturesLeft != 0 else { return }
+        picturesLeft = picturesLeft.map { $0 - 1 }
         answers += 1
         guard answers != unreadableAnswer else {
             return sendInRecords([0, 0, 0, 1] + [UInt8](repeating: 0, count: 8) + be32(1101))

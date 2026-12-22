@@ -27,10 +27,10 @@ import RemoteCore
 /// are counted; the third in a row with no picture between ends the
 /// session (row 41).
 ///
-/// With a `MediaDirector` the session goes over to video once it shows a
-/// picture, and back when video ends (29.5). While video has the screen,
-/// the watchdog and row 41 rest, because no rectangle need come; everything
-/// else goes on as before.
+/// With a `MediaDirector` the session offers video once it shows a picture,
+/// and ends when video does (29.5). From the first offer on the watchdog and
+/// row 41 rest, because no rectangle comes any more; everything else goes on
+/// as before.
 final class StandardSession: SessionDriver {
     enum Timer {
         static let firstLayout = 1
@@ -63,7 +63,7 @@ final class StandardSession: SessionDriver {
     private let clipboard: PlusARDConfiguration.Clipboard
     private let memory: SessionMemory
     /// Nil when nobody asked for video, or it has failed before.
-    private let director: MediaDirector?
+    let director: MediaDirector?
     private(set) var stage = Stage.firstLayout
     /// The newest layout read.
     private(set) var layout: DisplayLayout?
@@ -125,23 +125,15 @@ final class StandardSession: SessionDriver {
                                       isEncrypted: true, notice: notice, videoFailure: memory.now.videoFailure)))
     }
 
-    /// Lets the director do something, and does what follows from it for
-    /// the rectangles (29.5).
+    /// Lets the director do something. With its first offer rectangles cease
+    /// to count (29.5).
     private func direct(_ context: SessionContext, _ body: (MediaDirector) -> [SessionEffect]) -> [SessionEffect] {
         guard let director else { return [] }
-        let (wasShowing, wasReturning) = (director.isShowing, director.isReturning)
+        let hadOffered = director.hasOffered
         var effects = body(director)
-        if director.isShowing, !wasShowing {
-            unreadInARow = 0
-            if watching {
-                watching = false
-                effects.append(.cancelTimer(Timer.watchdog))
-            }
-        }
-        if director.isReturning, !wasReturning {
-            // At once: it answers no layout, so the brake has no say.
-            heldArm = true
-            effects += sendHeld(context)
+        if director.hasOffered, !hadOffered, watching {
+            watching = false
+            effects.append(.cancelTimer(Timer.watchdog))
         }
         return effects
     }
@@ -214,7 +206,6 @@ final class StandardSession: SessionDriver {
             watching = false
             effects.append(.cancelTimer(Timer.watchdog))
         }
-        effects += director?.rectangleBegan() ?? []
         return effects + release(context)
     }
 
@@ -277,8 +268,6 @@ final class StandardSession: SessionDriver {
             // Once more, and the count goes on (11.3).
             watchResent = true
             return arm(context, automatic: true) + [.timer(Timer.watchdog, afterNanoseconds: limits.armWatchdog)]
-        case MediaDirector.Timer.rectangle:
-            return director?.noRectangleCame() ?? []
         case MediaDirector.Timer.nextRound:
             return direct(context) { $0.nextRoundIsDue(context) }
         default:
@@ -358,9 +347,9 @@ final class StandardSession: SessionDriver {
         case ARDNumbers.Encoding.extraKeysyms, ARDNumbers.Encoding.inputSource, ARDNumbers.Encoding.hostModel:
             return [extras(header.encoding, bytes)]
         case ARDNumbers.Encoding.mediaAnnouncement:
-            // Without a director no offer goes out, and it is only noted.
+            // It is on our list only behind a director's first offer (29.5).
             let said = bytes.withUnsafeBytes { MediaAnnouncement.read($0, limits: limits) }
-            return [Self.note("media.announcement", "\(said)")] + direct(context) { $0.announced(said) }
+            return [Self.note("media.announcement", "\(said)")] + direct(context) { $0.announced(said, context) }
         case ARDNumbers.Encoding.cursorShape:
             return [.decode(unit)]
         case ARDNumbers.Encoding.pointerPlace:
@@ -589,8 +578,8 @@ final class StandardSession: SessionDriver {
     /// Row 41: a rectangle that cannot be read; the third in a row with no
     /// picture between ends the session.
     private func unread(_ encoding: Int32) -> [SessionEffect] {
-        // Between two pictures of video none need come.
-        guard director?.isShowing != true else { return [] }
+        // Once video is offered none that can be read need come between.
+        guard director?.hasOffered != true else { return [] }
         unreadInARow += 1
         guard unreadInARow >= limits.unreadInARow else { return [] }
         return [failure("\(unreadInARow) rectangles in a row that cannot be read, the last \(encoding)")]
@@ -662,9 +651,9 @@ final class StandardSession: SessionDriver {
             lastArmAt = context.now
         }
         // After the first picture the watchdog counts from the first arm
-        // that no picture has followed; later arms do not restart it. No
-        // picture need follow one while video has the screen.
-        if hadPicture, !watching, director?.isShowing != true {
+        // that no picture has followed; later arms do not restart it. Once
+        // video is offered no rectangle need follow one.
+        if hadPicture, !watching, director?.hasOffered != true {
             watching = true
             watchResent = false
             effects.append(.timer(Timer.watchdog, afterNanoseconds: limits.armWatchdog))

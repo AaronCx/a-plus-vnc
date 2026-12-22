@@ -544,13 +544,19 @@ final class FakeMediaMac: Sendable {
         }
     }
 
+    /// Sends nothing from the next turn on. Its thread ends by itself.
+    func end() { state.withLock { $0.isOver = true } }
+
+    /// It has been started, and nothing has ended it.
+    var isSending: Bool { state.withLock { !$0.isOver && $0.ports != nil } }
+
     /// Its thread, if it was started, is over when this returns.
     func stop() {
-        let wasRunning = state.withLock { state in
-            defer { state.isOver = true }
-            return !state.isOver && state.ports != nil
+        let wasStarted = state.withLock { state in
+            defer { (state.isOver, state.ports) = (true, nil) }
+            return state.ports != nil
         }
-        if wasRunning { done.wait() }
+        if wasStarted { done.wait() }
     }
 
     private func turn() -> Bool {

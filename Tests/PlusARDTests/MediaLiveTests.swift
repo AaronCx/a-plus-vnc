@@ -49,8 +49,8 @@ final class MediaLiveTests: XCTestCase {
         }
         let decoder = ScriptedDecoder()
         decoder.answer { ScriptedDecoder.pixels($0) }
-        let tools = MediaTools(loopbackCounts: true, wantedPorts: PerChannel { _ in 0 }, probe: { $0(.yes) },
-                               makeDecoder: decoder.maker, opened: { play.opened($0) })
+        let tools = MediaTools(loopbackCounts: true, wantedPorts: PerChannel { _ in 0 }, macPorts: { play.ports },
+                               probe: { $0(.yes) }, makeDecoder: decoder.maker, opened: { play.opened($0) })
         let settings = MediaLiveSettings(host: "127.0.0.1", port: mac.port,
                                          credential: .usernamePassword(username: "user-q7", password: "pass-w8"),
                                          proposals: MediaPlay.proposals,

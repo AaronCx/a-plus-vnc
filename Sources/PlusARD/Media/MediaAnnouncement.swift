@@ -17,11 +17,13 @@ struct MediaAnswer: Equatable {
 }
 
 /// What a Mac says with encoding 1010, in the data of a rectangle: the ports
-/// it will use, before any offer (20.1), and its answer to an offer (20.7).
+/// it will use, before any offer (20.1), and what it says to an offer (20.7).
 enum MediaAnnouncement: Equatable {
     /// UDP ports of the Mac; nil for one below row 55's bound.
     case ports(sound: UInt16?, picture: UInt16?)
     case answer(MediaAnswer)
+    /// The Mac will not. Known by its first two numbers alone (20.7).
+    case refusal
     /// Another version, or lengths that do not add up: nothing is taken
     /// from it (rows 51 to 53).
     case unreadable(version: UInt32?)
@@ -42,6 +44,8 @@ enum MediaAnnouncement: Equatable {
             return .ports(sound: port(Place.soundPortAt), picture: port(Place.picturePortAt))
         case Place.answerVersion:
             return answer(raw, limits).map { .answer($0) } ?? .unreadable(version: version)
+        case Place.refusalVersion:
+            return .refusal
         default:
             return .unreadable(version: version)
         }
@@ -93,6 +97,8 @@ extension MediaAnnouncement: CustomStringConvertible, CustomDebugStringConvertib
             return "ports \(sound.map { "\($0)" } ?? "none") and \(picture.map { "\($0)" } ?? "none")"
         case .answer(let answer):
             return "\(answer)"
+        case .refusal:
+            return "refused"
         case .unreadable(let version):
             return "unreadable, " + (version.map { "version \($0 >> 16).\($0 & 0xffff)" } ?? "no version")
         }
