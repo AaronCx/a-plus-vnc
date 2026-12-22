@@ -2852,15 +2852,32 @@ colour where the format says is the plain reading. Nor ZRLE after a change of
 format, the zlib picture's pixels, which were not decoded, or another Mac. On
 the Mac we know our format asks for what is there already, so the question of
 a Mac that announces another format and does not follow ours does not arise
-there. One red area on the Mac's screen, looked at, settles what is left.
-(Q59, E11) [own observation, 2026-12-16, our start; inferred; needs our own
-observation]
+there. A red area on the Mac's screen settled what was left: it came out red
+in our format, and green, blue and brown areas as themselves (the table below).
+(Q59, E11) [own observation, 2026-12-16 and 2026-12-22, our start; inferred]
 
-**Colour space.** No source says which colour space the values are in. If they
-are in the space of the Mac's own screen and that is not sRGB, colours come
-out a little wrong when the numbers are taken for sRGB. The first version
-shows them as they come, as PlusRFB does. (Q37, E26) [needs our own
-observation; our choice]
+**Colour space.** On the one Mac measured the values are Display P3, not sRGB.
+A web page with ten areas of known colour filled the Mac's screen, and one
+pixel in the middle of each was read from the surface:
+
+| On the page | Value that came | The same colour, computed for Display P3 |
+|---|---|---|
+| sRGB 255, 0, 0 | 234, 51, 35 | 234, 51, 35 |
+| sRGB 0, 255, 0 | 117, 251, 76 | 117, 251, 76 |
+| sRGB 0, 0, 255 | 0, 0, 245 | 0, 0, 245 |
+| sRGB 200, 120, 40 | 189, 124, 58 | 189, 124, 58 |
+| sRGB 128, 128, 128, and 64, 255 and 0 of each | unchanged | unchanged |
+| Display P3 255, 0, 0 | 255, 0, 0 | 255, 0, 0 |
+| Display P3 0, 255, 0 | 0, 255, 0 | 0, 255, 0 |
+
+Taken for sRGB, strong colours come out duller than on the Mac's screen. The
+same Mac sent the same values to PlusRFB, which speaks plain VNC. Whether
+every Mac converts to Display P3 or each sends the space of its own screen is
+open: this Mac's screen has a profile that gives the same numbers for all
+these colours. A Mac with an sRGB monitor tells the two apart. The surface
+carries the values as they come; their colour space is the business of whoever
+shows them. (Q37, E26) [own observation, 2026-12-22, our start; one M1 laptop
+with macOS 27.3]
 
 ### 12.3 The zlib picture (encoding 6)
 
@@ -8410,7 +8427,7 @@ keeps its row and its number, and says so.
 | Q34 | A2 | Whether one message of ours may run over several records (section 9.5) | nothing: longer text is refused | E34 |
 | Q35 | A2 | What the Mac does when the account that logs in is not the one at its screen. The write-up mentions such a path in passing, in its section 7.1, and says that the Mac picks its login window or a blank screen by looking at the running session (section 7.4) | nothing known | E33 |
 | Q36 | A2 | **Answered in part:** the host scale is answered by a display layout, or by DesktopSize when 1101 is not listed, with the pixel size scaled, and by nothing when neither 1101 nor -223 is; a request that reaches the Mac before the answer brings nothing, and one in the old size sent 0.02 seconds after the host scale was followed by pictures in the new size, most likely because it reached the Mac after the change (sections 17.3 and 33.9). Apple's viewer sent two more scales in one session of High Performance, 0.42685 and 0.426823, and got layouts for them too. Left: in which size positions are counted then | a setting for slow links | E32, done but for the positions |
-| Q37 | A2 | The colour space of the pixel values (section 12.2) | nothing | E26 |
+| Q37 | A2 | **Answered on one Mac:** the pixel values are Display P3 (section 12.2). Left: whether that is so on every Mac or is the space of its own screen | a wrong shade of strong colours on a Mac whose screen is not P3 | E26 |
 | Q38 | A2 | Any way to ask for a curtain (section 7.4) | nothing, if it is left out | question 6 of section 37 |
 | Q39 | A2 | **Answered in part:** the status notice 4 is most likely the Mac's sign of life: it came every 2.1 seconds whenever nothing else had been sent, and once before the key change (sections 3.3 and 10.5). Left: the "promise" of the pasteboard data, and the messages behind the bits 21, 30, 32, 35 and 81 (sections 16.4 and 7.2) | nothing | counting them in real sessions, done for the notices |
 | Q40 | A3 | **Answered in part:** the sizes, shapes and scales of a requested display that a Mac accepts (section 18.4). An upright one is taken as the first request of a session. Left are the limit of an upright one, the smallest size, other scales, and widths that are no multiple of 16 | A3 | E27 |
@@ -8432,7 +8449,7 @@ keeps its row and its number, and says so.
 | Q56 | A4 | Whether media keys must be new in each round (section 22.7) | nothing: ours always are | not needed |
 | Q57 | A5 | The sound: sampling rate, channels, samples per packet, layout of a packet, how it is aligned with the picture (section 28.1). **Seen:** 100 packets sent a second, whose time stamps fit 480 samples at 48 kHz, and four bytes of payload, the same in every packet that was opened, most likely silence | A5 | E44 |
 | Q58 | A1 | **Answered in part:** the list and the key reply do not depend on answering the greeting with 3.889 or with 3.8 (section 4.1). Left is whether anything later does | nothing: we answer 3.889, as was recorded | E1, done for the first part; E5 |
-| Q59 | A2 | **Answered on one Mac, but for a picture looked at:** the Mac announces our own 32-bit format in ServerInit and takes Apple's form with a depth of 32 as well; ZRLE's compact pixel has 3 bytes at our depth of 24 and also at 32, where the RFC asks for 4; the Mac follows SetPixelFormat inside records, and ZRLE in our format has the bytes of red and blue where Raw in that format has them (sections 12.2 and 33.9). Left is whether the byte our format calls red holds red, which nobody looked at; the zlib picture's pixels; ZRLE after a change of format; and other Macs | nothing at our depth of 24 on this Mac; that colours look right, which no check of ours can tell | E6, done for the first part; E10, done for the compact pixel and the order of the bytes; E11 for a picture looked at |
+| Q59 | A2 | **Answered on one Mac:** the Mac announces our own 32-bit format in ServerInit and takes Apple's form with a depth of 32 as well; ZRLE's compact pixel has 3 bytes at our depth of 24 and also at 32, where the RFC asks for 4; the Mac follows SetPixelFormat inside records, and ZRLE in our format has the bytes of red and blue where Raw in that format has them (sections 12.2 and 33.9). The byte our format calls red holds red, in the picture our client keeps (section 12.2). Left are the zlib picture's pixels; ZRLE after a change of format; and other Macs | nothing at our depth of 24 on this Mac | E6, done for the first part; E10, done for the compact pixel and the order of the bytes; E11 for the zlib picture |
 | Q60 | A2 | **Answered:** ServerInit has the size in pixels; the first layout gave the same 2880 by 1800 in pixels and 1440 by 900 as the logical size (sections 7.1 and 17.1). Left is what the 22 bytes in front of the Mac's name are; their six bytes that are not zero changed between two days (section 7.1) | nothing | E10 and E37, done for the size |
 | Q61 | A2 | **Answered in part:** the second rectangle of a display is in the pixels the Mac sends, the first in the logical size, the height comes before the width, and the 2 bytes at offset 20 were 1 with one display (section 17.1). Left: whether x or y comes first, how a negative position is written, and what the flags are, 4 for the Mac's own screen and 5 for a display made for the session | nothing, with one display | E10, done for this; E21 |
 | Q62 | A2 | **Answered in part:** the rectangle 1100 counts in the picture's pixels: at the host scale 0.5 its place was halved (section 13.3). It came together with the cursor shape: right behind the first whole picture in Apple's session and the first large one in our starts that got one, and with no such picture in our two starts that were told no size. Left is whether it is the pointer's place and follows it, and when else it comes | nothing: without it the client draws the pointer where it put it | E10, done for the size; E15, E37 |
@@ -8458,10 +8475,9 @@ observation, 2026-12-13, a whole screen; inferred]
 
 1. E10 with our own list is done on one Mac (section 33.9): it brought the
    first layout once 1101 was listed, Apple's cursor, and ZRLE with the
-   compact pixel and the order of bytes section 12.2 expects. Left of it and
-   of E11: one whole picture with a red area, decoded and looked at by a
-   person (Q59), which can go with the first live run of our client itself. It
-   sends no key and no pointer event.
+   compact pixel and the order of bytes section 12.2 expects, and red is red
+   (Q59, section 12.2). Left of E11: one whole zlib picture, decoded and
+   looked at. It sends no key and no pointer event.
 2. The rest of E37: Apple's viewer through the second relay in a Standard
    session in which the owner types two keys with Option and Command, clicks
    once at a known place, turns the wheel and copies a word (Q19, Q20, Q21,
@@ -8489,7 +8505,6 @@ begun, and these are the facts that its end waits for: [inferred from section
 
 | What is not known | What it holds up | The smallest step |
 |---|---|---|
-| whether the byte our format calls red holds red, in ZRLE and in the zlib picture (Q59). The compact pixel and the order of the bytes are settled on one Mac (section 33.9) | colours that look right; nothing fails without it | look at one decoded picture with a red area in it (E11) |
 | in which size pointer positions are counted (Q19) | every click on a Retina Mac at the full size; at the host scale of Apple's viewer nothing | one click (E13, or E37 with a click) |
 | which keysyms are Option and Command (Q20) | shortcuts. Letters, Control and Shift do not wait for it | each candidate pressed once, with a key viewer in front (E19), or Apple's own seen through the relay (E37) |
 | whether the clipboard comes by itself, and how to ask for it (Q21) | the clipboard from the Mac. The way to it does not wait | watch on, copy one word (E17, or E37) |
@@ -8571,8 +8586,8 @@ observation]
 | E7 | A1 | **First half done on one Mac** (section 33.6): type 30's cipher mode, and that our login is accepted (Q11; rfb.md, section 15.6, row 2). **Left:** the session after it (Q12) | One type 30 login with ECB. Then ClientInit and the messages of step 8; does a key change come, and does the MD5 digest of the secret open it? | a login, by the owner |
 | E8 | A1 | Whether the key changes again (Q10) | A session left open for some hours with the picture moving, counting key changes, with a change of resolution and a lock of the screen in it | a login, and the owner for the lock |
 | E9 | A1 | Section 4.6 (Q14) | The list of any Mac that can be reached with a macOS older than 27 | such a Mac. No account, no login |
-| E10 | A2 | **Its session 4 is done** (sections 33.7 and 33.8), **and so is our own start, on one Mac** (section 33.9): with our list of 13 the first layout came, 1104 and 1100 came, pictures moved, and ZRLE was decoded at both depths, with a compact pixel of 3 bytes and the bytes of red and blue moving as the format moves them; 1101 is what brings the layout. **Left:** a picture with a red area, decoded and looked at, which nobody did; and what sessions 1 to 3 do, which belong to stage A3 (Q18, Q26, Q41, Q59, Q60, Q61, Q62) | What was done: our scratch program with the start of section 3.1, at the host scale 1 and 0.5, at our depth of 24 and at Apple's 32, then one list at a time; pictures kept in memory and compared by arithmetic. Left: the same with a red area on the Mac's screen and one decoded picture looked at by a person; then the three sessions of section 18.3 for stage A3 | login; picture; a Mac with one display, if there is a choice |
-| E11 | A2 | **Done in part** (sections 33.7 to 33.9): 16 and 6 came for a still screen and for a moving one, each in one stream for the session; ZRLE's compact pixel has 3 bytes, and its bytes of red and blue were where Raw had them in the same format. **Left:** a picture looked at, to see that red is red, and the zlib picture's pixels, decoded to the last byte of each picture, which also shows whether a Mac flushes at the end of each one, as rfb.md, section 7.9 needs (Q23, Q26, Q59) | One run each with 16 and with 6 first in the list, a red area on the screen, and one whole picture decoded and looked at | login; any moving picture, with a red area that stays |
+| E10 | A2 | **Its session 4 is done** (sections 33.7 and 33.8), **and so is our own start, on one Mac** (section 33.9): with our list of 13 the first layout came, 1104 and 1100 came, pictures moved, and ZRLE was decoded at both depths, with a compact pixel of 3 bytes and the bytes of red and blue moving as the format moves them; 1101 is what brings the layout. **Left:** what sessions 1 to 3 do, which belong to stage A3 (Q18, Q26, Q41, Q59, Q60, Q61, Q62) | What was done: our scratch program with the start of section 3.1, at the host scale 1 and 0.5, at our depth of 24 and at Apple's 32, then one list at a time; pictures kept in memory and compared by arithmetic. Left: the three sessions of section 18.3 for stage A3 | login; picture; a Mac with one display, if there is a choice |
+| E11 | A2 | **Done in part** (sections 33.7 to 33.9): 16 and 6 came for a still screen and for a moving one, each in one stream for the session; ZRLE's compact pixel has 3 bytes, and its bytes of red and blue were where Raw had them in the same format. Red is red (section 12.2). **Left:** the zlib picture's pixels, decoded to the last byte of each picture, which also shows whether a Mac flushes at the end of each one, as rfb.md, section 7.9 needs (Q23, Q26, Q59) | One run with 6 first in the list, a red area on the screen, and one whole picture decoded and looked at | login; any moving picture, with a red area that stays |
 | E12 | A2 | **Done for the first part** (section 33.8): changes come by themselves after the automatic updates message. **Left:** whether they come without it, on requests alone, and what a slow reader does to them (Q27) | The same session without the message, requests going on; then with it, the client not reading for two seconds, and the largest delay written down | login; any moving picture |
 | E13 | A2 | In which size are pointer positions counted? (Q19) | On a Mac with a Retina screen, click once at the place of a menu in each of the two countings and see which one opens it | login; a Retina display; picture |
 | E14 | A2 | Is section 12.4 right that the first two bytes tell? For 6 and 16, which follow rfb.md instead, no second stream ever began (Q23) | The counts of E11 for encoding 1104, in a session in which the pointer changes shape several times | login |
@@ -8587,7 +8602,7 @@ observation]
 | E23 | A2 | The viewer description's bits: do they stand for message types? (Q33) | The short set of section 7.2 against Apple's set, which our session had, and then without bit 21 alone. Count which messages come, above all whether a message 21 ever does | login |
 | E24 | A2 | The 16-bit picture (Q24) | List 1002 and 0 with a screen that has a red, a green and a blue area. Decompress; is the size twice the pixels? Which byte is first? | login; picture |
 | E25 | A2, optional | Adaptive tiles (Q25) | The captures of section 12.6 | login; pictures made for it; the owner's decision that it is worth the time (question 5 of section 37) |
-| E26 | A2 | Colour space (Q37) | A picture with a known strong red, compared by eye with the Mac's screen | login; somebody in front of the Mac |
+| E26 | A2 | Colour space (Q37). **Done on a Mac with a P3 screen** (section 12.2). **Left:** the same on a Mac with an sRGB monitor | A page with areas of known colour over the whole screen; one pixel of each read from the surface, against the values computed for sRGB, Display P3 and the display's own profile | login; such a monitor |
 | E27 | A3 | Sizes a Mac accepts (Q40). **Done:** 2000 by 1408, lying, and 1408 by 2000, upright, both at scale 2 and with video (section 18.4) | The recorded form with: an upright size of more than 2,160 rows; scale 1; odd numbers; a width that is even and no multiple of 16, with a look at how wide the strips are; 640 by 400; 5120 by 2880. Read the layout that answers each | login |
 | E28 | A3 | Changing the size in mid-session (Q41). **Done with video:** a second request in the recorded form brought a display of exactly the new size when it stayed lying, and a wrong one, 640 by 910 at one pixel a point, when it was to stand up (section 18.5). **Left:** what a turn needs; the way from upright to lying; and all of it without video | Two requests in one session, from 2000 by 1408 to 1408 by 2000, with one change at a time in the second: the changeable form (section 18.3), the older size as a second mode, the largest size large enough for both. Then a request without video. Where is the layout in the stream, what comes after it, how long does it take? | login; picture |
 | E29 | A3 | What a refused or broken request does (Q42), and whether one with an empty free room is taken (section 18.2) | A request with an index too large, in a session that may break; one with zeros in the free room | login |
