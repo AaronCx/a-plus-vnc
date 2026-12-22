@@ -177,6 +177,8 @@ package struct ARDLimits: Sendable, Equatable {
     /// earliest, and how many are tried when the decoder is not available.
     var decoderSessionSpacing: UInt64 = 250_000_000
     var unavailableDecoderTries = 2
+    /// Section 25.2: how long the decoder has for the probe's picture.
+    var decoderProbeWait: UInt64 = 2_000_000_000
 
     package static let standard = ARDLimits()
 }

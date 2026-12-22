@@ -184,11 +184,13 @@ swift build && swift test     # rule 3, on macOS
 xcodebuild -scheme PlusRemote-Package -destination 'platform=iOS Simulator,name=<an installed iPhone>' test
 ```
 
-The tests that decode 4:4:4 video in hardware (`StripDecoderVideoTests`) fail
-on a machine without that hardware. With `PLUSARD_VIDEO_HARDWARE=none` they
-are skipped there with a `::warning` line, as in CI, and `VideoMachineTests`
-fails if the hardware is there after all. So a change to
-`Sources/PlusARD/Media/` is not tested until these tests have run on a Mac.
+The tests that decode 4:4:4 video in hardware (`StripDecoderVideoTests`,
+`DecoderProbeTests`) fail on a machine without that hardware. With
+`PLUSARD_VIDEO_HARDWARE=none` they are skipped there with a `::warning` line,
+as in CI, and `VideoMachineTests` fails if the hardware is there after all.
+So a change to `Sources/PlusARD/Media/` is not tested until these tests have
+run on a Mac. `PLUSARD_MAKE_STRIPS=1 swift test --filter CarriedStripsTests`
+prints the video that the package and the tests carry, made anew.
 
 By hand, before a change to a client's lanes, its decoders or anything the
 two share, the same tests twice more:
