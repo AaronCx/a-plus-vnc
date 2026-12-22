@@ -223,6 +223,33 @@ records cost far less than the link carries: a whole changing picture of
 2.3 MB at the half size (`ard.md` 12.8) takes about 2 ms to open. Neither
 figure is a phone's.
 
+## PlusARD's media packets
+
+Every packet of a High Performance session has its tag checked and is then
+decrypted where it lies (`docs/protocol/ard.md` 22). Sixty large pictures a
+second are about 9,000 packets. `Tests/PlusARDTests/PacketProtectionTests.swift`
+opens 36,000 different ones from four sources, 7 times, and gives the median
+for one packet; only with `PLUSRFB_BENCH=1`:
+
+```sh
+PLUSRFB_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter PacketProtectionTests/testPacketsTimed
+```
+
+Measured on 2026-12-22, at the commit that added the test, on an Apple M4 Mac
+mini with macOS 27.2.1 and Swift 6.4.4 (load average 5 to 8):
+
+| What | Optimised |
+|---|---|
+| opening a media packet of 1,200 bytes | 0.89 µs |
+| opening one of 200 bytes | 0.58 µs |
+
+So 9,000 packets of 1,200 bytes take 8 ms of each second, under one percent of
+a core. Most of it is the tag; the decryption of 1,200 bytes is about 0.1 µs.
+A forged packet costs up to two tags and no decryption (22.5), about 1.5 µs.
+That figure comes from a program of its own and not from the test: XCTest looks
+at the call stack for every error that is thrown, which costs more than the
+packet does.
+
 ## What these figures are not
 
 - Not a device's. An iPhone has other cores, other memory and another
