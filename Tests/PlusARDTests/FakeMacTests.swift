@@ -27,7 +27,7 @@ final class FakeMacTests: XCTestCase {
         client.delegate = watcher
         client.statsSink = watcher.stats
         client.connect()
-        watcher.wait { watcher.stats.updates >= 1 || watcher.end != nil }
+        watcher.wait { (watcher.isConnected && watcher.stats.updates >= 1) || watcher.end != nil }
         XCTAssertTrue(watcher.isConnected, "\(watcher.states)")
         XCTAssertGreaterThanOrEqual(watcher.stats.updates, 1)
         XCTAssertEqual(watcher.requests, 1)
