@@ -155,7 +155,7 @@ final class AppleRecordsTests: XCTestCase {
     }
 
     /// The copy that the cipher read is wiped, all of it, in the memory in
-    /// which it lay, whether or not a record came of it (20.8).
+    /// which it lay, whether or not a record came of it (29.5).
     func testThePlainCopyOfAMessageIsWiped() throws {
         for isFilled in [true, false] {
             let layer = try XCTUnwrap(AppleRecords(keys: try keys(), limits: .standard, random: { buffer in
