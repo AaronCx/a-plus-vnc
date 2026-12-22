@@ -62,6 +62,11 @@ package enum SessionEffect {
     /// the clear. Its bytes are wiped once it is sealed, or when the link
     /// closes before that (docs/protocol/ard.md 29.5).
     case sendSecret(SecretBytes)
+    /// Send another list of encodings. From here on the framer takes what it
+    /// lists and nothing else, and the context has it (docs/protocol/ard.md
+    /// 29.5). Not in answer to an item: a list can change between two pieces of
+    /// the stream only.
+    case listEncodings([Int32])
     /// Call `timerFired` with this number after so long; arming a number
     /// again calls off the earlier one.
     case timer(Int, afterNanoseconds: UInt64)

@@ -105,6 +105,7 @@ source of the package reads a system pasteboard.
 | 29.5 (video and rectangles take turns on one frame sink, in one order) | `Sources/PlusRFB/Session/VideoScreen.swift`: `VideoScreen`, `VideoSlot`; `Sources/PlusRFB/Session/RFBDecoder.swift`: `Showing`, `returnToTheSurface` |
 | 29.5 (when the offer goes out, and what the media says to the session) | `Sources/PlusRFB/Session/SessionDriver.swift`: `pictureShown`, `heard`, `ended`; `Sources/PlusRFB/Session/RFBLink.swift`: `updateWasShown`, `sessionHasNews` |
 | 29.5 (the offer's message holds keys: wiped once it is sealed) | `Sources/PlusRFB/Session/SessionDriver.swift`: `SessionEffect.sendSecret`; `Sources/PlusRFB/Session/ConnectionOpening.swift`: `RecordLayer.seal(_:)` |
+| 10.3, 29.5 (another list of encodings goes out with the first offer, and only from then on is one of them read) | `Sources/PlusRFB/Session/SessionDriver.swift`: `SessionEffect.listEncodings`; `Sources/PlusRFB/Session/FramerDialect.swift`: `onlyWhenListed` |
 | 29.5 (another connection after video keeps the last picture) | `Sources/PlusRFB/BackendCore.swift`: `keepsPicture` of `AttemptDecision.attempt` |
 | 21.5 (what the connection reached, and when its path is direct) | `Sources/PlusRFB/Transport/RemoteByteStream.swift`: `RemoteStreamPath`; `Sources/PlusRFB/Transport/NetworkByteStream.swift`: `learnPath` |
 | 33.10 (a Mac hangs up right after a session) | `Sources/PlusRFB/BackendCore.swift`: `MacSessions`; `Sources/PlusRFB/Session/RFBLink.swift`: `isUnanswered` |

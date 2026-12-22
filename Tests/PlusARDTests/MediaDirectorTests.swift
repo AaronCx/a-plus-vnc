@@ -124,6 +124,7 @@ final class MediaDirectorTests: XCTestCase {
         effects.compactMap { effect in
             switch effect {
             case .send(let bytes): "send \(bytes[0])"
+            case .listEncodings(let list): "list \(list.count) from \(list[0])"
             case .sendSecret(let message): "offer \(message.count)"
             case .timer(let timer, let wait): "timer \(timer) \(wait / 1_000_000)"
             case .cancelTimer(let timer): "cancel \(timer)"

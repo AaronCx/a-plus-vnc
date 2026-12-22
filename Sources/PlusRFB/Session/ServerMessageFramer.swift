@@ -215,7 +215,9 @@ struct ServerMessageFramer {
 
     private let format: RFBPixelFormat
     private let bytesPerPixel: Int
-    private let listed: ListedExtensions
+    /// By the newest list the client has sent. A session can send another one
+    /// (docs/protocol/ard.md 29.5).
+    var listed: ListedExtensions
     private let limits: RFBLimits
     private let ledger: ChunkLedger
     private let dialect: FramerDialect
@@ -620,7 +622,8 @@ struct ServerMessageFramer {
     private mutating func beginRect(_ header: RectHeader, _ emit: (FramedItem) throws(RFBFailure) -> Void,
                                     _ extra: (DialectItem) throws(RFBFailure) -> Void,
                                     inRecord: Bool) throws(RFBFailure) {
-        if let shape = dialect.rectangles[header.encoding] {
+        if let shape = dialect.rectangles[header.encoding],
+           listed.lists(header.encoding) || !dialect.onlyWhenListed.contains(header.encoding) {
             return try beginExtension(header, shape, emit, extra)
         }
         // rfb.md 2.4: a server may use only what the client listed, and

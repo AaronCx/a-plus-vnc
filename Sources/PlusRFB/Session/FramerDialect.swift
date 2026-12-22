@@ -17,8 +17,11 @@ package struct FramerDialect: Sendable {
     /// Message types beyond RFB's four.
     package var messages: [UInt8: MessageShape] = [:]
     /// Encodings beyond PlusRFB's own. A number with a shape here is read
-    /// whether the client listed it or not.
+    /// whether the client listed it or not, unless `onlyWhenListed` has it.
     package var rectangles: [Int32: RectangleShape] = [:]
+    /// Until the client lists one of these it is an unknown encoding
+    /// (docs/protocol/ard.md 10.3).
+    package var onlyWhenListed: Set<Int32> = []
     /// For a rectangle delivered with `setsFramebufferSize`: the size in
     /// pixels its unit names, or nil (docs/protocol/ard.md 17.1).
     package var framebufferSize: @Sendable (_ unit: UnsafeRawBufferPointer) -> RemotePixelSize? = { _ in nil }
