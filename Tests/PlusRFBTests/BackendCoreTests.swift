@@ -1,5 +1,6 @@
 import Foundation
 import RemoteCore
+import Synchronization
 import XCTest
 @testable import PlusRFB
 
@@ -229,10 +230,11 @@ final class BackendCoreTests: XCTestCase {
         }
     }
 
-    private func plainBackend(_ streams: [ScriptedStream], waits: [Int], policy: OneRetry? = nil)
+    private func plainBackend(_ streams: [ScriptedStream], waits: [Int], policy: OneRetry? = nil,
+                              options: RFBOptions = .standard)
         -> (WrappedBackend, Recorder, CountingQueue, RecordingSink) {
         let queue = CountingQueue(streams)
-        var options = RFBOptions.standard
+        var options = options
         options.limits.greetingWaits = waits
         let core = BackendCore(configuration: PlusRFBConfiguration(host: "example.invalid", port: 5999), options: options,
                                makeStream: { () throws(RFBFailure) in try queue.take() }, policy: policy,
@@ -283,6 +285,37 @@ final class BackendCoreTests: XCTestCase {
         XCTAssertEqual(sink.recorded, [.attach, .detach, .attach, .detach, .attach, .detach, .attach, .detach])
     }
 
+    /// A clock that stands still until the test moves it.
+    private final class HandClock: Sendable {
+        private let time = Mutex<UInt64>(1)
+        var now: UInt64 { time.withLock { $0 } }
+        func advance(seconds: UInt64) { time.withLock { $0 += seconds * 1_000_000_000 } }
+    }
+
+    /// A host that takes its time to close: the tries are bounded by the
+    /// time since the first one, not by their number alone. Each attempt of
+    /// the policy's has that time to itself.
+    func testNoTryBeginsAfterTheTimeForThemIsOver() {
+        for (seconds, tries) in [(0, 5), (4, 5), (5, 4), (6, 4), (7, 3), (19, 2), (20, 1)] as [(UInt64, Int)] {
+            let clock = HandClock()
+            var options = RFBOptions.standard
+            options.clock = { clock.now }
+            let policy = OneRetry()
+            let hosts = (0..<10).map { _ in ScriptedStream([.held, Self.closed]) }
+            let (backend, recorder, queue, _) = plainBackend(hosts, waits: [1, 1, 1, 1], policy: policy, options: options)
+            backend.connect()
+            for host in hosts {
+                wait { host.hasOutstandingReceive || recorder.lines.last?.hasPrefix("state disconnected") == true }
+                guard host.hasOutstandingReceive else { break }
+                clock.advance(seconds: seconds)
+                host.release()
+            }
+            wait { recorder.lines.last?.hasPrefix("state disconnected") == true }
+            XCTAssertEqual(queue.asked.count, 2 * tries, "a host that closes after \(seconds) s")
+            XCTAssertEqual(policy.failures, [.closedBeforeGreeting, .closedBeforeGreeting])
+        }
+    }
+
     /// Part of a greeting is an answer, and so is any other end.
     func testOnlyAHostThatSaidNothingIsTriedAgain() {
         for steps: [ScriptedStream.Step] in [[.send(Array("RFB 0".utf8)), Self.closed], [.end(.refused("Connection refused"))],
@@ -298,7 +331,7 @@ final class BackendCoreTests: XCTestCase {
     }
 
     func testTheOwnerEndsTheWaitAtOnce() {
-        let (backend, recorder, queue, sink) = plainBackend([ScriptedStream([Self.closed])], waits: [60_000])
+        let (backend, recorder, queue, sink) = plainBackend([ScriptedStream([Self.closed])], waits: [15_000])
         backend.connect()
         wait { recorder.lines.contains(tryingAgain) }
         let began = Date()

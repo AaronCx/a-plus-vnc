@@ -5024,7 +5024,7 @@ The steps are those of section 3.1.
 | 12 | no display layout within 1 second of the follow-up | goes on with the size of ServerInit and sends no host scale (section 3.1, step 15) |
 | 15 | no layout and no DesktopSize within 3 seconds of the host scale | arms with the size it has; the overlay says that the Mac did not change the size |
 | 17 | no picture within 10 seconds of the first request | the way back of section 29.3 (section 32, row 81) |
-| 1 | the connection closes or is reset before the first byte of the greeting | the same attempt again, for about 13 seconds, on a new host and on one that once accepted 33 alike (section 33.10); then a failure, with no other login and no offer |
+| 1 | the connection closes or is reset before the first byte of the greeting | the same attempt again, four times in 13 seconds if the Mac closes at once and never later than 20 seconds after the first, on a new host and on one that once accepted 33 alike (section 33.10); then a failure, with no other login and no offer |
 | any | the connection closes | a failure of the attempt, with the step it happened in |
 
 (stated) [write-up, section 12, for closing on an empty list, on no usable
@@ -5951,14 +5951,21 @@ was ended matters: until then our client had only the system's cancel (rfb.md
 its first byte has been sent nothing, and nothing of the account is at risk.
 On the loopback address the system reports a host that resets at once as a
 connection that opened and was then reset, in every one of 1,230 tries, so the
-two can be told from a refusal. [scratch check, 2026-12-21, macOS 27.2.1, a host
-of the test's own] The same attempt is made
-again after 1, 2, 4 and 6 seconds (rfb.md 19, row 37), which puts the tries 0,
-1, 3, 7 and 13 seconds after the first. The last wait alone is as long as the
-gap between the last closed door and the first greeting in the table. It
-counts as no login and uses up none of the retries of section 29.2. A
-connection that is refused is not tried again: that is what a Mac with
-Screen Sharing switched off does. [our choice]
+two can be told from a refusal. [scratch check, 2026-12-21, macOS 27.2.1, a
+host of the test's own] The same attempt is made again after 1, 2, 4 and 6
+seconds (rfb.md 19, row 37). With a Mac that closes at once that puts the
+tries 0, 1, 3, 7 and 13 seconds after the first. The last wait alone is as
+long as the gap between the last closed door and the first greeting in the
+table. The table does not say how long the Mac took to close, and a host may
+take its time: the greeting has no limit of its own, only the 20 seconds of
+the whole handshake (rfb.md 19, row 34). So no try begins later than 20
+seconds after the first: against a Mac that closes after 4 seconds there are
+four, 0, 5, 11 and 19 seconds after the first, and the end comes after 23. The
+last try can still take the time to connect and the time of the handshake, 35
+seconds, so 55 in all is the most for one login. It counts as no login and
+uses up none of the retries of section 29.2. A connection that is refused is
+not tried again: that is what a Mac with Screen Sharing switched off does.
+[our choice]
 
 ## 34. Test vectors
 

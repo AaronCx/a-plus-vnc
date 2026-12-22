@@ -144,6 +144,9 @@ package struct RFBLimits: Sendable, Equatable {
     /// Row 37: the waits, in milliseconds, before each new try when a host
     /// closes before its first byte. As many tries as waits.
     package var greetingWaits = [1_000, 2_000, 4_000, 6_000]
+    /// Row 37: and no such try begins later than this many seconds after
+    /// the attempt's first one: a host can take its time to close.
+    var greetingTrySeconds = 20
 
     // MARK: What a test reads
 

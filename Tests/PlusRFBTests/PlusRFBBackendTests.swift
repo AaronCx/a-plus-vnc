@@ -829,8 +829,9 @@ final class PlusRFBBackendTests: XCTestCase {
 
     @MainActor
     func testWithoutAStatisticsSinkTheDecoderReadsNoClock() {
-        // The link reads the clock to pace its requests. The decoder has no
-        // other use for one.
+        // The link reads the clock to pace its requests, and the core when
+        // it begins an attempt, on the main thread. The decoder has no other
+        // use for one.
         let readers = Mutex<Set<String>>([])
         var options = RFBOptions.standard
         options.clock = {
@@ -841,10 +842,10 @@ final class PlusRFBBackendTests: XCTestCase {
         let silent = EngineRun([.send(stream), .end(.closedByPeer)], options: options).connected()
         XCTAssertTrue(silent.waitForEnd())
         XCTAssertTrue(silent.wait { silent.sink.endCount == 1 })
-        XCTAssertEqual(readers.withLock { $0 }, ["plusrfb.link"])
+        XCTAssertEqual(readers.withLock { $0 }, ["com.apple.main-thread", "plusrfb.link"])
         let measured = EngineRun([.send(stream), .end(.closedByPeer)], options: options, measures: true).connected()
         XCTAssertTrue(measured.waitForEnd())
         XCTAssertTrue(measured.wait { measured.sink.endCount == 1 })
-        XCTAssertEqual(readers.withLock { $0 }, ["plusrfb.link", "plusrfb.decode"])
+        XCTAssertEqual(readers.withLock { $0 }, ["com.apple.main-thread", "plusrfb.link", "plusrfb.decode"])
     }
 }
