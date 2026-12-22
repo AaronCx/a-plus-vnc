@@ -108,6 +108,7 @@ source of the package reads a system pasteboard.
 | 10.3, 29.5 (another list of encodings goes out with the first offer, and only from then on is one of them read) | `Sources/PlusRFB/Session/SessionDriver.swift`: `SessionEffect.listEncodings`; `Sources/PlusRFB/Session/FramerDialect.swift`: `onlyWhenListed` |
 | 29.5 (another connection after video keeps the last picture, and is tried again after a pause while the Mac cannot be reached) | `Sources/PlusRFB/BackendCore.swift`: `keepsPicture` and `afterMilliseconds` of `AttemptDecision.attempt`; `Sources/PlusRFB/RFBLimits.swift`: `silentPathSeconds` |
 | 29.2, 29.5 (a network that breaks inside the login is no word of the Mac's) | `Sources/PlusRFB/Session/ConnectionOpening.swift`: `streamBroke`; `Sources/PlusRFB/Session/RFBLink.swift`: `meaning(of:)` |
+| 29.5 (black surfaces of the new connection's start are not shown) | `Sources/PlusRFB/Session/RFBDecoder.swift`: `showsEarlierPicture` |
 | 21.5 (what the connection reached, and when its path is direct) | `Sources/PlusRFB/Transport/RemoteByteStream.swift`: `RemoteStreamPath`; `Sources/PlusRFB/Transport/NetworkByteStream.swift`: `learnPath` |
 | 33.10 (a Mac hangs up right after a session) | `Sources/PlusRFB/BackendCore.swift`: `MacSessions`; `Sources/PlusRFB/Session/RFBLink.swift`: `isUnanswered` |
 

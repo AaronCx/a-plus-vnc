@@ -692,6 +692,26 @@ final class BackendCoreTests: XCTestCase {
         XCTAssertEqual(sink.recorded.filter { $0 == .detach }.count, 1)
     }
 
+    /// The surface of a new connection is black until an update has drawn on it.
+    /// A sink that was left a picture is not told of an update's end before
+    /// that, and one that was left none hears of every end.
+    func testAKeptPictureStaysUntilTheNextConnectionHasDrawn() {
+        let stream = ServerBytes.handshake(width: 4, height: 4) + update([]) + update([])
+            + update([ServerBytes.painted(1, 1, 2, 1, 0x00ff_0000)]) + update([])
+        for keeps in [true, false] {
+            let (backend, recorder, _, sink, _) = brokenSession(
+                then: [ScriptedStream([.send(stream), .quiet])], [.attempt(.plain, mode: nil, keepsPicture: keeps)])
+            let before: [RecordingSink.Call] = keeps ? [] : [.end, .end]
+            let expected = [.attach, .change(width: 4, height: 4)] + before
+                + [.update(x: 1, y: 1, width: 2, height: 1), .end, .end]
+            wait { sink.recorded.suffix(2) == [.end, .end] && sink.recorded.contains(expected[expected.count - 3]) }
+            let again = sink.recorded.lastIndex(of: .attach) ?? 0
+            XCTAssertEqual(Array(sink.recorded[again...]), expected, "keeps: \(keeps)")
+            backend.disconnect()
+            wait { recorder.lines.last == "state disconnected(nil)" }
+        }
+    }
+
     /// An attempt that is not to keep it takes it away, and one that keeps it
     /// has nothing to do with the next session's end.
     func testAPictureIsKeptOnlyUntilTheNextSession() {

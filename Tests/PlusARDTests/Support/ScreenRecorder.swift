@@ -34,6 +34,9 @@ final class ScreenRecorder: RemoteFrameSink, @unchecked Sendable {
     private var isInVideo = false
     /// Behind the end of video: the whole surface has not been named yet.
     private var owesTheWhole = false
+    /// The source took the place of one that had shown something, and has drawn
+    /// nothing yet.
+    private var owesAPicture = false
     private var seen = Shown.nothing
     private var videoPictures = 0
     private var last: RemoteVideoPicture?
@@ -84,6 +87,7 @@ final class ScreenRecorder: RemoteFrameSink, @unchecked Sendable {
 
     func attach(source: AnyObject) {
         locked {
+            owesAPicture = self.source != nil && seen != .nothing
             self.source = source
             calls.append(.attach)
             surface = nil
@@ -106,6 +110,7 @@ final class ScreenRecorder: RemoteFrameSink, @unchecked Sendable {
             guard note(.update(x, y, width, height), source) else { return }
             if isInVideo { wrong.append("a rectangle during video") }
             if surface !== self.surface { wrong.append("a rectangle of an unknown surface") }
+            owesAPicture = false
             if x == 0, y == 0, width == surface.pixelWidth, height == surface.pixelHeight { owesTheWhole = false }
         }
     }
@@ -115,6 +120,7 @@ final class ScreenRecorder: RemoteFrameSink, @unchecked Sendable {
             guard note(.end, source) else { return }
             if isInVideo { wrong.append("an update during video") }
             if owesTheWhole { wrong.append("the surface came back without its whole area") }
+            if owesAPicture { wrong.append("a surface that nobody has drawn on") }
             guard let surface else { return wrong.append("an update without a surface") }
             let shade = surface.withReadAccess { $0.load(as: UInt8.self) }
             seen = .surface(width: surface.pixelWidth, height: surface.pixelHeight, shade: shade)

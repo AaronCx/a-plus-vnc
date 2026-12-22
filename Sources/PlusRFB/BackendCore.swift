@@ -289,7 +289,8 @@ package final class BackendCore {
 
     private func makeDelivery() -> Delivery {
         let attempt = self.attempt
-        let delivery = Delivery(frameSink: frameSink, statsSink: statsSink) { [weak self] event in
+        let delivery = Delivery(frameSink: frameSink, statsSink: statsSink, keepsPicture: keepsPicture) {
+            [weak self] event in
             // The main queue keeps the order of each lane's events.
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated { self?.receive(event, attempt: attempt) }

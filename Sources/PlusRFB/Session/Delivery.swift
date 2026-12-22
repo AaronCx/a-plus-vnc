@@ -78,6 +78,9 @@ final class StopFlag: Sendable {
 struct Delivery: Sendable {
     let frameSink: (any RemoteFrameSink)?
     let statsSink: (any RemoteStatsSink)?
+    /// The frame sink keeps what an earlier attempt has shown, until this one
+    /// has a picture.
+    let keepsPicture: Bool
     /// Passed to the frame sink with every call.
     let source = FrameSource()
     let stop = StopFlag()
@@ -89,10 +92,11 @@ struct Delivery: Sendable {
     /// it. Holds the backend weakly.
     let post: @Sendable (BackendEvent) -> Void
 
-    init(frameSink: (any RemoteFrameSink)?, statsSink: (any RemoteStatsSink)?,
+    init(frameSink: (any RemoteFrameSink)?, statsSink: (any RemoteStatsSink)?, keepsPicture: Bool = false,
          post: @escaping @Sendable (BackendEvent) -> Void) {
         self.frameSink = frameSink
         self.statsSink = statsSink
+        self.keepsPicture = keepsPicture
         self.post = post
     }
 }

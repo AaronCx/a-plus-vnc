@@ -103,6 +103,23 @@ final class WayBackTests: XCTestCase {
         }
     }
 
+    /// Between the last picture of video and the first one of the new
+    /// connection the sink is given no surface to show, which would be black
+    /// (`RemoteFrameSink`, call 7): the layouts before it are updates too.
+    func testNothingIsShownBeforeTheFirstPictureOfTheNewConnection() throws {
+        let session = VideoSession(limits: Self.limits)
+        session.connectWithVideo()
+        cut(session)
+        session.wait { $0.macs.count == 2 && $0.watcher.states.last == .connected && $0.screen.isShowingSurface }
+        let calls = session.screen.recorded
+        let begin = try XCTUnwrap(calls.lastIndex(of: .attach))
+        let first = try XCTUnwrap(calls[begin...].firstIndex { if case .update = $0 { true } else { false } })
+        XCTAssertFalse(calls[begin..<first].contains(.end), "\(calls[begin...first])")
+        guard case .surface(_, _, let shade) = session.screen.shown else { return XCTFail("no surface") }
+        XCTAssertNotEqual(shade, 0, "black")
+        session.finish()
+    }
+
     /// The Mac's word on the login ends the way back as it ends any other
     /// connection, at once.
     func testWhatTheMacSaysToTheLoginEndsTheWayBack() {
