@@ -298,6 +298,18 @@ final class PlusARDBackendTests: XCTestCase {
         XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false)
     }
 
+    /// A break is no close: where the Mac's silence would be its word on the
+    /// account, the network's says nothing (5.9).
+    func testTheNetworkInsideTheLoginIsNoWordOfTheMacs() {
+        for moment in FakeMac.Moment.allCases {
+            let (macs, watcher, _, _) = run([.networkBreaks(moment)])
+            XCTAssertEqual(macs.all.count, 1, "\(moment)")
+            XCTAssertEqual(watcher.end??.category, .connection, "\(moment)")
+            XCTAssertEqual(watcher.end??.message, "Could not reach example.invalid: the network went away.", "\(moment)")
+            XCTAssertEqual(watcher.end??.offersUnencryptedRetry, false, "\(moment)")
+        }
+    }
+
     func testABadRecordBeforeTheFirstPictureIsTriedOnceMore() {
         let (macs, watcher, _, _) = run([.badRecord(0), .badRecord(0)])
         XCTAssertEqual(macs.all.count, 2)

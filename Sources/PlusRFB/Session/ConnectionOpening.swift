@@ -23,8 +23,12 @@ package protocol ConnectionOpening: AnyObject {
     func credentialArrived(_ credential: CredentialBytes?) -> Result<[OpeningAction], RFBFailure>
     /// What a `.compute` came to.
     func computed(_ result: any OpeningComputationResult) -> Result<[OpeningAction], RFBFailure>
-    /// What it means that the stream ended here.
+    /// What it means that the host closed or reset the stream here.
     func streamEnded() -> RFBFailure
+    /// The stream broke here, and not by the host's doing: what the host had
+    /// already begun to say against us, or nil when it had said nothing, and
+    /// then the failure is the network's (rfb.md 3.12, ard.md 29.2).
+    func streamBroke() -> RFBFailure?
     /// What it means that the step in hand waited longer than `waitLimit`.
     func timeIsUp() -> RFBFailure
     /// Where the opening is, in the words a person is told when the host
@@ -37,6 +41,11 @@ package protocol ConnectionOpening: AnyObject {
     /// The link is closing, for the owner or for a failure: every secret
     /// the opening holds is wiped now, not when the link lets go of it.
     func cancel()
+}
+
+extension ConnectionOpening {
+    /// For an opening that reads no refusal piece by piece.
+    package func streamBroke() -> RFBFailure? { nil }
 }
 
 /// What an opening asks the link to do.

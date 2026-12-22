@@ -81,6 +81,28 @@ final class WayBackTests: XCTestCase {
         session.finish()
     }
 
+    /// A network that breaks again inside the login says nothing about the
+    /// account: the login is made once more, wherever the first one was. The
+    /// Mac refuses the offer here, so that no silence has to be waited for.
+    func testALoginThatTheNetworkBreaksIsMadeAgain() {
+        var habits = Habits()
+        (habits.replies, habits.sendsVideo) = ([.refusal], false)
+        for moment in FakeMac.Moment.allCases {
+            let session = VideoSession(habits, limits: Self.limits, makeMac: {
+                FakeMac(fault: $0 == 1 ? .networkBreaks(moment) : .none)
+            })
+            session.connect("\(moment)") {
+                $0.macs.count == 3 && $0.watcher.states.last == .connected && $0.screen.recorded.last == .end
+            }
+            XCTAssertEqual(session.watcher.states, [.connecting, .connected, .connecting, .connected], "\(moment)")
+            XCTAssertEqual(session.failure, .notOffered, "\(moment)")
+            // It is asked behind the Mac's key.
+            XCTAssertEqual(session.watcher.requests, moment == .beforeItsKey ? 2 : 3, "\(moment)")
+            XCTAssertFalse(session.screen.recorded.contains(.detach), "\(moment)")
+            session.finish()
+        }
+    }
+
     /// The Mac's word on the login ends the way back as it ends any other
     /// connection, at once.
     func testWhatTheMacSaysToTheLoginEndsTheWayBack() {

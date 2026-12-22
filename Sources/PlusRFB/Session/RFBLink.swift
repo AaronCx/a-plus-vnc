@@ -324,8 +324,12 @@ package actor RFBLink {
             // Closed or reset: how a host ends a connection it has not
             // answered says nothing more about it (ard.md 33.10).
             return .failed(.closedUnanswered)
-        case (.failed(let reason), .handshake), (.reset(let reason), .handshake):
-            // A refusal that was already on its way is the better answer.
+        case (.failed(let reason), .handshake):
+            // A refusal that was already on its way is the better answer. A
+            // network that breaks is no close, which can be a host's word on
+            // the login (rfb.md 3.12, ard.md 29.2).
+            return .failed(opening.streamBroke() ?? .transport(.failed(reason)))
+        case (.reset(let reason), .handshake):
             let found = opening.streamEnded()
             if case .closedDuringHandshake = found { return .failed(.transport(.failed(reason))) }
             return .failed(found)

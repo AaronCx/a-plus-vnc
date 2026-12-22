@@ -355,6 +355,14 @@ struct HandshakeMachine {
         return [.send(reply.encrypted + reply.clientPublic)]
     }
 
+    /// The host has said no, and its reason is not all here.
+    var isReadingARefusal: Bool {
+        switch state {
+        case .reasonLength, .reason: return true
+        default: return false
+        }
+    }
+
     /// What the stream ending means in the state the machine is in. The
     /// machine has failed with it from then on.
     mutating func streamEnded() -> RFBFailure {

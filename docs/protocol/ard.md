@@ -6614,6 +6614,7 @@ The steps are those of section 3.1.
 | 17 | no picture within 10 seconds of the first request | the way back of section 29.3 (section 32, row 81) |
 | 1 | the connection closes or is reset before the first byte of the greeting | the same attempt again, four times in 13 seconds if the Mac closes at once and never later than 20 seconds after the first, on a new host and on one that once accepted 33 alike (section 33.10); then a failure, with no other login and no offer |
 | any | the connection closes | a failure of the attempt, with the step it happened in |
+| any | the network breaks, which the system tells apart from a close and from a reset by the other side | a failure of the connection, in the network's own words. It is never taken for a word of the Mac's: where a close would mean "refused" or "not understood", a break means nothing |
 
 (stated) [write-up, section 12, for closing on an empty list, on no usable
 type, on a broken login message, on a result other than 0 and on a bad record;
