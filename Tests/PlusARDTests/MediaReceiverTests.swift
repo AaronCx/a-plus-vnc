@@ -598,6 +598,49 @@ final class MediaReceiverTests: XCTestCase {
 
     // MARK: The end
 
+    /// The flows are closed to what comes from the moment `end` is called,
+    /// although the receiver's queue is busy, and packets wait there already.
+    func testTheEndClosesTheFlowsAtOnce() throws {
+        let decoder = ScriptedDecoder()
+        decoder.answer { ScriptedDecoder.pixels($0) }
+        let session = try Session(film: Self.blank, limits: Self.veryPatient, screen: Screen(sums: false), make: decoder.maker)
+        XCTAssertTrue(session.wait { $0.screen.record.shown.count >= 3 })
+        session.mac.stop()
+        let ports = session.ports
+        let goOn = Self.hold(session.receiver)
+        let before = MediaChannel.allCases.map { session.receiver.flowCounts($0).packets }
+        // On the loopback a packet is in the other socket when `send` returns.
+        session.mac.picture.send([1], to: ports.picture)
+        session.mac.sound.send([1], to: ports.sound)
+        // In front of the end on the queue, and it reads what waits (21.5).
+        session.receiver.keepDisplay()
+        session.receiver.end()
+        goOn()
+        session.receiver.queue.sync {}
+        XCTAssertEqual(MediaChannel.allCases.map { session.receiver.flowCounts($0).packets }, before)
+        for flow in MediaChannel.allCases {
+            XCTAssertTrue(Self.wait { LoopbackSocket.descriptors(port: ports[flow]).isEmpty }, "\(flow)")
+        }
+        session.end()
+    }
+
+    /// 27, item 5: a further round waits for the first picture of the one in
+    /// front of it. With the end its keys are wiped like all others.
+    func testTheEndWipesTheKeysOfARoundThatWaits() throws {
+        let decoder = ScriptedDecoder()
+        let session = try Session(film: Self.blank, limits: Self.veryPatient, make: decoder.maker)
+        XCTAssertTrue(session.wait { _ in decoder.inside > 0 })
+        let keys = MediaMac.Keys(seed: 5).offered
+        func bytes() -> [UInt8] { [keys.soundUp, keys.soundDown, keys.pictureUp, keys.pictureDown].flatMap(\.bytes) }
+        session.receiver.begin(MediaReceiver.Round(keys: keys, size: Self.tallSize, names: nil))
+        session.receiver.queue.sync {}
+        XCTAssertTrue(bytes().contains { $0 != 0 }, "it does not wait")
+        session.receiver.end()
+        session.receiver.queue.sync {}
+        XCTAssertTrue(bytes().allSatisfy { $0 == 0 })
+        session.end()
+    }
+
     /// At whatever moment: nothing is told any more, and both ports are free
     /// again.
     func testTheEndAtEveryMoment() throws {

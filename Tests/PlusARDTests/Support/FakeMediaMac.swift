@@ -189,6 +189,8 @@ struct MediaMac {
     private(set) var requests = 0
     /// Datagrams under an identifier it does not listen to.
     private(set) var strangers = 0
+    /// When datagrams under the keys of the offer before came.
+    private(set) var underOldKeys: [UInt64] = []
     /// Requests to another source than the first of its video.
     private(set) var misdirected = 0
     private(set) var problems: [String] = []
@@ -393,7 +395,7 @@ struct MediaMac {
         guard let (plain, number) = open(bytes, openers[flow]) else {
             // The client changes its keys with the first packet under the
             // new ones.
-            if let old = oldOpeners, open(bytes, old[flow]) != nil { return }
+            if let old = oldOpeners, open(bytes, old[flow]) != nil { return underOldKeys.append(time) }
             return complain("a report that fails its check")
         }
         // Some come out of order, and none twice.

@@ -299,21 +299,44 @@ final class MediaRulesTests: XCTestCase {
         XCTAssertEqual(time, (run.requests.first?.time ?? 0) + 10_000, accuracy: 5)
         XCTAssertEqual(run.needless, [])
 
-        // An answer that comes late, but comes, begins the ten seconds anew:
-        // here from the moment at which its last strip is given up.
+        // An answer that comes late, but comes, begins the ten seconds anew,
+        // although its key strip lacks a packet and nothing can be shown.
         let late = session { mac in
             mac.standsStill = { $0 > MediaRun.begin + Self.second }
             mac.answers = { $0 == 13 ? 40 * Self.ms : nil }
         }
         late.road = run.road
         late.road.fate = { datagram, time in
-            guard case .strip(_, let place, _, _, let isKey) = datagram.label else { return .arrives }
-            return time > MediaRun.begin + 980 * Self.ms && place == (isKey ? 3 : 1) ? .lost : .arrives
+            guard case .strip(_, let place, let piece, _, let isKey) = datagram.label else { return .arrives }
+            return time > MediaRun.begin + 980 * Self.ms && (isKey ? place == 0 && piece == 1 : place == 1) ? .lost : .arrives
         }
         let (end, last) = try XCTUnwrap(failure(late, until: 25 * Self.second))
         XCTAssertEqual(last, .stopped)
         let answered = try XCTUnwrap(late.requests.dropFirst(13).first?.time)
-        XCTAssertEqual(end, answered + 10_250, accuracy: 25)
+        XCTAssertEqual(end, answered + 10_055, accuracy: 20)
+    }
+
+    /// An answer that begins late and takes its time is an answer all the
+    /// same: while it comes in, nothing is asked for again (26.3, item 3).
+    func testAnAnswerThatIsComingInIsWaitedFor() {
+        let run = session { mac in
+            mac.film = Film.made(pictures: 600, groups: 4, bytes: 90, keyBytes: 1_200)
+            mac.pieceBytes = 100
+            mac.standsStill = { $0 > MediaRun.begin + Self.second }
+            mac.answers = { _ in 500 * Self.ms }
+        }
+        run.road = Road { datagram, time in
+            guard case .strip(let picture, let place, let piece, _, let isKey) = datagram.label,
+                  time > MediaRun.begin + Self.second / 2 else { return .arrives }
+            return isKey ? .late(UInt64(piece) * 40 * Self.ms) : picture == 45 && place == 1 ? .lost : .arrives
+        }
+        run.run(until: 5 * Self.second)
+        check(run)
+        XCTAssertEqual(run.requests.count, 1)
+        XCTAssertTrue(run.isUpToDate)
+        // It did take longer than row 92 waits for one that does not come.
+        XCTAssertGreaterThan((run.lastShown?.time ?? 0) - MediaRun.begin,
+                             UInt64(run.requests.first?.time ?? 0) * Self.ms + 700 * Self.ms)
     }
 
     /// The same on a moving one: row 68's two seconds.
@@ -616,6 +639,41 @@ final class MediaRulesTests: XCTestCase {
         XCTAssertTrue(run.isUpToDate)
     }
 
+    /// From the decoder's trouble on, what it still has inside is not shown:
+    /// not before the next key picture is given to it, and not after that.
+    func testWhatIsInTheDecoderWhenItIsInTroubleIsNotShown() {
+        let run = session { $0.answers = { _ in 60 * Self.ms } }
+        run.decodingTime = 150 * Self.ms
+        run.at(2 * Self.second) { run in run.act { run, _ in run.rules.decoderIsInTrouble(at: run.now) } }
+        run.run(until: 5 * Self.second)
+        XCTAssertEqual(run.allProblems, [])
+        XCTAssertEqual(run.requests.count, 1)
+        XCTAssertTrue(run.isUpToDate)
+        let behind = run.shown.first { $0.time > MediaRun.begin + 2 * Self.second }
+        XCTAssertEqual(behind?.picture.isKey, true)
+        // The key picture was in the decoder while others were still inside.
+        XCTAssertLessThan((behind?.picture.time ?? .max) - MediaRun.begin, 2_150 * Self.ms)
+    }
+
+    /// While a loss is known, the decoder's trouble changes nothing: the
+    /// pictures from before the loss that are still inside are good.
+    func testTroubleDuringAKnownLossHidesNothing() {
+        let run = session()
+        run.decodingTime = 150 * Self.ms
+        run.road = Self.losing { if case .strip(100, 1, _, _, _) = $0 { true } else { false } }
+        // Picture 100 leaves at 1,867 ms. The next one shows the loss, and
+        // the wait for the packet is over 50 ms later.
+        run.at(1_945 * Self.ms) { run in
+            XCTAssertEqual(run.rules.counts.keyPicturesAsked, 1)
+            run.act { run, _ in run.rules.decoderIsInTrouble(at: run.now) }
+        }
+        run.run(until: 5 * Self.second)
+        check(run)
+        XCTAssertEqual(run.requests.count, 1)
+        XCTAssertEqual(Array(run.shown.prefix(100).map(\.picture.number)), Array(0..<100))
+        XCTAssertTrue(run.isUpToDate)
+    }
+
     /// But when no picture follows, it was the key picture itself (row 94).
     func testAKeyPictureThatFailsIsAskedForAgain() {
         let run = session { mac in
@@ -651,6 +709,49 @@ final class MediaRulesTests: XCTestCase {
         let (end, second) = try XCTUnwrap(failure(later))
         XCTAssertEqual(second, .unreadable)
         XCTAssertEqual(end, 4_300, accuracy: 60)
+    }
+
+    /// The pictures that a decoder has not answered for are remembered up to
+    /// what it can hold (row 69), however long it is silent.
+    func testPicturesInTheDecoderAreRememberedUpToABound() {
+        var limits = ARDLimits.standard
+        limits.firstVideoPictureWait = 600 * Self.second
+        let run = session(limits: limits)
+        run.isDecoderGone = true
+        for step in 1...50 {
+            run.run(until: UInt64(step) * 100 * Self.ms)
+            XCTAssertLessThanOrEqual(run.rules.picturesGiven, 72)
+        }
+        XCTAssertEqual(run.rules.picturesGiven, 72)
+        check(run)
+    }
+
+    /// Behind the last action nothing changes and nothing is due, whoever has
+    /// still something to say.
+    func testNothingBehindTheEnd() throws {
+        let run = session()
+        run.decodingTime = 200 * Self.ms
+        run.run(until: 2 * Self.second)
+        let inside = try XCTUnwrap(run.mac.last)
+        var actions: [MediaRules.Action] = []
+        run.rules.fail(.flowEnded(.picture, .cancelled), &actions)
+        XCTAssertEqual(actions.count, 1)
+        XCTAssertNil(run.rules.deadline)
+        let counts = run.rules.counts
+        actions = []
+        XCTAssertEqual(run.rules.decoded(inside.timeStamp, at: run.now, &actions), .drop)
+        run.rules.decoderIsInTrouble(at: run.now)
+        run.rules.displayChanges(true, at: run.now)
+        run.rules.answered(at: run.now)
+        for (_, datagram) in run.mac.send(until: run.now + Self.second) {
+            run.rules.receive(FlowPacket(bytes: datagram.bytes, arrival: run.now), on: datagram.flow, &actions)
+        }
+        run.rules.pass(to: run.now + 60 * Self.second, &actions)
+        run.rules.fail(.stopped, &actions)
+        XCTAssertEqual(actions.count, 0)
+        XCTAssertNil(run.rules.deadline)
+        XCTAssertEqual(run.rules.counts, counts)
+        XCTAssertEqual(run.rules.picturesGiven, 0)
     }
 
     // MARK: A new size
@@ -712,6 +813,48 @@ final class MediaRulesTests: XCTestCase {
         }
     }
 
+    /// The Mac needs a second to begin with the new keys. Until then the old
+    /// video is shown, and the reports go out under the keys the Mac has; from
+    /// its first new packet on under the new ones. And once the first new strip
+    /// has gone to the decoder, nothing under the old keys is believed.
+    func testBothSetsOfKeysHaveTheirTime() {
+        let run = session()
+        let old = PerChannel { PacketMaker(mediaKey: run.mac.keys.down[$0]) }
+        let new = MediaMac.Keys(seed: 99)
+        let source = run.mac.firstSource
+        /// A report of the old video, far ahead of all others.
+        func late(_ number: UInt32, _ flow: MediaChannel, _ run: MediaRun) -> Bool {
+            let sender = PacketMaker.bytes(UInt64(flow == .picture ? source : run.mac.soundSource), 4)
+            let bytes = old[flow].report([0x80, 200, 0, 6] + sender + [UInt8](repeating: 0, count: 20), number: number)
+            let before = run.rules.counts
+            run.act { $0.rules.receive(FlowPacket(bytes: bytes, arrival: $0.now), on: flow, &$1) }
+            let after = run.rules.counts
+            XCTAssertEqual(after.reports + after.refused, before.reports + before.refused + 1)
+            return after.reports > before.reports
+        }
+        run.at(2 * Self.second) { run in
+            let round = MediaReceiver.Round(keys: new.offered, size: RemotePixelSize(width: 128, height: 192), names: nil)
+            run.act { $0.rules.begin(round, at: $0.now, &$1) }
+        }
+        run.at(2_900 * Self.ms) { run in
+            XCTAssertTrue(run.isUpToDate)
+            XCTAssertEqual(run.shown.count, run.due.last.map { $0.number + 1 })
+            for flow in MediaChannel.allCases { XCTAssertTrue(late(1_000, flow, run)) }
+        }
+        run.at(3 * Self.second) { $0.mac.restart(film: .long, seed: 77, at: $0.now, keys: new) }
+        run.at(3_500 * Self.ms) { run in
+            XCTAssertEqual(run.shown.filter(\.isFirst).count, 2)
+            for flow in MediaChannel.allCases { XCTAssertFalse(late(1_001, flow, run)) }
+        }
+        run.run(until: 6 * Self.second)
+        check(run)
+        XCTAssertEqual(run.requests.count, 0)
+        XCTAssertTrue(run.isUpToDate)
+        // A report that was under way when the Mac began anew.
+        XCTAssertTrue(run.mac.underOldKeys.allSatisfy { $0 < MediaRun.begin + 3_030 * Self.ms }, "\(run.mac.underOldKeys)")
+        XCTAssertGreaterThanOrEqual(run.mac.heard.filter { $0.time > MediaRun.begin + 3_030 * Self.ms }.count, 4)
+    }
+
     /// The new offer names us in another way, and a report of the old video,
     /// which still has the old names, comes behind it. The key picture is
     /// asked for under the new one.
@@ -742,21 +885,27 @@ final class MediaRulesTests: XCTestCase {
         XCTAssertEqual(run.shown.filter(\.isFirst).count, 2)
     }
 
+    /// Without its first strip nothing of the new video has gone to the
+    /// decoder, and the old round is still there. The request goes out under
+    /// the new keys all the same: the Mac has begun to use them.
     func testANewSizeWithItsKeyPictureLost() {
-        let run = session()
-        run.at(2 * Self.second) { [self] run in
-            run.act { run, _ in run.rules.displayChanges(true, at: run.now) }
-            resize(run, RemotePixelSize(width: 128, height: 192), seed: 77)
+        for lost in [0, 2] {
+            let run = session()
+            run.at(2 * Self.second) { [self] run in
+                run.act { run, _ in run.rules.displayChanges(true, at: run.now) }
+                resize(run, RemotePixelSize(width: 128, height: 192), seed: 77)
+            }
+            run.road = Road { datagram, time in
+                guard case .strip(_, lost, _, _, true) = datagram.label else { return .arrives }
+                return time > MediaRun.begin + 2 * Self.second && time < MediaRun.begin + 2_200 * Self.ms ? .lost : .arrives
+            }
+            run.run(until: 5 * Self.second)
+            check(run)
+            XCTAssertEqual(run.requests.count, 1, "\(lost)")
+            XCTAssertTrue(run.isUpToDate, "\(lost)")
+            XCTAssertEqual(run.shown.filter(\.isFirst).count, 2, "\(lost)")
+            XCTAssertTrue(run.mac.underOldKeys.allSatisfy { $0 < MediaRun.begin + 2_115 * Self.ms }, "\(run.mac.underOldKeys)")
         }
-        run.road = Road { datagram, time in
-            guard case .strip(_, 2, _, _, true) = datagram.label else { return .arrives }
-            return time > MediaRun.begin + 2 * Self.second && time < MediaRun.begin + 2_200 * Self.ms ? .lost : .arrives
-        }
-        run.run(until: 5 * Self.second)
-        check(run)
-        XCTAssertEqual(run.requests.count, 1)
-        XCTAssertTrue(run.isUpToDate)
-        XCTAssertEqual(run.shown.filter(\.isFirst).count, 2)
     }
 
     /// Row 74.
@@ -826,8 +975,14 @@ final class MediaRulesTests: XCTestCase {
             resize(run, RemotePixelSize(width: 128, height: 192), seed: 77)
         }
         run.at(4 * Self.second) { [self] run in
+            let replaced = PacketMaker(mediaKey: run.mac.keys.down.picture)
             run.mac.isSilent = { _ in false }
             resize(run, RemotePixelSize(width: 128, height: 256), seed: 78)
+            // Its keys are gone: nobody will send anything under them.
+            let refused = run.rules.counts.refused
+            let bytes = replaced.report([0x80, 200, 0, 6] + [UInt8](repeating: 1, count: 24), number: 1)
+            run.act { $0.rules.receive(FlowPacket(bytes: bytes, arrival: $0.now), on: .picture, &$1) }
+            XCTAssertEqual(run.rules.counts.refused, refused + 1)
         }
         run.run(until: 6 * Self.second)
         check(run)
@@ -941,6 +1096,25 @@ final class MediaRulesTests: XCTestCase {
             XCTAssertTrue(run.hasShownAll, name)
             XCTAssertEqual(run.requests.count, 0, name)
             XCTAssertEqual(run.rules.counts.refused + run.rules.counts.repeated, 400, name)
+        }
+    }
+
+    /// Row 71, with the header of 12 bytes and the tag of 10. The picture's
+    /// packets may be longer.
+    func testTheSizeOfAPacketOfSound() {
+        let run = session()
+        run.run(until: 500 * Self.ms)
+        for (flow, bytes, isTaken) in [(.sound, 2_048, true), (.sound, 2_049, false), (.picture, 2_049, true)]
+            as [(MediaChannel, Int, Bool)] {
+            var header = PacketMaker.header(source: 0x77, sequence: 1)
+            header[1] = flow.payloadType
+            let packet = PacketMaker(mediaKey: run.mac.keys.down[flow])
+                .media(header, [UInt8](repeating: 0x5a, count: bytes - 22), rollover: 0)
+            XCTAssertEqual(packet.count, bytes)
+            let before = run.rules.counts
+            run.act { $0.rules.receive(FlowPacket(bytes: packet, arrival: $0.now), on: flow, &$1) }
+            XCTAssertEqual(run.rules.counts.packets - before.packets, isTaken ? 1 : 0, "\(flow) \(bytes)")
+            XCTAssertEqual(run.rules.counts.refused - before.refused, isTaken ? 0 : 1, "\(flow) \(bytes)")
         }
     }
 
