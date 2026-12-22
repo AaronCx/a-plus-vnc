@@ -6,6 +6,9 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusRFB` and `PlusARD`: of several events sent right before
+  `disconnect()`, such as the releases of three held keys, all reach the
+  host. Before, those that still waited for an earlier write were dropped.
 - `PlusARD`: `chooseDisplay(nil)` on a Mac whose displays together are too
   large shows the main display again, with the notice that says so, every time
   it is chosen. Before, the session ended and took the way back when the main

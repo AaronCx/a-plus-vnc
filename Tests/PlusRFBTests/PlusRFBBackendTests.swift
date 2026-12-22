@@ -610,6 +610,29 @@ final class PlusRFBBackendTests: XCTestCase {
         }
     }
 
+    /// The releases of held keys, sent right before `disconnect()`: all of
+    /// them leave, in order, while an earlier write is still on its way.
+    @MainActor
+    func testWhatWaitsWhenTheOwnerClosesStillLeaves() throws {
+        for chunking in EngineRun.fourWays {
+            // The host takes the client's first write and nothing after it.
+            let run = EngineRun([.send(ServerBytes.handshake(width: 8, height: 8)), .quiet], chunking: chunking,
+                                acknowledgesSends: false).connected()
+            XCTAssertTrue(run.wait { run.delegate.states.contains(.connected) })
+            run.settle()
+            XCTAssertEqual(run.stream.writes.count, 1)
+            let backend = try XCTUnwrap(run.backend)
+            for key: RemoteKeysym in [.tab, .escape, .return] { backend.key(key, down: false) }
+            backend.disconnect()
+            XCTAssertTrue(run.waitForEnd())
+            XCTAssertEqual(run.delegate.end, .some(nil))
+            XCTAssertEqual(Array(run.stream.written.suffix(24)),
+                           hex("04 00 0000 0000ff09") + hex("04 00 0000 0000ff1b") + hex("04 00 0000 0000ff0d"))
+            XCTAssertEqual(run.stream.writes.count, 2, "one write for all that waited")
+            XCTAssertEqual(run.stream.sendsAfterTheEnd, 0)
+        }
+    }
+
     @MainActor
     func testAHostThatNeverReadsEndsTheConnection() {
         for chunking in EngineRun.fourWays {

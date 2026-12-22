@@ -86,6 +86,28 @@ final class PlusARDBackendTests: XCTestCase {
         XCTAssertEqual(watcher.end, .some(nil))
     }
 
+    /// Keys let go right before `disconnect()`, while an earlier write is
+    /// still on its way: each leaves in a record of its own, and the Mac
+    /// opens them in order.
+    func testWhatWaitsWhenTheOwnerClosesStillLeavesInRecords() {
+        for mode in [PlusARDConfiguration.Mode.standardBasic, .standard] {
+            let (macs, watcher, backend, _) = run([.none], mode: mode, until: { $0.isConnected && $0.stats.updates >= 1 })
+            XCTAssertTrue(watcher.isConnected, "\(watcher.states)")
+            let mac = macs.all[0]
+            mac.holdUp()
+            backend.key(.tab, down: true)
+            watcher.wait { mac.seen.last == hex("04 01 0000 0000ff09") }
+            let before = mac.seen.count
+            for key: RemoteKeysym in [.tab, .escape, .return] { backend.key(key, down: false) }
+            backend.disconnect()
+            watcher.wait { watcher.end != nil }
+            XCTAssertEqual(watcher.end, .some(nil))
+            // A request for the next picture may have waited with them.
+            XCTAssertEqual(mac.seen.dropFirst(before).filter { $0.first == 4 },
+                           [hex("04 00 0000 0000ff09"), hex("04 00 0000 0000ff1b"), hex("04 00 0000 0000ff0d")])
+        }
+    }
+
     // MARK: Before our proof
 
     func testNotAMacOnANewHostGoesToPlainVNCAndOnAProvedOneEndsWithTheOffer() {
