@@ -186,6 +186,80 @@ final class MediaAnswerTests: XCTestCase {
         XCTAssertEqual(answer.sound?.mediaBlob.count, 142)
     }
 
+    // MARK: The packed part alone
+
+    /// What a Mac sends for a stream when the offer had no entry about the
+    /// remote end: bytes that begin as a new zlib stream does.
+    static func bare(_ count: Int) -> [UInt8] { [0x78, 0xda] + [UInt8](repeating: 0x53, count: count - 2) }
+
+    func testABlockCanBeThePackedPartAlone() throws {
+        let answer = try answered(Self.answer(Self.bare(145), Self.bare(187)))
+        XCTAssertEqual(answer.sound, MediaAnswer.Stream(mediaBlob: Self.bare(145), endpointInfo: nil))
+        XCTAssertEqual(answer.picture, MediaAnswer.Stream(mediaBlob: Self.bare(187), endpointInfo: nil))
+        XCTAssertEqual("\(answer)", "answer, options 1, sound 145 bytes, picture 187 bytes")
+        // Each block says for itself what it is.
+        let list = try Self.binary(Self.sound)
+        let mixed = try answered(Self.answer(list, Self.bare(289)))
+        XCTAssertEqual(mixed.sound?.endpointInfo?.count, 37)
+        XCTAssertNil(mixed.picture?.endpointInfo)
+        XCTAssertEqual("\(mixed)", "answer, options 1, sound 142 and 37 bytes, picture 289 bytes")
+        XCTAssertNil(try answered(Self.answer([], Self.bare(187))).sound)
+        XCTAssertNil(try answered(Self.answer(Self.bare(145), [])).picture)
+    }
+
+    /// Our own proposals' packed parts are such streams too, at whatever
+    /// level they were packed; what is inside is not looked at.
+    func testAnyBeginningThatZlibTakesIsAPackedPart() throws {
+        let other = Self.bare(200)
+        for second in [0x01, 0x5e, 0x9c, 0xda] as [UInt8] {
+            XCTAssertFalse(isUnreadable(Self.answer([0x78, second, 1], other)), "78 \(second)")
+        }
+        let own = try ReadProposal(try XCTUnwrap(MediaProposals.own()).sound).packed
+        XCTAssertEqual(try answered(Self.answer(own, other)).sound?.mediaBlob, own)
+        // The two bytes alone are a beginning with nothing behind it.
+        XCTAssertFalse(isUnreadable(Self.answer([0x78, 0xda], other)))
+    }
+
+    func testABlockThatIsNeitherSaysNothing() throws {
+        let good = Self.bare(187)
+        let list = try Self.binary(Self.sound)
+        let bad: [(String, [UInt8])] = [
+            ("one byte", [0x78]), ("text", Array("AUDIO".utf8)), ("zeros", [UInt8](repeating: 0, count: 145)),
+            ("a message that is not packed", hex("08 01 10 01 1a 10")), ("a check that does not hold", [0x78, 0xdb, 1]),
+            ("the two bytes the other way round", [0xda, 0x78, 1]), ("gzip", hex("1f 8b 08 00 00 00")),
+            ("a list without its first byte", Array(list.dropFirst())), ("part of the list's word", Array(list[..<7])),
+            ("the list's word in another version", Array("bplist01".utf8) + list[8...]),
+            ("a list that is cut off", Array(list.dropLast())), ("a packed part that begins late", [0] + good),
+        ]
+        for (what, block) in bad {
+            XCTAssertTrue(isUnreadable(Self.answer(block, good)), "\(what), for the sound")
+            XCTAssertTrue(isUnreadable(Self.answer(good, block)), "\(what), for the picture")
+        }
+        let answer = Self.answer(Self.bare(145), good)
+        for count in answer.indices { XCTAssertTrue(isUnreadable(Array(answer[..<count])), "cut at \(count)") }
+        // One block's byte given to the other: the second begins wrongly.
+        for step in [1, 255] as [UInt8] {
+            var moved = answer
+            moved[11] &+= step
+            moved[13] &-= step
+            XCTAssertTrue(isUnreadable(moved), "moved by \(step)")
+        }
+    }
+
+    func testAPackedPartIsBoundLikeAList() {
+        var limits = ARDLimits.standard
+        XCTAssertEqual(limits.mediaAnswerListBytes, 16 * 1_024)
+        limits.mediaAnswerListBytes = 187
+        XCTAssertFalse(isUnreadable(Self.answer(Self.bare(145), Self.bare(187)), limits))
+        XCTAssertTrue(isUnreadable(Self.answer(Self.bare(145), Self.bare(188)), limits))
+        XCTAssertTrue(isUnreadable(Self.answer(Self.bare(188), Self.bare(145)), limits))
+        let most = ARDLimits.standard.mediaAnswerListBytes
+        XCTAssertFalse(isUnreadable(Self.answer(Self.bare(most), Self.bare(most))))
+        XCTAssertTrue(isUnreadable(Self.answer(Self.bare(most + 1), Self.bare(most))))
+    }
+
+    // MARK: The list
+
     func testOnlyABinaryListIsRead() throws {
         let good = try Self.binary(Self.picture)
         for format in [PropertyListSerialization.PropertyListFormat.xml] {
@@ -212,6 +286,11 @@ final class MediaAnswerTests: XCTestCase {
         } else {
             XCTFail("no answer read")
         }
+        // The other form.
+        let bare = read(Self.answer([0x78, 0xda] + Array("mac-name".utf8), [0x78, 0xda] + Array("mac-place".utf8)))
+        XCTAssertEqual("\(bare)", "answer, options 1, sound 10 bytes, picture 11 bytes")
+        texts += ["\(bare)", String(reflecting: bare)]
+        dump(bare, to: &dumped)
         texts.append(dumped)
         for text in texts {
             XCTAssertFalse(text.contains("mac-"), text)

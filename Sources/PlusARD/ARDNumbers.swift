@@ -240,6 +240,8 @@ enum ARDNumbers {
         /// answer's (20.7), and what else is in an answer's.
         static let mediaBlobName = "avcMediaStreamNegotiatorMediaBlob"
         static let endpointInfoName = "avcMediaStreamOptionRemoteEndpointInfo"
+        /// How a property list in Apple's binary form begins.
+        static let listWord = Array("bplist00".utf8)
     }
 
     /// What our own proposals say (20.6). What the numbers without a name of

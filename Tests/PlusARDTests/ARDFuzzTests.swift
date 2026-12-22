@@ -299,6 +299,8 @@ final class ARDFuzzTests: XCTestCase {
                 var items: [String: Any] = [ARDNumbers.MediaExchange.mediaBlobName: bytes(400),
                                             ARDNumbers.MediaExchange.endpointInfoName: bytes(40)]
                 for index in 0..<Int(random.next() % 20) { items["other \(index)"] = index % 2 == 0 ? bytes(9) : index }
+                // Or the packed part alone, without a list around it.
+                if random.next() % 3 == 0 { return [0x78, 0xda] + [UInt8](bytes(400)) }
                 return (try? MediaAnswerTests.binary(items)) ?? []
             }
             let lists = (list(), list())
