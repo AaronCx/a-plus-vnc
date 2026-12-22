@@ -42,11 +42,15 @@ package has to decide.
 High Performance session, and a throwaway client of ours gave the Mac the
 proposals of that recording back, with keys of its own: it was sent up to
 sixty pictures a second, which were decoded, and the Mac made it a display of
-the size it asked for (sections 33.11 and 33.12). What stage A4 still lacks is
-the packed part inside the two proposals (section 20.6), which our client
-cannot make itself yet. All of this is one pair of Macs in one night. [own
-capture, 2026-12-22, Apple's viewer in a High Performance session; own
-observation, 2026-12-22, our first High Performance sessions; inferred]
+the size it asked for (sections 33.11 and 33.12). An hour later the same
+program found out under which identifier the Mac listens to it, that a session
+already running goes over to video, and what a second display request does
+(section 33.13). What stage A4 still lacks is the packed part inside the two
+proposals (section 20.6), which our client cannot make itself yet. All of this
+is one pair of Macs in one night. [own capture, 2026-12-22, Apple's viewer in
+a High Performance session; own observation, 2026-12-22, our first High
+Performance sessions; own observation, 2026-12-22, our later High Performance
+sessions; inferred]
 
 ## How to read these notes
 
@@ -69,14 +73,16 @@ sentence that introduces a list or a table covers the whole of it too.
   as sources on 2026-12-13, read for section 5 on 2026-12-16. "Appendix A" in
   place of a section number is an appendix of the RFC. Section 36 says which
   other standards were allowed with them and wait for later stages.
-- Three more are about High Performance. `[own capture, 2026-12-22, Apple's
+- Four more are about High Performance. `[own capture, 2026-12-22, Apple's
   viewer in a High Performance session]` is the recording of section 33.11, a
   whole session through the relay of section 33.8, and `[own observation,
   2026-12-22, Apple's viewer straight to a Mac]` is the session of the same
   section that went past the relay, of which we have the byte counts and what
   the logs of both Macs said. `[own observation, 2026-12-22, our first High
   Performance sessions]` are the seven sessions of our own program in section
-  33.12. All of them were made in one night with one pair of Macs: the second
+  33.12, and `[own observation, 2026-12-22, our later High Performance
+  sessions]` are those of section 33.13, with the same program about an hour
+  after. All of them were made in one night with one pair of Macs: the second
   Mac of section 33.1, with an M1 and macOS 27.3, was watched from the first,
   with an M4 and macOS 27.2.1, over Wi-Fi.
 - Ten notes of our own come up again and again.
@@ -205,10 +211,12 @@ observation, 2026-12-16, our start; rfb.md, section 18.8]
 On 2026-12-22 High Performance was added, with the same Mac: two sessions of
 Apple's viewer, one of them through our relay, and seven of our own program,
 whose video was decoded; one of the pictures was looked at, and it was right
-and sharp (sections 33.11 and 33.12). Again no key, no pointer event and no
-clipboard text of ours was sent. [own capture, 2026-12-22, Apple's viewer in a
-High Performance session; own observation, 2026-12-22, Apple's viewer straight
-to a Mac; own observation, 2026-12-22, our first High Performance sessions]
+and sharp (sections 33.11 and 33.12). A second round with the same program
+followed (section 33.13). Again no key, no pointer event and no clipboard text
+of ours was sent. [own capture, 2026-12-22, Apple's viewer in a High
+Performance session; own observation, 2026-12-22, Apple's viewer straight to a
+Mac; own observation, 2026-12-22, our first High Performance sessions; own
+observation, 2026-12-22, our later High Performance sessions]
 
 ### 1.2 The words for how sure the write-up is
 
@@ -304,7 +312,7 @@ observation, 2026-12-16, our automatic updates and own observation,
 
 If one of these is wrong, the client does not work, or works and shows the
 wrong thing. All of them are to be confirmed on a real Mac. Rows 1 to 10, 12,
-13, 16, 21, 25 to 31 and 35 have been, on one Mac and as far as the rows or
+13, 16, 21, 25 to 32 and 35 have been, on one Mac and as far as the rows or
 the sections they name say, and rows 14, 15, 19, 20, 22 to 24, 34 and 36 in
 part. [our choice for the list]
 
@@ -331,8 +339,8 @@ part. [our choice for the list]
 | 19 | The cursor shape: hot spot in the header, number, size, colours, then opacity; a size of 0 takes an earlier shape | 13 | read, seen and done | done in part (sections 33.8 and 33.9): number, size, the two blocks and the form without data. E15 for the rest |
 | 20 | The zlib picture | 12.3 | read for what a Mac puts in it; the layout is the community specification's | done for the length and the zlib data behind it, also for a picture that moves, in one stream (sections 33.7 and 33.8); E11 for the pixels |
 | 21 | A large message from the Mac runs over several records, and a small one has a record to itself. Our rule for skipping unknown messages rests on it | 10.2, 10.3 | stated | done: both were seen (sections 33.6 to 33.8) |
-| 22 | The display request, its form, and the 7 in its rotation field | 18.2, 18.3 | the sizes seen, the checks read, the 7 contradicted inside the write-up | done for the recorded form, which Apple's viewer and our own program sent: not changeable, kind 0, and the 7 (section 18.3). E27 for other sizes, E28 for a second request and for the changeable form |
-| 23 | The Mac answers a display request with a layout that may be smaller than the wish | 18.5 | seen, with video running | done in part (section 33.11): it answered with a layout, at the start of a session, and the size was the one asked for. E27, E28 for the rest |
+| 22 | The display request, its form, and the 7 in its rotation field | 18.2, 18.3 | the sizes seen, the checks read, the 7 contradicted inside the write-up | done for the recorded form, which Apple's viewer and our own program sent: not changeable, kind 0, and the 7 (section 18.3); and for a second request in that form while video ran (section 18.5). E27 for other sizes, E28 for a turn and for the changeable form |
+| 23 | The Mac answers a display request with a layout that may be smaller than the wish | 18.5 | seen, with video running | done in part (sections 33.11 to 33.13): it answered with a layout, at the start of a session and later, and the size was the one asked for, but for a turn in mid-session, which came out smaller and wrong (section 18.5). E27, E28 for the rest |
 | 24 | The clipboard watch, and the layout of the pasteboard data | 16.3, 16.4 | read; stated, with examples | done for the bytes of the watch, which Apple's viewer sends (section 33.8); E17 for the rest |
 | 25 | The layout of the media offer. Its option bits have the most significant byte first, like every other number; the write-up has it the other way round | 20.3, 20.4 | read; one recorded message had the length the layout gives | done (sections 33.11 and 33.12) |
 | 26 | The second key of each stream protects what comes down, the first what goes up | 20.5 | read, and seen | done for both ways (sections 22.8 and 26.5) |
@@ -341,7 +349,7 @@ part. [our choice for the list]
 | 29 | A 16-bit decoding number in every shape of payload | 23.2 | seen | done (section 23.2) |
 | 30 | Four strips from four sources, all for one decoder, key pictures only from the first | 24.2 | seen | done (section 24.2) |
 | 31 | HEVC, 4:4:4, 8 bits, full range | 24.1 | seen | E38; done for one phone, which decodes it in hardware (section 25.2) |
-| 32 | After a change of size the client has to send a new media offer, or the media stops | 27 | seen, and done | E45 |
+| 32 | After a change of size the client has to send a new media offer, or the media stops | 27 | seen, and done | done (section 33.13): the media stopped, and a new offer with new keys brought it back |
 | 33 | The sound block is not optional, and a very low bit rate silences it | 28.4 | seen, and read | E44 |
 | 34 | The Mac takes both styles of reports about loss | 26.1 | seen for the older one, stated for the other | done for two of them, type 206 with format 1 and with format 4 (section 26.5). E39 for the older style |
 | 35 | The host scale is answered by a display layout, or by DesktopSize when 1101 is not listed, and a request that reaches the Mac before that answer brings nothing | 17.3 | read for the scale; the write-up does not say what answers it | done (sections 33.8 and 33.9). With 1105 listed and 1101 not, DesktopSize came; with neither 1101 nor -223 listed, nothing told the client the new size |
@@ -589,9 +597,10 @@ for the announcement, the display choice, the pixel format, the host scale
 0.5, the media offer and SetEncodings once more. The request and the automatic
 updates went out behind the answer. So the offer has to wait for nothing but
 the first layout, as far as is known; whether it has to wait for that was not
-tried, nor whether media can begin in a session that started as a Standard
-one. (Q47, E35) [own observation, 2026-12-22, our first High Performance
-sessions; inferred]
+tried. It can also go out much later: a session that has run without video
+goes over to it by the offer alone (section 19.1). (Q47, E35) [own
+observation, 2026-12-22, our first High Performance sessions; own observation,
+2026-12-22, our later High Performance sessions; inferred]
 
 ### 3.2 From clear bytes to records
 
@@ -4025,7 +4034,7 @@ a High Performance session]
 | modes | five from Apple's viewer, one or the same five from our program | a full table | at least one |
 | Who sends it | Apple's viewer and our own program [own capture, 2026-12-22, Apple's viewer in a High Performance session; own observation, 2026-12-22, our first High Performance sessions] | by the write-up Apple's viewer, with every request (seen); not in the session we recorded | the authors' client, for a size that never changes (done) |
 | Tried by us | **yes**, as the first request of a session with video: it makes a display | no | no |
-| Can be followed by another size | not tried. The write-up's rule for the fixed form speaks against it, since bit 0 is clear | yes | no: a request without bit 0 in mid-session changes nothing |
+| Can be followed by another size | **yes,** by a second request in the same form, with video running: the display changed. A turn came out in the wrong size (section 18.5) [own observation, 2026-12-22, our later High Performance sessions] | yes | by the write-up no: a request without bit 0 in mid-session changes nothing. The first column speaks against that (section 31, row 60) |
 
 [write-up, sections 7.1, 7.3 and 10.9, but for the first column; inferred
 where the table says so]
@@ -4103,15 +4112,16 @@ What the answers would mean [inferred, all three]:
   choice nor the second size for the pointer (section 15.2), unless it sends a
   display request after all.
 
-Whether a display first asked for in one form can be changed later by a
-request in another is not known, and neither is whether the recorded form can
-be followed by a second request at all: the write-up says that one without bit
-0 changes nothing in mid-session. Until 2026-12-22 our client was to send the
-changeable form from the first request on. Now it sends the recorded form, the
-only one we have seen a Mac take, and E28 tries what a second request needs.
-[write-up, section 7.3; own capture, 2026-12-22, Apple's viewer in a High
-Performance session; own observation, 2026-12-22, our first High Performance
-sessions; our choice]
+Until 2026-12-22 our client was to send the changeable form from the first
+request on. Now it sends the recorded form, the only one we have seen a Mac
+take, for the first request and for a later one: the write-up says that a
+request without bit 0 changes nothing in mid-session, and on the Mac we know
+it did change the display (section 18.5). Whether a display first asked for in
+one form can be changed by a request in another is not known. The changeable
+form is the next to try for a turn. (E28) [write-up, section 7.3; own capture,
+2026-12-22, Apple's viewer in a High Performance session; own observation,
+2026-12-22, our first High Performance sessions; own observation, 2026-12-22,
+our later High Performance sessions; our choice]
 
 ### 18.4 Sizes and scales a Mac accepts
 
@@ -4122,16 +4132,18 @@ All that is known:
 | a size that worked | 3840 by 2160 pixels, logical 1920 by 1080 | seen, by the write-up's authors and by us [own capture, 2026-12-22, Apple's viewer in a High Performance session] |
 | another | 3144 by 1792 pixels, logical 1572 by 896 | stated, as an example, where the write-up describes a recorded change of size |
 | a third, asked for by our own program with a single mode | 2000 by 1408 pixels, logical 1000 by 704 | seen, with video [own observation, 2026-12-22, our first High Performance sessions] |
+| an upright one, by the first request of a session | 1408 by 2000 pixels, logical 704 by 1000 | seen, exactly as asked for, and with video [own observation, 2026-12-22, our later High Performance sessions] |
+| one by a second request during video | 1600 by 1152 pixels, after 2000 by 1408 | seen, exactly as asked for (section 18.5) [own observation, 2026-12-22, our later High Performance sessions] |
 | the limit | 3840 by 2160 pixels on the one Mac that was tried. Beyond it the Mac picks a size of its own and does not fail | seen on one Mac |
-| the scale | 2 in all three cases | seen in the first and the third, stated in the second |
+| the scale | 2 in all five cases | seen in all but the second, stated there |
 
 [write-up, sections 8.4 and 10.9]
 
 Not known, and all of it matters for a phone:
 
 - whether the limit is on each side or on the area. A phone held upright wants
-  more than 2,160 pixels of height;
-- whether a display may be higher than wide at all;
+  more than 2,160 pixels of height, and the one upright display we had was
+  2,000 high;
 - the smallest size;
 - scale 1, and scales between 1 and 2;
 - whether odd numbers are accepted;
@@ -4156,24 +4168,46 @@ choice]
 
 ### 18.5 Changing the size in mid-session
 
-**We have not tried any of this:** no session of ours or of Apple's viewer had
-a second display request. What follows is the write-up's account and our plan.
-Which form the second request needs is open: the recorded one is what our
-client sends until E28 has shown that it does not do, and the changeable one
-is the next to try (section 18.3). [own capture, 2026-12-22, Apple's viewer in
-a High Performance session; own observation, 2026-12-22, our first High
-Performance sessions; our choice]
+The pane has a new shape, and the client sends another display request. There
+is no new connection and no new login. The Mac answers with a display layout,
+and what the layout says is what holds: it can be smaller than what was asked
+for. (seen and done, with video running) [write-up, sections 7.3 and 10.9]
 
-The phone folds or turns, the pane has a new shape, and the client sends
-another display request. There is no new connection and no new login. The Mac
-answers with a display layout, and what the layout says is what holds: it can
-be smaller than what was asked for. (seen and done, with video running)
-[write-up, sections 7.3 and 10.9]
+**Tried with video, in the recorded form.** Our own program sent a second
+display request while video was running. What came: [own observation,
+2026-12-22, our later High Performance sessions]
 
-What the write-up says about the rest concerns a session with video, where a
-new media offer has to follow or the video stops (section 27). For a session
-without video it has one sentence: the layout then only changes the size, and
-nothing has to follow except arming again. [write-up, section 8.4]
+- **The video ended.** Its last packets came at about the time the display
+  changed, and no more followed until there was a new media offer.
+- The new display layout came 1.7 seconds after the request.
+- From 2000 by 1408 to 1600 by 1152 pixels, the display had exactly the size
+  asked for.
+- **A turn came out wrong.** From 2000 by 1408 to 1408 by 2000, twice out of
+  two times, the layout had 640 by 910, at one pixel for each point. The same
+  upright size, asked for by the first request of a session, came exactly
+  (section 18.4). So it is the turn in mid-session that goes wrong and not the
+  size. Why is not known: some field of section 18.2 may have to be different
+  in a second request. (E28)
+- After the new layout, a new media offer with new keys brought the video back
+  (section 27).
+
+So, for now: [our choice]
+
+- **A new size whose longer side stays the longer one** is asked for by a
+  second display request in the recorded form. In a session with video a new
+  media offer with new keys follows the layout (section 27).
+- **A turn is a new connection.** When the pane goes from lying to upright or
+  back, the client connects again and asks for the new size in its first
+  request. That holds until E28 has shown what a second request needs. From
+  upright to lying was not tried, and counts as a turn too.
+
+Not tried: a second request in a session without video, one in the changeable
+form, and one for a larger size than the first. [own observation, 2026-12-22,
+our later High Performance sessions]
+
+For a session without video the write-up has one sentence: the layout then
+only changes the size, and nothing has to follow except arming again.
+[write-up, section 8.4]
 
 **The order against updates.** The layout is a rectangle in the same stream as
 the pictures. So there is no doubt where the change is: every rectangle before
@@ -4183,7 +4217,8 @@ rectangles are applied]
 
 The sequence in our client:
 
-1. The pane changes. Wait until it has kept its size for 250 milliseconds.
+1. The pane changes. Wait until it has kept its size for 250 milliseconds. A
+   turn ends here, with a new connection (see above).
 2. If a request is still without an answer, wait for the answer or for the end
    of its time.
 3. Send the request. Keep the old surface and the old picture; updates in the
@@ -4193,7 +4228,8 @@ The sequence in our client:
 4. The layout arrives: check it, make the new surface, send the automatic
    updates message and the request for everything, in the new size.
 5. The first update in the new size is complete: show it. Until then the old
-   picture stays on the screen, fitted into the new pane.
+   picture stays on the screen, fitted into the new pane. With video, section
+   27 has this step.
 6. No layout within 5 seconds (section 32, row 80): the request is taken as
    refused. The old size stays, the picture is fitted into the pane, and the
    overlay says so. A layout that comes later still counts, like every other.
@@ -4285,6 +4321,20 @@ come before the answer. [own capture, 2026-12-22, Apple's viewer in a High
 Performance session; own observation, 2026-12-22, our first High Performance
 sessions; our choice]
 
+**A running session goes over to video by the offer alone.** Our own program
+ran five sessions without video for 3 to 5 seconds, with a display request at
+the start as always, and then sent the media offer, with the display choice,
+the pixel format and the host scale in front of it, as it does at every
+start. The first packet of the picture came 0.14 to 0.24 seconds after the
+offer, five times out of five. That was so with 1010 on the list all the time,
+and also when the list of the first seconds was one without it and the one
+with it went out right behind the offer. So the client can start in Standard
+and propose video when it likes. Two things this does not show: no picture had
+come as a rectangle in those seconds, because the program had asked for them
+in the wrong size, so nobody has seen a session change from pictures to video;
+and 1010 had been on the very first list in both kinds. (Q47, E35) [own
+observation, 2026-12-22, our later High Performance sessions; inferred]
+
 The control stream stays up during media. Keys, pointer, cursor shape,
 clipboard and display layout go on travelling there. The keys that protect the
 media travel there too, so the media is exactly as secret as the control
@@ -4336,7 +4386,8 @@ observation]
 UDP has no handshake, so a blocked port cannot be told from a silent Mac. Our
 client therefore does not test for media. It starts in Standard, proposes
 media on the side when the path is direct, and switches when the first picture
-has been decoded (section 29.4). [our choice]
+has been decoded (section 29.4). That a running session takes the offer has
+been seen (section 19.1). [our choice]
 
 ## 20. The media announcement and the media offer
 
@@ -4398,12 +4449,14 @@ while it does not list the number: the length at the front makes that
 possible. It must not take the rectangle as proof that media will come.
 [write-up, section 8.8]
 
-Not known: whether a Mac accepts a media offer from a client that did not list
-1010 (Q47): every session of 2026-12-22 listed it. Nor whether the ports in
-the rectangle ever differ from those of section 21; in the one we have they
-are the same (E36). [own capture, 2026-12-22, Apple's viewer in a High
-Performance session; own observation, 2026-12-22, our first High Performance
-sessions; needs our own observation]
+Not known: whether a Mac accepts a media offer from a client that never listed
+1010 (Q47). Every session of 2026-12-22 had it on its first list; in some the
+list in force when the offer went out was one without it, and the offer was
+taken (section 19.1). Nor whether the ports in the rectangle ever differ from
+those of section 21; in the one we have they are the same (E36). [own capture,
+2026-12-22, Apple's viewer in a High Performance session; own observation,
+2026-12-22, our first High Performance sessions; own observation, 2026-12-22,
+our later High Performance sessions; needs our own observation]
 
 ### 20.2 The media offer and the media answer (message 28): direction and time
 
@@ -4421,10 +4474,12 @@ program sent it right after the first display layout, behind its display
 choice, pixel format and host scale, without waiting for the announcement. The
 answer came 1.03 seconds after Apple's offer and 0.09 to 0.55 seconds after
 ours. Our client sends it after the first display layout (section 17.1) has
-arrived, because the size of the picture is known only then. (Q47, E35) [own
-capture, 2026-12-22, Apple's viewer in a High Performance session; own
-observation, 2026-12-22, our first High Performance sessions; write-up,
-section 9.1, for the list; our choice]
+arrived, because the size of the picture is known only then; it may also go
+out later, in a session that has been running (section 19.1), and goes out
+again after a new size (section 27). (Q47, E35) [own capture, 2026-12-22,
+Apple's viewer in a High Performance session; own observation, 2026-12-22, our
+first High Performance sessions; own observation, 2026-12-22, our later High
+Performance sessions; write-up, section 9.1, for the list; our choice]
 
 ### 20.3 The layout of the media offer
 
@@ -4591,6 +4646,18 @@ always had the size of the display. So the size does not come from the
 proposal. [own observation, 2026-12-22, our first High Performance sessions;
 inferred]
 
+**A proposal names our source identifier.** The identifier under which the Mac
+listens to the client on a flow, and which it names in its own reports
+(section 26.5), was the same in every session with the recorded offer,
+although the keys, the identifier in the offer and in some of them the call
+identifiers were new each time. So it stands in what stayed the same: in the
+packed part of the flow's proposal or in its 33 bytes about the remote end. It
+is another one for the picture than for the sound. Our client will choose both
+when it makes its proposals, so it knows them before the Mac has said
+anything. (E37) [own observation, 2026-12-22, our later High Performance
+sessions; own capture, 2026-12-22, Apple's viewer in a High Performance
+session, for the two being different; inferred]
+
 That was a means to measure. **The recorded proposals are in no file of this
 repository and in no client of ours:** they were made by one computer for
 itself and carry its data. What is left before our client can make its own is
@@ -4727,8 +4794,10 @@ first High Performance sessions; inferred from the two findings below]
   Apple's viewer in a High Performance session]
 - Our own program had bound 5900 and 5901 before it logged in, and sent
   nothing before the first packet had come. That was 0.26 to 0.64 seconds
-  after its offer. [own observation, 2026-12-22, our first High Performance
-  sessions]
+  after its offer, and 0.19 to 0.31 in most of its later sessions; 1.06 once,
+  in the first session after a pause, and 0.75 with an upright display. [own
+  observation, 2026-12-22, our first High Performance sessions; own
+  observation, 2026-12-22, our later High Performance sessions]
 
 For Apple's viewer the first packet of the picture was read 1.18 seconds after
 the offer and 0.15 after the answer, and the first one of the sound 1.54
@@ -4758,22 +4827,23 @@ choice, every item]
    ports 5901 and 5900. If it cannot have one of them, it takes any other free
    port, but expects nothing there: the session then most likely stays in
    Standard.
-3. What it sends is a protected receiver report (section 26), and that needs a
-   source identifier of its own. The one the Mac listens to is known only from
-   the Mac's first report on the flow (section 26.5). So where the Mac's
-   packets come in unasked, as on a local network, the client sends nothing
-   before that report: that is the order our own program kept, and it worked.
+3. What it sends is a protected receiver report (section 26), under the source
+   identifier that its own offer names for the flow (section 20.6). The Mac
+   listens to that one from the first packet on, and to no other: requests
+   under an identifier of our own choice were ignored (section 26.5). As long
+   as our client gives the Mac a proposal whose identifiers it cannot read, it
+   learns them from the Mac's first report on each flow, and they hold for
+   every later session with the same proposal. [own observation, 2026-12-22,
+   our later High Performance sessions, for what the Mac did]
 4. When no packet has passed its check within one second of the media answer,
    a router may be in the way, through which nothing comes in before something
    has gone out. Then the client sends on each socket every two seconds, until
-   the first packet has passed, a receiver report without a block under an
-   identifier drawn at random. **Untried:** in none of our seven sessions did
-   a packet of ours go out before the Mac's first report, and what the Mac
-   makes of an identifier it does not expect is not known. For a router it
-   does not matter. (E41)
-5. From the Mac's first report on a flow the client sends its own there, under
-   the identifier that report names, for as long as the session lasts, also
-   when sound is off. They keep the path through a router open.
+   the first packet has passed, a receiver report without a block, under the
+   same identifier. That a packet of ours arrives before the Mac's first one
+   has not been tried. (E41)
+5. From the first packet of a flow on the client sends its reports there, for
+   as long as the session lasts, also when sound is off. They keep the path
+   through a router open.
 6. It accepts packets only from the Mac's address, and believes none before it
    has passed the check of section 22.4.
 
@@ -5434,33 +5504,32 @@ whether the Mac sends lost packets again at all. [needs our own observation]
 
 Since 2026-12-22 the first two are known: the viewer reports once a second,
 and the Mac knows the client's identifiers, one for each flow, before it hears
-from the client, and names them in its own reports. A request that names one
-source is enough. (section 26.5) [own observation, 2026-12-22, Apple's viewer
-straight to a Mac; own capture, 2026-12-22, Apple's viewer in a High
-Performance session; own observation, 2026-12-22, our first High Performance
-sessions]
+from the client, because the proposals of the offer name them (section 20.6).
+A request that names one source is enough. (section 26.5) [own observation,
+2026-12-22, Apple's viewer straight to a Mac; own capture, 2026-12-22, Apple's
+viewer in a High Performance session; own observation, 2026-12-22, our first
+High Performance sessions; own observation, 2026-12-22, our later High
+Performance sessions]
 
 ### 26.3 What our client does
 
 [our choice, every item; write-up, section 10.8, for the types]
 
-1. A report on each flow once a second, from the Mac's first report on that
-   flow on, and under the identifier which that report names for us (section
-   26.5). **That is what is known to work:** our own program waited for the
-   Mac's report, took the identifier from it, and only then sent anything. In
-   the recorded session it came 2.60 seconds after the offer on the picture's
-   flow and 3.13 on the sound's, which is 1.42 and 1.95 seconds after the
-   first packet of video. Whether the Mac listens to another identifier, or to
-   one before it has named it, was not tried. Section 21.2, item 4, has the
-   one case in which the client sends something sooner. [own capture,
-   2026-12-22, Apple's viewer in a High Performance session; own observation,
-   2026-12-22, our first High Performance sessions]
+1. A report on each flow once a second, from the first packet of that flow on,
+   under the identifier our own offer names for it (section 20.6). Nobody has
+   to wait for the Mac's first report, which comes only 1.1 to 1.6 seconds
+   after our offer, and came 2.60 seconds after that of Apple's viewer: under
+   the right identifier the Mac answered a request 0.3 seconds after the first
+   packet (section 26.5). An identifier drawn at random is of no use. Section
+   21.2, item 4, has the one case in which the client sends something before a
+   packet has come. [own capture, 2026-12-22, Apple's viewer in a High
+   Performance session; own observation, 2026-12-22, our later High
+   Performance sessions]
 2. A request for a key picture, naming the first source, the only one that
    sends key pictures (section 24.2), when: a packet is given up as lost; the
    decoder returns one of the errors of section 25.4; the stream has started
    and no key picture has come within half a second; a new group of sources
-   has appeared without one. A reason that comes up before the identifier is
-   known is kept, and the request goes out as soon as it is.
+   has appeared without one. The first one can go out with the first packet.
 3. Not more than one request every 250 milliseconds. The first ones are of
    type 206 with format 1. If no key picture has come about a second after the
    first of them, the next ones are of type 206 with format 4. A Mac took
@@ -5529,12 +5598,20 @@ viewer in a High Performance session]
   client had ever reached the Mac in that session: its fields said that one
   packet was lost and that none had come. It was another one on the picture's
   flow than on the sound's, and stayed the same in all reports of a flow. So
-  the Mac knows these identifiers beforehand, most likely from the offer. Our
-  own program took the identifier of each flow from this block of the first
-  report there, asked for nothing before it had it, and the Mac listened to
-  it. No other identifier was tried. [own capture, 2026-12-22, Apple's viewer
-  in a High Performance session; own observation, 2026-12-22, our first High
-  Performance sessions; inferred for the offer]
+  the Mac knows these identifiers beforehand. **It has them from the offer:**
+  with the recorded proposals the Mac named the same ones in every session of
+  ours, whatever else was new in it (section 20.6). Our own program first took
+  the identifier of each flow from this block of the first report there, 1.1
+  to 1.6 seconds after the offer, and later used it from the start; the Mac
+  listened both times. [own capture, 2026-12-22, Apple's viewer in a High
+  Performance session; own observation, 2026-12-22, our first High Performance
+  sessions; own observation, 2026-12-22, our later High Performance sessions;
+  inferred for where they come from]
+- **To another identifier the Mac does not listen.** Our own program sent
+  about 40 requests for a key picture under identifiers it had drawn at
+  random, in three sessions, of type 206 with format 1 and with format 4,
+  before the Mac's first report and after it. Not one was answered. [own
+  observation, 2026-12-22, our later High Performance sessions]
 - Its count of bytes holds the whole protected packets, headers and tags too,
   where RFC 3550, section 6.4.1, counts the payload alone. In 30 of 36
   stretches between two reports it was exactly what we had received; in the
@@ -5576,33 +5653,54 @@ the two was seen; the shares were taken in two sessions with different losses.
 The types 192, 205 and 204 were not tried. (Q52, E39) [own observation,
 2026-12-22, our first High Performance sessions; inferred]
 
+**How fast one request is answered** was measured later: nine requests of type
+206 with format 1, under the identifier the Mac expects from the start, each
+had its key picture after 40 to 120 milliseconds. The earliest was sent 0.3
+seconds after the first packet of the picture. The first key picture of a
+session came by itself every time. [own observation, 2026-12-22, our later
+High Performance sessions]
+
 **Losses.** The first session of our own program missed 8,075 of 37,600
 packets; the later ones none to 5 percent. The system's count of packets that
 found no room in a socket did not move, so they were lost before that. In the
 relay's session about 14 percent were missing by the sequence numbers, nearly
-all in the strips 2 and 3 and in six seconds. The Mac was on Wi-Fi. [own
-observation, 2026-12-22, our first High Performance sessions; own capture,
-2026-12-22, Apple's viewer in a High Performance session]
+all in the strips 2 and 3 and in six seconds. In the second round 0, 16, 43,
+74 and 1,116 packets were missing in sessions of 5 to 9 seconds, and once
+7,895. The Mac was on Wi-Fi. [own observation, 2026-12-22, our first High
+Performance sessions; own observation, 2026-12-22, our later High Performance
+sessions; own capture, 2026-12-22, Apple's viewer in a High Performance
+session]
 
 ## 27. A new size in the middle of the stream
 
 The session goes on (Q54, E45). The TCP connection, the login, the record keys
 and the UDP sockets stay. The client takes the initiative. (seen with Apple's
-viewer, and done by another client) [write-up, section 10.9]
+viewer, and done by another client) [write-up, section 10.9] Our own program
+has done it too, with new keys. But a turn from lying to upright came out in
+the wrong size, so for a turn our client makes a new connection for now
+(section 18.5). [own observation, 2026-12-22, our later High Performance
+sessions; our choice]
 
 | Step | Who | What |
 |---|---|---|
-| 1 | client | a display request with the new size; by the write-up in the changeable form, which we have not tried, and no second request in any form either (section 18.5) |
-| 2 | Mac | a display layout (section 17.1) with the new logical and pixel size |
-| 3 | client | a **new media offer**, with a new identifier and new keys |
-| 4 | Mac | its media answer, then a new group of four sources, new parameter sets and a key picture |
+| 1 | client | a display request with the new size, in the recorded form (section 18.3); by the write-up in the changeable one |
+| 2 | Mac | the end of the old video, at about the time the display changes, and a display layout (section 17.1) with the new logical and pixel size, 1.7 seconds after the request |
+| 3 | client | a **new media offer**, with a new identifier and new keys, and the same proposals, so the same source identifiers of ours |
+| 4 | Mac | its media answer, then a new group of four sources, new parameter sets and a key picture. The first packet came 0.11 and 0.15 seconds after the offer |
 
-[write-up, section 10.9; our choice for new keys, see section 22.7]
+[write-up, section 10.9; own observation, 2026-12-22, our later High
+Performance sessions, for the form, the times and the end of the old video;
+our choice for new keys, see section 22.7]
 
 Points that matter: [write-up, section 10.9, unless a note says otherwise]
 
 - Without step 3 the Mac sends the layout and then no more media. A client
-  that forgets it sees the picture freeze. (seen)
+  that forgets it sees the picture freeze. (seen, and seen by us) [own
+  observation, 2026-12-22, our later High Performance sessions]
+- Between the end of the old video and the first picture of the new one lie
+  about two seconds, most of them the Mac's work on the display. The old
+  picture stays on the screen for them, and no key picture is asked for. [own
+  observation, 2026-12-22, our later High Performance sessions; our choice]
 - The size in the layout counts, not the size asked for. The Mac has an upper
   limit, 3840 by 2160 pixels on the authors' test display, and answers a
   larger wish with a size of its own. (seen, on one display)
@@ -5863,13 +5961,13 @@ The app can keep the reason per host and try again at the next connection.
 
 **What the waits have to hold,** from the sessions of 2026-12-22: the answer
 came 0.09 to 1.03 seconds after the offer, and the first packet of the picture
-0.26 to 1.18 seconds after it. So 5 seconds are ample for both. The third
+0.11 to 1.18 seconds after it. So 5 seconds are ample for both. The third
 wait, from the first packet to the first decoded picture, has room for a first
-key picture that is lost: 1.42 seconds until the Mac's report has named our
-identifier, a second until the other form of request, and 0.62 for the answer
-(sections 26.3 and 26.5). [own observation, 2026-12-22, our first High
-Performance sessions; own capture, 2026-12-22, Apple's viewer in a High
-Performance session]
+key picture that is lost: half a second until the client asks, a second until
+the other form of request, and 0.62 for the slowest answer (sections 26.3 and
+26.5). [own observation, 2026-12-22, our first High Performance sessions; own
+observation, 2026-12-22, our later High Performance sessions; own capture,
+2026-12-22, Apple's viewer in a High Performance session]
 
 **A still screen sends no picture packets.** Once none came for 5.9 seconds,
 and then the video went on as before; the sound's packets and the Mac's
@@ -5897,7 +5995,7 @@ unless a note says otherwise]
 | 5 | Sending | One writer owns the record counter and the cipher state. Messages of up to 33 KB (two proposals of 16 KiB) can be sent at any time, in between keys and pointer events, without splitting them |
 | 6 | Viewer description | The numbers and the bits of the viewer description are a table that can be changed (section 7.2). Nobody knows what bits 21, 30, 31, 32, 35 and 81 mean; one of them may matter to media [write-up, section 5.5; own capture, 2026-12-13, Apple's viewer logged in, for bit 21] |
 | 7 | Display layout | The reader of the display layout keeps **both** sizes and the display's own scale, and hands them on. It does not simply resize the framebuffer. Arming again (section 11.3) is one duty, "the size has changed" is another, and stage A4 hooks into the second, for the size of the video (section 24.3) |
-| 8 | Display request | It can be sent in the middle of the session, and its form is a value: the recorded one from the start, the changeable one if a second request should need it (section 18.3) |
+| 8 | Display request | It can be sent in the middle of the session, and its form is a value: the recorded one for the first request and for a later one, the changeable one if a turn should need it (sections 18.3 and 18.5) |
 | 9 | Pointer | The cursor shape is drawn by us, from the first version on. The size that positions are counted in is one value (section 15.2). Both stay the same during media |
 | 10 | Picture source | The frame sink is told one source. Rectangles and video must be able to take turns behind the same source, with `framebufferDidChange` for the new surface, and without `detach` in between. The last picture stays until the first one of the other kind is complete |
 | 11 | Frame contract | `RemoteFrameSurface` knows one BGRA surface with exact rows. Before its interface is declared settled, decide whether A4 draws its strips into such a surface or whether the contract gets a second kind: several strips, brightness and colour in two planes, with range and matrix. (section 25.3) |
@@ -5977,24 +6075,26 @@ its own.
 | 57 | the media answer | a message of the same type as the offer, 28 [write-up, sections 3.4 and 10.3] | a rectangle with encoding 1010 [own capture, 2026-12-22, Apple's viewer in a High Performance session; own observation, 2026-12-22, our first High Performance sessions] | the wire, section 20.7 |
 | 58 | the clock of the video's time stamps | 90,000 a second [RFC 7798, section 4.1] | 24,000 [own capture, 2026-12-22, Apple's viewer in a High Performance session] | the Mac, section 23.1 |
 | 59 | the count of bytes in a sender report | the payload, without headers and padding [RFC 3550, section 6.4.1] | the whole protected packets [own capture, 2026-12-22, Apple's viewer in a High Performance session] | nothing depends on it, section 26.5 |
+| 60 | a second display request with bit 0 clear | changes nothing in mid-session [write-up, section 7.3] | changed the display, with video running [own observation, 2026-12-22, our later High Performance sessions] | the Mac, section 18.5; not for a turn, which came out wrong |
 
-Our own observations contradict the write-up in sixteen rows, 1, 2, 42 to 47,
-48 to 51 and 54 to 57, and in no other; of these, rows 46 and 47 hold for a
+Our own observations contradict the write-up in seventeen rows, 1, 2, 42 to
+51, 54 to 57 and 60, and in no other; of these, rows 46 and 47 hold for a
 Standard session only. Row 52 sets the write-up beside the published standard,
 and the rows 53, 58 and 59 a Mac beside an RFC. They do not reach far. On two
 Macs we have read the greeting and the list of logins. On one of them we have
 seen type 30 and type 33 to their end, twenty encrypted sessions of our own in
-Standard and seven in High Performance, and of Apple's viewer one whole
-session of each kind in which nobody typed or pointed. [rfb.md, section 15.1;
-own observation, 2026-12-13, macOS Screen Sharing on an Apple silicon Mac,
-version not read; own capture, 2026-12-13, Apple's viewer and a Mac; own
+Standard and two rounds of them in High Performance, and of Apple's viewer one
+whole session of each kind in which nobody typed or pointed. [rfb.md, section
+15.1; own observation, 2026-12-13, macOS Screen Sharing on an Apple silicon
+Mac, version not read; own capture, 2026-12-13, Apple's viewer and a Mac; own
 capture, 2026-12-13, Apple's viewer logged in; own observation, 2026-12-13,
 our first session; own observation, 2026-12-13, a whole screen; own
 observation, 2026-12-13, a type 30 login; own capture, 2026-12-16, Apple's
 viewer in a Standard session; own observation, 2026-12-16, our automatic
 updates; own observation, 2026-12-16, our start; own capture, 2026-12-22,
 Apple's viewer in a High Performance session; own observation, 2026-12-22, our
-first High Performance sessions]
+first High Performance sessions; own observation, 2026-12-22, our later High
+Performance sessions]
 
 ## 32. Limits our client sets
 
@@ -6146,9 +6246,11 @@ encoder from a busy pattern with no rate limit, took about 330 KB; those of
 | 67 | a strip was as wide as the video, and 4 rows, 14 rows and nothing higher than a quarter of it, at a host scale of 0.5 or less |
 | 71 | 26 bytes |
 | 73 | 78 bytes with the protection, one block |
+| 74 | about 1.8 seconds from a second display request to the first packet of the new size: 1.7 to the layout, 0.11 and 0.15 from our offer to the packet |
 
 [own capture, 2026-12-22, Apple's viewer in a High Performance session; own
-observation, 2026-12-22, our first High Performance sessions]
+observation, 2026-12-22, our first High Performance sessions; own observation,
+2026-12-22, our later High Performance sessions, for row 74]
 
 ### 32.5 What the client itself never exceeds
 
@@ -6159,7 +6261,7 @@ observation, 2026-12-22, our first High Performance sessions]
 | 77 | the content of one record | 65,498 bytes |
 | 78 | answers to display layouts | four in a second; three in a row for the same layout with no picture between, and then one a second. An answer held back waits; it is never dropped (section 11.3) |
 | 79 | display requests | one without an answer at a time, at most two in a second |
-| 80 | time for a display layout after a display request or a display choice, and for a layout or DesktopSize after a host scale | 5 seconds after a display request, 3 after the other two. The Mac first has to make the display that is asked for: the one layout we timed came 2.34 seconds after the request, from an M1 laptop on battery and with our relay's own time in it. 3 seconds would leave a slower Mac almost nothing; 5 are about twice what was measured. A host scale was answered within 0.1 seconds in Standard sessions, and in 0.02 to 1.1 around the start of video |
+| 80 | time for a display layout after a display request or a display choice, and for a layout or DesktopSize after a host scale | 5 seconds after a display request, 3 after the other two. The Mac first has to make the display that is asked for: the layout came 2.34 seconds after a first request, from an M1 laptop on battery and with our relay's own time in it, and 1.7 after a second one in mid-session. 3 seconds would leave a slower Mac almost nothing; 5 are about twice what was measured. A host scale was answered within 0.1 seconds in Standard sessions, and in 0.02 to 1.1 around the start of video |
 | 81 | time to the first picture after the first request | 10 seconds, then the way back of section 29.3 |
 | 82 | ClientCutText | 65,490 bytes of text after conversion, so that it fits in one record (section 16.2); a longer text is refused |
 | 83 | wheel steps in one call | 64 on each axis |
@@ -6938,20 +7040,56 @@ can ask for a size of ours; and a key picture has to be asked for. [own
 observation, 2026-12-22, our first High Performance sessions; inferred]
 
 **What it does not show.** Whether 1010 has to be on the list, since it always
-was; whether video can begin in a session that is already running in Standard;
-a change of size, or any second display request; a display request in another
-form than the recorded one, or with an empty free room; what the Mac does with
-a report under an identifier it did not name, or before it has named one; what
-ends the video and brings rectangles back; whether lost packets are sent
-again; the sound, beyond silence; a tunnel, a router or a mobile network;
-another Mac or macOS. How long the viewer's proposals stay good is not known
-either: they were some minutes old. [inferred]
+was; a display request in another form than the recorded one, or with an empty
+free room; what brings rectangles back; whether lost packets are sent again;
+the sound, beyond silence; a tunnel, a router or a mobile network; another Mac
+or macOS. How long the viewer's proposals stay good is not known either: they
+were some minutes old. What was open here about identifiers, about a running
+session and about a second size was tried right after (section 33.13).
+[inferred]
 
 To see it again: a client made from these notes with a login of a real account
 in an owner-only file, and an offer recorded from Apple's viewer on the same
 computer. What it prints are sizes, times and counts. The seven answers are
 kept where the recording is; the video files show that Mac's screen and never
 leave the computer. [inferred]
+
+### 33.13 Our second round: identifiers, a running session, a second size
+
+About an hour after the sessions of section 33.12, with the same two Macs, the
+same account and network, the same recorded proposals, by then an hour old,
+and the same program with a few more options. Every session had a fresh
+identifier in the offer and four fresh keys. Again it sent no key, no pointer
+event and no clipboard message, and it prints sizes, times and counts only.
+Most of the video was thrown away without decoding it. [own observation,
+2026-12-22, our later High Performance sessions]
+
+| What was tried | What came |
+|---|---|
+| requests for a key picture under identifiers drawn at random, of type 206 with format 1 and with format 4; three sessions, about 40 requests | no answer to any of them |
+| the identifier the Mac names for us in its first report on a flow | the report came 1.1 to 1.6 seconds after the offer, and named the same one in every session with the recorded offer, also when the call identifiers were new |
+| that identifier used from the start, requests of type 206 with format 1 | nine of nine answered with a key picture after 40 to 120 milliseconds, the first of them sent 0.3 seconds after the first packet |
+| the start as before | the first packet 0.19 to 0.31 seconds after the offer, once 1.06, in the first session after a pause; the first key picture came by itself |
+| the offer in a session that had run without video for 3 to 5 seconds, five times | the first packet 0.14 to 0.24 seconds after the offer, five of five (section 19.1) |
+| an upright display from the start, 1408 by 2000 pixels | a layout of just that size, logical 704 by 1000; the first packet after 0.75 seconds |
+| a second display request while video ran | the video ended at about the time the display changed; the new layout came 1.7 seconds after the request |
+| behind that layout a new offer with new keys, twice | video again, from four sources; the first packet 0.11 and 0.15 seconds after the offer; the Mac named the same identifier for us |
+| the second size 1600 by 1152 pixels, after 2000 by 1408 | exactly that size |
+| the second size 1408 by 2000 pixels, after 2000 by 1408, twice | both times 640 by 910, at one pixel for each point |
+| losses, sessions of 5 to 9 seconds | 0, 16, 43, 74, 1,116 and once 7,895 packets |
+
+[own observation, 2026-12-22, our later High Performance sessions]
+
+**What it does not show.** A session that has been showing pictures and goes
+over to video: in the seconds without video no picture came as a rectangle,
+453 to 485 bytes in all, most likely because the program asked for the area
+the display had before its host scale (section 17.3), so this says nothing
+about the Mac. A client that never lists 1010: the list right behind the
+display request always had it. A second display request without video, in the
+changeable form, for a larger size, or from upright to lying. Whether the Mac
+takes our reports after a new offer when their numbers begin again: ours did
+begin again, and what became of them was not written down (section 22.6). How
+high and wide the strips were in the new sizes. [inferred]
 
 ## 34. Test vectors
 
@@ -7875,21 +8013,21 @@ keeps its row and its number, and says so.
 | Q37 | A2 | The colour space of the pixel values (section 12.2) | nothing | E26 |
 | Q38 | A2 | Any way to ask for a curtain (section 7.4) | nothing, if it is left out | question 6 of section 37 |
 | Q39 | A2 | **Answered in part:** the status notice 4 is most likely the Mac's sign of life: it came every 2.1 seconds whenever nothing else had been sent, and once before the key change (sections 3.3 and 10.5). Left: the "promise" of the pasteboard data, and the messages behind the bits 21, 30, 32, 35 and 81 (sections 16.4 and 7.2) | nothing | counting them in real sessions, done for the notices |
-| Q40 | A3 | The sizes, shapes and scales of a requested display that a Mac accepts, upright ones above all (section 18.4) | A3 | E27 |
-| Q41 | A3 | **Answered in part:** with video a requested display works, for Apple's viewer and for us with a size of our own, on one Mac with an M1 and macOS 27.3 (sections 18.2 to 18.4). Left is whether it works without video, whether its size can be changed, and on which other Macs (sections 18.5 and 18.6) | A3 without video | E28, done for the start; E10, E31 |
+| Q40 | A3 | **Answered in part:** the sizes, shapes and scales of a requested display that a Mac accepts (section 18.4). An upright one is taken as the first request of a session. Left are the limit of an upright one, the smallest size, other scales, and widths that are no multiple of 16 | A3 | E27 |
+| Q41 | A3 | **Answered in part:** with video a requested display works, for Apple's viewer and for us with a size of our own, on one Mac with an M1 and macOS 27.3 (sections 18.2 to 18.4). Its size can be changed by a second request while video runs, but not turned (section 18.5). Left is whether it works without video, what a turn needs, and on which other Macs (sections 18.5 and 18.6) | A3 without video; a turn without a new connection | E28, done with video; E10, E31 |
 | Q42 | A3 | What a refused or broken request does (section 18.2) | nothing: a timer covers it | E29 |
 | Q43 | A3 | What a requested display leaves behind on the Mac (section 18.7) | shipping A3 | E30 |
 | Q44 | A4 | **Answered on one phone:** an iPhone Duo decodes 4:4:4 HEVC with 8 bits in hardware, and four strips at 60 pictures a second up to 3840 by 2160 (section 25.2). Left are heat and battery over minutes, and other models, which the client asks one by one when it runs on them | nothing any more | E40, done |
 | Q45 | A4, A5 | **Answered in part:** the media offer to the last byte, with its version and option bits; whose keys count; that a proposal is a property list with four entries; that a Mac takes the same proposal again with other keys and for another size; and the whole layout of the media answer (sections 20.3 to 20.7). Left is the content of the packed parts and of the two entries about the remote end | a proposal of our own, so A4 and A5 | E37, done for this; the documents of section 36.3 to read the rest |
 | Q46 | A4 | **Answered on one network:** the Mac sends first, from its ports 5901 and 5900 to the same two numbers at the client's address, without having heard from the client (section 21.2). Left is whether it follows a client that sends from another port, which decides about networks with address translation | nothing on a local network | E36, done; E41 |
-| Q47 | A4 | **Answered in part:** the offer may go out right behind the first display layout, and need not wait for the announcement; with 1010 on the list its rectangle comes before the offer and as the answer (sections 20.1, 20.2 and 20.7). Left is whether 1010 must be listed, and whether media can begin in a session that runs in Standard already | the plan of section 19.3, to propose media beside a running Standard session | E35 and E37, done for this; E35 for the rest |
+| Q47 | A4 | **Answered in part:** the offer may go out right behind the first display layout, and need not wait for the announcement; with 1010 on the list its rectangle comes before the offer and as the answer (sections 20.1, 20.2 and 20.7). Media can begin in a session that has run without it for seconds, by the offer alone (section 19.1). Left is whether 1010 must ever have been listed, and how the change looks in a session that is showing pictures | nothing any more | E35 and E37, done for this; E35 for the rest |
 | Q48 | A4 | **Answered on one Mac:** a strip is a quarter of the height, rounded up to a multiple of 16, and the strips stand under each other at their full height; the marker bit ends a strip, and the strips of a picture have one time stamp; the decoding number rises by one for each strip; the matrix is that of ITU-R 709, with P3 primaries and full range; there were four strips in all three sizes, down to 2000 by 1408 (sections 23.1 to 24.3). Left are smaller pictures | nothing any more | E38, done |
 | Q49 | A4 | What a Mac that cannot do High Performance answers: an Intel Mac, an older macOS, a Mac with no display (section 19.2) | nothing; the fallback covers it | Apple's public support page on Screen Sharing, for the requirements; E42 for the behaviour |
 | Q50 | A4 | **Answered in part:** no picture came as a rectangle in 40 seconds of media, although the viewer had asked for them (section 19.1). Left is how media is ended with the session staying up, and what brings rectangles back (section 29.4) | nothing; connecting again covers it | E43 |
 | Q51 | A4 | How the Mac adapts its bit rate (section 26.4). **Seen:** 10 to 53 Mbit/s for sixty pictures a second of 3840 by 2160, and for some seconds fewer pictures, without any report having reached the Mac. What makes it do so is not known | nothing; quality on slow networks | E39, and the fields found by E37 |
-| Q52 | A4 | **Answered for key pictures:** none comes unasked after the first; type 206 brings them with format 1 and with format 4, half the times within about 240 milliseconds (section 26.5). Left is whether the Mac listens to another identifier than the one its report names, or before that report; what the confirmation packet (type 204) counts and what name it carries; and whether the Mac sends lost packets again (section 26.1) | nothing; recovery is slower without it | E39, done for this |
+| Q52 | A4 | **Answered for key pictures:** none comes unasked after the first; type 206 brings them with format 1 and with format 4, each request within 40 to 120 milliseconds where that could be told; the Mac listens to the identifier our offer names, from the first packet on, and to no other (section 26.5). Left is what the confirmation packet (type 204) counts and what name it carries; and whether the Mac sends lost packets again (section 26.1) | nothing; recovery is slower without it | E39, done for this |
 | Q53 | A4 | **Answered in part:** the largest packet had 1,389 bytes (section 21.1). Left is whether media gets through a tunnel and a mobile network (section 21.3) | nothing; the fallback covers it | E36, done; E41 |
-| Q54 | A4 | Whether a change of size works as section 27 says, with fresh keys | resizing in A4 | E45 |
+| Q54 | A4 | **Answered on one Mac:** a change of size works as section 27 says, with fresh keys. Left is a turn in mid-session, which came out in the wrong size (section 18.5), and a change made at the Mac itself | nothing: a turn makes a new connection | E45, done for this; E28 |
 | Q55 | A4 | What a second picture stream is for, and its port (section 21.1) | nothing: we never ask for one | not needed |
 | Q56 | A4 | Whether media keys must be new in each round (section 22.7) | nothing: ours always are | not needed |
 | Q57 | A5 | The sound: sampling rate, channels, samples per packet, layout of a packet, how it is aligned with the picture (section 28.1). **Seen:** 100 packets sent a second, whose time stamps fit 480 samples at 48 kHz, and four bytes of payload, the same in every packet that was opened, most likely silence | A5 | E44 |
@@ -7974,10 +8112,10 @@ the wire than Apple's viewer is (section 12.8). [our choice]
 
 **For stage A4, after the sessions of 2026-12-22:** the packed parts of the
 proposals first (E37), because without them our client cannot make an offer of
-its own. Then, with our client: video begun beside a running Standard session,
-and a list without 1010 (E35); what brings rectangles back (E43); a second
-display request in one session (E28, E45); and the reports and losses that are
-left of E39. [our choice]
+its own. Then, with our client: video begun in a session that is showing
+pictures, and a list that never had 1010 (E35); what brings rectangles back
+(E43); what a turn in mid-session needs (E28); a width that is no multiple of
+16 (E27); and the losses that are left of E39. [our choice]
 
 **Two relays of ours.** The first only passes bytes on and writes them down
 (E6). Sections 33.5 and 33.6 are what it recorded. It sees everything up to
@@ -8049,25 +8187,25 @@ observation]
 | E24 | A2 | The 16-bit picture (Q24) | List 1002 and 0 with a screen that has a red, a green and a blue area. Decompress; is the size twice the pixels? Which byte is first? | login; picture |
 | E25 | A2, optional | Adaptive tiles (Q25) | The captures of section 12.6 | login; pictures made for it; the owner's decision that it is worth the time (question 5 of section 37) |
 | E26 | A2 | Colour space (Q37) | A picture with a known strong red, compared by eye with the Mac's screen | login; somebody in front of the Mac |
-| E27 | A3 | Sizes a Mac accepts (Q40). **One done:** 2000 by 1408, lying, scale 2, with video (section 18.4) | The recorded form with: the size of the phone's pane lying, then upright; scale 1; odd numbers; 640 by 400; 5120 by 2880. Read the layout that answers each | login |
-| E28 | A3 | Changing the size without video (Q41). **Done for the start:** one request with a single mode, in a session with video, brought a display of exactly that size (section 18.4). **Left:** a second request in the same session, with video and without | Two requests in one session, with a moving picture, in the recorded form and then in the changeable one (section 18.3). Where is the layout in the stream, what comes after it, how long does it take? | login; picture |
+| E27 | A3 | Sizes a Mac accepts (Q40). **Done:** 2000 by 1408, lying, and 1408 by 2000, upright, both at scale 2 and with video (section 18.4) | The recorded form with: an upright size of more than 2,160 rows; scale 1; odd numbers; a width that is even and no multiple of 16, with a look at how wide the strips are; 640 by 400; 5120 by 2880. Read the layout that answers each | login |
+| E28 | A3 | Changing the size in mid-session (Q41). **Done with video:** a second request in the recorded form brought a display of exactly the new size when it stayed lying, and a wrong one, 640 by 910 at one pixel a point, when it was to stand up (section 18.5). **Left:** what a turn needs; the way from upright to lying; and all of it without video | Two requests in one session, from 2000 by 1408 to 1408 by 2000, with one change at a time in the second: the changeable form (section 18.3), the older size as a second mode, the largest size large enough for both. Then a request without video. Where is the layout in the stream, what comes after it, how long does it take? | login; picture |
 | E29 | A3 | What a refused or broken request does (Q42), and whether one with an empty free room is taken (section 18.2) | A request with an index too large, in a session that may break; one with zeros in the free room | login |
 | E30 | A3 | What is left behind (Q43) | Ask for a display, open three windows, leave properly; then again and cut the link. Look at the real screen before, during and after | login; the owner in front of the Mac |
 | E31 | A3 | The same on a Mac with an Intel chip, and on the oldest macOS the owner wants to support (Q41) | E10 and E27 | such a Mac |
 | E32 | A2 | The host scale (Q36). **Done** for 0.5, and by Apple's viewer for two more scales in one session (section 17.3): a layout or DesktopSize answers it. **Left:** positions | One session with 0.5: click once at a known place | login; picture |
 | E33 | A2 | A login with an account that is not the one at the screen (Q35) | Log in with a second account of that Mac while the first one is at its screen; read the first layout and look at what is shown. The login window is the likely sight (section 7.4) | login with a second account |
 | E34 | A2 | A message of ours over several records (Q34) | Send a ClientCutText longer than one record holds, cut into records, in a session that may break; paste on the Mac | login; a text field |
-| E35 | A4 | The order of the start-up around the media offer; whether encoding 1010 ever arrives as a rectangle, and what is in it (Q47). **Done in part:** it arrives twice, before the offer and as the answer, and the order is known (sections 3.1, 20.1 and 20.7). **Left:** a list without 1010, and an offer in a session that has run in Standard | Our own client with stages A1 and A2: once with an offer and without 1010 on the list; once with a picture in Standard first, and then the offer. Log every rectangle and message type for ten seconds | a login; a picture |
+| E35 | A4 | The order of the start-up around the media offer; whether encoding 1010 ever arrives as a rectangle, and what is in it (Q47). **Done in part:** it arrives twice, before the offer and as the answer, and the order is known (sections 3.1, 20.1 and 20.7). An offer in a session that had run without video for seconds was taken (section 19.1). **Left:** a client that never lists 1010, and an offer in a session that is showing pictures | Our own client with stages A1 and A2: once with an offer and without 1010 on any list; once with a picture in Standard first, and then the offer. Log every rectangle and message type for ten seconds | a login; a picture |
 | E36 | A4 | Ports on both ends, who sends first, packet sizes, source identifiers, time stamps and marker bits, how often reports go each way (Q46, Q53). **Done** (sections 21 to 23, 26.5 and 33.11), with counts of the sockets' bytes and with our relay in place of a packet capture. **Left:** what Apple's viewer sends beside its reports | The relay again, on an address of its own and not on the loopback one, so that the viewer's packets pass through it | a login in Apple's app; a picture |
 | E37 | A4 | The media offer and the media answer, byte by byte: first two bytes, length rule, version, option bits, both proposals, the answer, whose keys count; and what Apple's viewer sends in a Standard session (Q45, Q47, Q51; Q18 to Q21, Q26, Q30, Q60, Q62). **The relay exists, and has recorded a Standard session without input** (section 33.8) **and one in High Performance** (section 33.11), which settled all of this but the content of the proposals' packed parts (section 20.6). **Left:** those, and a Standard session with input | Apple's Screen Sharing app connects to the second relay (section 30, row 18), and the relay to the Mac, offered the Mac's own list of logins. It writes down the control stream, with keys and identifiers blanked. Once in Standard with a copied word, a turn of the wheel, a click at a known place and the two modifier keys | a login that the relay can make on both sides, so the account's password is typed into our program; the owner, who does the typing and clicking in Apple's app |
 | E38 | A4 | How high a strip is and where it goes; the colour matrix; where a picture ends; how decoding numbers rise; whether small pictures have four strips (Q48). **Done** without the test picture, on three sizes from 3840 by 2160 to 2000 by 1408 (sections 23.1 to 24.3 and 25.5). **Left:** the smallest size the Mac accepts, and colours compared with known values | Our client with stage A4 half done, and on the Mac a test picture with a numbered line on every row around the seams between the strips, beside colour patches with known values. Look at the decoded strips at the smallest size the Mac accepts | a login; a picture |
-| E39 | A4 | Loss: what brings a key picture, how fast, whether lost packets come again, what silence does, what reports change (Q51, Q52). **Done for key pictures** (section 26.5): types 206/1 and 206/4 bring one, and none comes unasked. **Left:** the types 205/1 and 204, and 192, which nothing needs any more; a report and a request under an identifier drawn at random, before the Mac's first report and after it; silence and still screens; what a report of loss does to the bit rate | Our client drops every hundredth packet on purpose, then all for one second; one run per form of request; one run with reports stopped; one run on a still screen | a login; a moving picture |
+| E39 | A4 | Loss: what brings a key picture, how fast, whether lost packets come again, what silence does, what reports change (Q51, Q52). **Done for key pictures** (section 26.5): types 206/1 and 206/4 bring one, and none comes unasked; a request under an identifier drawn at random is ignored, before the Mac's first report and after it, and one under the identifier of our offer is answered from the start. **Left:** the types 205/1 and 204, and 192, which nothing needs any more; silence and still screens; what a report of loss does to the bit rate | Our client drops every hundredth packet on purpose, then all for one second; one run per form of request; one run with reports stopped; one run on a still screen | a login; a moving picture |
 | E40 | A4 | Whether the iPhone decodes 4:4:4 HEVC in hardware, whether it keeps up with 240 strips a second (Q44). **Done** on one phone (sections 25.2 and 33.4): it does both. **Left:** ten minutes of it, for heat and battery; which errors come when a strip is left out | The decoder check of section 33.4, in an app that runs on the phone, with strips of 3840 by 540 and two smaller sizes from our own encoder | no login and no Mac; the iPhone |
 | E41 | A4 | Whether media gets through a private tunnel and through a mobile network, and whether long packets survive (Q53) | E39's client, the phone once on the tunnel over Wi-Fi and once on mobile data. Log the longest packet received and the losses | a login; a picture; the owner, with the phone away from home |
 | E42 | A4 | What a Mac does that cannot or will not do it (Q49) | A media offer with valid proposals to a Mac with UDP 5900 and 5901 blocked; to an Intel Mac or an older macOS if one can be had | a login; the owner, for the firewall or the other Mac |
 | E43 | A4 | Whether rectangles go on during media, and what brings them back (Q50). **Seen:** arming again during media, as Apple's viewer did, brings none (section 19.1) | During media: arm again (section 11.3); close the UDP sockets; stop the reports. Log what comes on the control stream for ten seconds after each | a login; a picture |
 | E44 | A5 | Sound: everything in section 28.1 that is open, and that 1,000 bit/s in field 4 silences it (Q57) | With the fields of E37: one run with a bit rate of 24,191 and one with 1,000, a steady tone playing on the Mac. Try the decoder with the two variants and the likely sample counts, and compare the pitch | a login; sound playing on the Mac |
-| E45 | A4 | That a size change works as section 27 says, and that fresh keys are accepted (Q54) | One resize of the virtual display during media, then one at the Mac itself | a login; a picture |
+| E45 | A4 | That a size change works as section 27 says, and that fresh keys are accepted (Q54). **Done** for a new size asked for by us (section 33.13). **Left:** one made at the Mac itself; whether the Mac takes our reports when their numbers go on after the new keys (section 22.6) | One resize at the Mac itself during media, then one of ours with a request for a key picture behind it | a login; a picture |
 
 [needs our own observation, every row]
 
