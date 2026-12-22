@@ -40,6 +40,8 @@ package struct ARDLimits: Sendable, Equatable {
     var passwordBytes: ClosedRange<Int> = 1...1_024
     /// Row 77: the content of one of our records.
     var recordContentMaximum = 65_498
+    /// Row 86: each proposal of a media offer.
+    var mediaProposalBytes = 16 * 1_024
     /// Row 53: a property list in a media answer (465 bytes were seen), and
     /// the entries in it.
     var mediaAnswerListBytes = 16 * 1_024
