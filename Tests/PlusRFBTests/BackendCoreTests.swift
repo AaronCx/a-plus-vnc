@@ -629,6 +629,128 @@ final class BackendCoreTests: XCTestCase {
         wait { recorder.lines.last == "state disconnected(nil)" }
     }
 
+    // MARK: The way back after a session (ard.md 29.5)
+
+    /// Answers each failure with the next of these.
+    private final class Decisions: AttemptPolicy {
+        private var decisions: [AttemptDecision]
+        private(set) var failures: [RFBFailure] = []
+        init(_ decisions: [AttemptDecision]) { self.decisions = decisions }
+        func next(after failure: RFBFailure, wasConnected: Bool) -> AttemptDecision {
+            failures.append(failure)
+            guard !decisions.isEmpty else { return .end(RemoteBackendError(.connection, message: "No more.")) }
+            return decisions.removeFirst()
+        }
+    }
+
+    /// A backend with a session up whose stream then fails.
+    private func brokenSession(then streams: [ScriptedStream], _ decisions: [AttemptDecision], waits: [Int] = [])
+        -> (WrappedBackend, Recorder, CountingQueue, RecordingSink, Decisions) {
+        let first = ScriptedStream([.send(ServerBytes.handshake(width: 4, height: 4)), .held, .end(.failed("gone"))])
+        let queue = CountingQueue([first] + streams)
+        let policy = Decisions(decisions)
+        var options = RFBOptions.standard
+        options.limits.greetingWaits = waits
+        let core = BackendCore(configuration: PlusRFBConfiguration(host: "example.invalid", port: 5999), options: options,
+                               makeStream: { () throws(RFBFailure) in try queue.take() }, policy: policy,
+                               allowed: RemoteBackendCapabilities(rawValue: .max))
+        let backend = WrappedBackend(core: core)
+        let (recorder, sink) = (Recorder(), RecordingSink())
+        backend.delegate = recorder
+        backend.frameSink = sink
+        backend.connect()
+        wait { recorder.lines.contains("state connected") }
+        first.release()
+        return (backend, recorder, queue, sink, policy)
+    }
+
+    private static let unreachable = ScriptedStream.Step.end(.unreachable("No route to host"))
+
+    /// Three attempts that reach nobody, each after its pause, a host that
+    /// closes twice before it answers, and the session: the owner hears of one
+    /// new connection, and the sink never has to let go of its picture.
+    func testAttemptsWithAPauseKeepThePictureAndAreToldOnce() {
+        let mode = RemoteSessionMode(name: "VNC", isEncrypted: false, notice: "back")
+        let (backend, recorder, queue, sink, policy) = brokenSession(
+            then: [ScriptedStream([Self.unreachable]), ScriptedStream([Self.unreachable]), ScriptedStream([Self.closed]),
+                   ScriptedStream([Self.closed]), ScriptedStream([.send(ServerBytes.handshake(width: 4, height: 4)), .quiet])],
+            [.attempt(.plain, mode: mode, keepsPicture: true),
+             .attempt(.plain, mode: nil, keepsPicture: true, afterMilliseconds: 40),
+             // What the first one was given to keep is still there.
+             .attempt(.plain, mode: nil, afterMilliseconds: 60)], waits: [1, 1])
+        wait { recorder.lines.filter { $0 == "state connected" }.count == 2 }
+        XCTAssertEqual(recorder.lines, ["state connecting", "state connected", "mode VNC back", "state connecting",
+                                        tryingAgain, tryingAgain, "mode VNC back", "state connected"])
+        XCTAssertEqual(policy.failures.count, 3)
+        let asked = queue.asked
+        XCTAssertEqual(asked.count, 6)
+        XCTAssertGreaterThanOrEqual(asked[2].timeIntervalSince(asked[1]), 0.040)
+        XCTAssertGreaterThanOrEqual(asked[3].timeIntervalSince(asked[2]), 0.060)
+        XCTAssertFalse(sink.recorded.contains(.detach))
+        backend.disconnect()
+        wait { recorder.lines.last == "state disconnected(nil)" }
+        XCTAssertEqual(sink.recorded.filter { $0 == .detach }.count, 1)
+    }
+
+    /// An attempt that is not to keep it takes it away, and one that keeps it
+    /// has nothing to do with the next session's end.
+    func testAPictureIsKeptOnlyUntilTheNextSession() {
+        let second = ScriptedStream([.send(ServerBytes.handshake(width: 4, height: 4)), .held, .end(.failed("gone"))])
+        let (backend, recorder, _, sink, _) = brokenSession(
+            then: [second, ScriptedStream([.send(ServerBytes.handshake(width: 4, height: 4)), .quiet])],
+            [.attempt(.plain, mode: nil, keepsPicture: true), .attempt(.plain, mode: nil)])
+        wait { recorder.lines.filter { $0 == "state connected" }.count == 2 }
+        XCTAssertFalse(sink.recorded.contains(.detach))
+        second.release()
+        wait { recorder.lines.filter { $0 == "state connected" }.count == 3 }
+        XCTAssertEqual(sink.recorded.filter { $0 == .detach }.count, 1)
+        XCTAssertEqual(recorder.lines.filter { $0 == "state connecting" }.count, 3)
+        backend.disconnect()
+        wait { recorder.lines.last == "state disconnected(nil)" }
+    }
+
+    /// The owner ends an attempt in its pause, and one that lets go of the
+    /// backend then is followed by none either.
+    func testTheOwnerEndsThePauseAtOnce() {
+        for letsGo in [false, true] {
+            var (backend, recorder, queue, sink, _): (WrappedBackend?, Recorder, CountingQueue, RecordingSink, Decisions)
+                = brokenSession(then: [], [.attempt(.plain, mode: nil, keepsPicture: true,
+                                                    afterMilliseconds: letsGo ? 40 : 15_000)])
+            wait { recorder.lines.filter { $0 == "state connecting" }.count == 2 }
+            XCTAssertFalse(sink.recorded.contains(.detach))
+            let began = Date()
+            if letsGo { backend = nil } else { backend?.disconnect() }
+            letTimePass()
+            if !letsGo {
+                wait { recorder.lines.last == "state disconnected(nil)" }
+                XCTAssertLessThan(Date().timeIntervalSince(began), 10)
+                XCTAssertEqual(sink.recorded.last, .detach)
+            }
+            XCTAssertEqual(queue.asked.count, 1, "lets go: \(letsGo)")
+        }
+    }
+
+    /// The connection fails, and the owner closes before it has heard of that:
+    /// what it asked for is no error (`RemoteConnectionState`), and the policy
+    /// is not asked.
+    func testAFailureThatMeetsTheOwnersEndIsNoError() {
+        let host = ScriptedStream([.send(ServerBytes.handshake(width: 4, height: 4)), .held, .end(.failed("gone"))])
+        let policy = OneRetry()
+        let (backend, recorder, queue, _) = plainBackend([host], waits: [], policy: policy)
+        backend.connect()
+        wait { recorder.lines.contains("state connected") && host.hasOutstandingReceive }
+        host.release()
+        // The main queue does not run meanwhile, so the news waits there.
+        let deadline = Date().addingTimeInterval(10)
+        while host.cancelCalls == 0, Date() < deadline { usleep(1_000) }
+        usleep(50_000)
+        backend.disconnect()
+        wait { recorder.lines.last?.hasPrefix("state disconnected") == true }
+        XCTAssertEqual(recorder.lines.last, "state disconnected(nil)")
+        XCTAssertEqual(policy.failures, [])
+        XCTAssertEqual(queue.asked.count, 1)
+    }
+
     func testThePolicysEndIsTheOwnersError() {
         let policy = OneRetry()
         let first = ScriptedStream([.send([1]), .quiet])

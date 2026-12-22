@@ -46,9 +46,10 @@ package enum AttemptDecision {
     /// A new connection with these parts. `mode` is told to the owner
     /// before it begins. `keepsPicture`: the frame sink is given the new
     /// connection in place of the old one, with no `detach` between, so what
-    /// it shows stays until the new one has a picture (docs/protocol/ard.md
-    /// 29.5).
-    case attempt(LinkParts, mode: RemoteSessionMode?, keepsPicture: Bool = false)
+    /// it shows stays until the new one has a picture, also through the tries
+    /// of a host that closes before it answers (docs/protocol/ard.md 29.5).
+    /// `afterMilliseconds`: a pause before the connection is made.
+    case attempt(LinkParts, mode: RemoteSessionMode?, keepsPicture: Bool = false, afterMilliseconds: Int = 0)
     /// The end, with this error.
     case end(RemoteBackendError)
 }
@@ -61,8 +62,9 @@ package enum AttemptDecision {
 /// Two hooks are nil or everything for PlusRFB: an `AttemptPolicy`, asked
 /// when a link ends with a failure, and the capabilities a backend may
 /// grant at most, which every grant of every attempt is masked with. The
-/// owner hears no `.disconnected` between attempts; an attempt after
-/// `.connected` is reported as `.connecting`, then `.connected` again.
+/// owner hears no `.disconnected` between attempts; the first attempt after
+/// `.connected` is reported as `.connecting`, and the one that comes up as
+/// `.connected` again.
 ///
 /// Before the policy, and for a backend without one, comes a host that
 /// closes before it answers: the same attempt is made again after each of
@@ -101,6 +103,8 @@ package final class BackendCore {
     private let firstMode: RemoteSessionMode?
     /// What the attempt in hand was made of.
     private var parts: LinkParts
+    /// The frame sink keeps what an earlier attempt has shown.
+    private var keepsPicture = false
 
     private var stage = Stage.new
     /// What the attempt in hand was begun with. Nil before `connect()`.
@@ -128,8 +132,8 @@ package final class BackendCore {
     private var greetingTries = 0
     /// When the first of these tries began, by the options' clock.
     private var greetingTriesBeganAt: UInt64 = 0
-    /// Between two such tries, or while a Mac has its rest: there is no
-    /// link.
+    /// Between two such tries, in a pause of the policy's, or while a Mac has
+    /// its rest: there is no link.
     private var isWaiting = false
     /// A Mac has taken our login, or a session with it is up, and the end
     /// has not been noted.
@@ -169,17 +173,23 @@ package final class BackendCore {
     }
 
     /// Begins an attempt and tells the owner what it is, both at once, but
-    /// a Mac has its rest before the connection is made.
-    private func start(_ parts: LinkParts, mode: RemoteSessionMode?, tellsConnecting: Bool) {
-        let rests = macsRest > 0
-        if rests {
+    /// the connection is made after the pause, and after a Mac's rest.
+    private func start(_ parts: LinkParts, mode: RemoteSessionMode?, tellsConnecting: Bool, pause: Int = 0) {
+        let waits = pause > 0 || macsRest > 0
+        if waits {
             link = nil
             attempt += 1
         }
-        let delivery = rests ? makeDelivery() : begin(parts)
+        let delivery = waits ? makeDelivery() : begin(parts)
         if let mode { delivery.post(.mode(mode)) }
         if tellsConnecting { delivery.post(.state(.connecting)) }
-        if rests { beginAfterTheRest(parts) } else { link?.post { $0.start() } }
+        if pause > 0 {
+            wait(milliseconds: pause) { $0.beginAfterTheRest(parts) }
+        } else if waits {
+            beginAfterTheRest(parts)
+        } else {
+            link?.post { $0.start() }
+        }
     }
 
     /// Milliseconds the Mac at this address is still to be left alone.
@@ -431,13 +441,16 @@ package final class BackendCore {
         }
         if let failure, stage == .open, let policy {
             switch policy.next(after: failure, wasConnected: hasConnected) {
-            case .attempt(let parts, let mode, let keepsPicture):
-                return retry(parts, mode: mode, keepsPicture: keepsPicture)
+            case .attempt(let parts, let mode, let keepsPicture, let pause):
+                return retry(parts, mode: mode, keepsPicture: keepsPicture, pause: pause)
             case .end(let error):
                 return move(to: .disconnected(error))
             }
         }
-        move(to: .disconnected(failure?.backendError(host: configuration.host, port: configuration.port)))
+        // What the owner has asked for is no error, also when a failure was
+        // on its way as it asked.
+        let error = stage == .closing ? nil : failure?.backendError(host: configuration.host, port: configuration.port)
+        move(to: .disconnected(error))
     }
 
     /// The wait before the next try of a host that closed before it
@@ -463,7 +476,7 @@ package final class BackendCore {
     /// attempt of the policy's, which does not hear of it: the host has
     /// greeted at most, and was sent our version at most (rfb.md 19, row 37).
     private func tryAgain(after wait: Int) {
-        letGoOfTheAttempt()
+        letGoOfTheAttempt(keepsPicture: keepsPicture)
         link = nil
         greetingTries += 1
         self.wait(milliseconds: wait) { core in
@@ -482,16 +495,21 @@ package final class BackendCore {
     /// The session's kind; a client that never names it runs plain VNC.
     private var spokenMode: RemoteSessionMode { mode ?? RemoteSessionMode(name: "VNC", isEncrypted: false, notice: nil) }
 
-    private func retry(_ parts: LinkParts, mode: RemoteSessionMode?, keepsPicture: Bool) {
+    private func retry(_ parts: LinkParts, mode: RemoteSessionMode?, keepsPicture: Bool, pause: Int) {
+        // Of several attempts in a row the owner hears once, and one that did
+        // not come up leaves to the next what it was given to keep.
+        let wasUp = acceptsInput
+        let keepsPicture = keepsPicture || self.keepsPicture && !wasUp
+        self.keepsPicture = keepsPicture
         letGoOfTheAttempt(keepsPicture: keepsPicture)
         greetingTries = 0
-        start(parts, mode: mode, tellsConnecting: hasConnected)
+        start(parts, mode: mode, tellsConnecting: wasUp, pause: pause)
     }
 
     /// The attempt that ended lets go of the sink before the next one takes
     /// it, unless its picture is to stay, and leaves nothing of its own
     /// behind.
-    private func letGoOfTheAttempt(keepsPicture: Bool = false) {
+    private func letGoOfTheAttempt(keepsPicture: Bool) {
         delivery?.stop.set()
         if !keepsPicture { detach() }
         capabilities = allowed.intersection(.updateStatistics)
