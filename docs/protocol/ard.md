@@ -85,6 +85,9 @@ sentence that introduces a list or a table covers the whole of it too.
   after. All of them were made in one night with one pair of Macs: the second
   Mac of section 33.1, with an M1 and macOS 27.3, was watched from the first,
   with an M4 and macOS 27.2.1, over Wi-Fi.
+- `[own observation, 2026-12-22, our own Swift client]` are the sessions of
+  section 33.15: PlusARD itself with a real Mac, from the login over Standard
+  mode to video, and what it tried to get back.
 - Ten notes of our own come up again and again.
   `[own capture, 2026-12-13, Apple's viewer and a Mac]` is the recording of a
   refused login in section 33.5, and
@@ -2369,6 +2372,14 @@ record ends, has dropped nothing, and costs one request for the whole screen.
 [own capture, 2026-12-16, Apple's viewer in a Standard session; own
 observation, 2026-12-16, our start; our choice]
 
+**And 1010 is unknown until it is listed.** Our client can find its end, but
+it lists the number only together with a media offer (section 29.5). A Mac that
+sent one before that would speak of something nobody has asked for, so it is
+read by the rule above, like any number that is not on the list, and counted
+under the same bound. None has ever come to a list without 1010. [own capture,
+2026-12-16, Apple's viewer in a Standard session; own observation, 2026-12-16,
+our start; our choice]
+
 **What each known thing needs to be skipped safely:**
 
 | Thing | How its end is found |
@@ -2650,12 +2661,14 @@ that answers every request with a new layout cannot hold it off. Before the
 first picture, row 81 of section 32 holds. [RFC 6143, section 7.5.3; our
 choice]
 
-**Not while video runs.** In High Performance Apple's viewer armed four times
-and no picture came as a rectangle in 40 seconds (section 19.1). So there the
-rule above and row 81 of section 32 rest: what counts is the video. So does
-row 41, which counts rectangles that cannot be read with no picture between
-them. (section 29.5) [own capture, 2026-12-22, Apple's viewer in a High
-Performance session; our choice]
+**Not once video has been offered.** In High Performance Apple's viewer armed
+four times and no picture came as a rectangle in 40 seconds, and to our own
+client none came while 1010 was on the list (section 19.1). So from the first
+offer on, which goes out together with that list, the rule above and row 81 of
+section 32 rest: what counts is the video. So does row 41, which counts
+rectangles that cannot be read with no picture between them. (section 29.5)
+[own capture, 2026-12-22, Apple's viewer in a High Performance session; own
+observation, 2026-12-22, our own Swift client; our choice]
 
 ### 11.4 Two ways to run, and which we take
 
@@ -2774,7 +2787,8 @@ rest in another order; 1101 stands last, where it was tried. The first twelve
 numbers alone were sent to a Mac in four whole starts, and all thirteen in two
 (section 33.9). 1000, 1001, 1002 and 1011 are left out until their layout has been observed
 (sections 12.5 and 12.6), and 1010 because it belongs to High Performance
-(section 20.1). The number of readers is larger than the list: everything in
+(section 20.1); it joins the list with the media offer and not before (section
+29.5). The number of readers is larger than the list: everything else in
 section 10.3 is read correctly if it comes unasked. The price of leaving out
 1011 is size on the wire: section 12.8. [own capture, 2026-12-16, Apple's
 viewer in a Standard session; own observation, 2026-12-16, our start; our
@@ -4365,11 +4379,16 @@ start. The first packet of the picture came 0.14 to 0.24 seconds after the
 offer, five times out of five. That was so with 1010 on the list all the time,
 and also when the list of the first seconds was one without it and the one
 with it went out right behind the offer. So the client can start in Standard
-and propose video when it likes. Two things this does not show: no picture had
-come as a rectangle in those seconds, because the program had asked for them
-in the wrong size, so nobody has seen a session change from pictures to video;
-and 1010 had been on the very first list in both kinds. (Q47, E35) [own
+and propose video when it likes. In those sessions no picture had come as a
+rectangle, because the program had asked for them in the wrong size. [own
 observation, 2026-12-22, our later High Performance sessions; inferred]
+
+**It goes over from pictures, too.** PlusARD showed the Mac's screen in
+Standard mode, sent a second list with 1010 in front and the offer right
+behind it, and had video 0.6 to 1.9 seconds later, at sixty pictures a second.
+Its first list had no 1010. A session whose lists never had the number got
+video as well. (Q47, E35; section 33.15) [own observation, 2026-12-22, our own
+Swift client]
 
 The control stream stays up during media. Keys, pointer, cursor shape,
 clipboard and display layout go on travelling there. The keys that protect the
@@ -4384,9 +4403,18 @@ whole screen and for automatic updates four times in its first two seconds.
 That none came before the media says nothing: nobody had asked yet, and the
 first of the four requests went out 0.33 seconds after the first packet of
 video had been read. The control stream brought display layouts, the cursor
-shape, the keysyms and the input source, and status notices. What makes the
-Mac send rectangles again is not known. (Q50, E43) [own capture, 2026-12-22,
-Apple's viewer in a High Performance session; needs our own observation]
+shape, the keysyms and the input source, and status notices. [own capture,
+2026-12-22, Apple's viewer in a High Performance session]
+
+**The number 1010 on the list is what stops them, offer or not.** With it on
+the very first list no rectangle came at all: our client waited ten seconds
+for its first picture and gave up. And nothing we know brings them back in the
+same connection. After video our client sent the Standard list once more: some
+17 rectangles came, the first after 0.27 seconds, then no more, and the Mac
+went on sending video all the while. A new connection without video works at
+once. (Q50, E43; section 33.15) [own observation, 2026-12-22, our own Swift
+client; inferred for the first sentence, from the sessions with and without
+the number]
 
 **It does not need a display of its own.** One session of our program had the
 offer and no display request, and the video showed the Mac's own screen, 2880
@@ -4458,10 +4486,12 @@ inferred for the meaning of the two ports, from the ports the media then used
 (section 21.1)]
 
 Whether it comes to a client that does not list 1010, or that sends no display
-request, is not known. Our client tells the two forms apart by the two numbers
-at offset 2, takes nothing but the ports from this one, and waits neither for
-it nor because of it. [our choice; own observation, 2026-12-22, our first High
-Performance sessions: an offer that did not wait for it was answered]
+request, is not known. Our client tells the forms apart by the two numbers at
+offset 2 and does not wait for this one. Its sockets are open and its offer is
+out before the rectangle can come (section 29.5), so it sends to 5900 and 5901
+in any case, and only logs the ports it reads here. [our choice; own
+observation, 2026-12-22, our first High Performance sessions: an offer that
+did not wait for it was answered]
 
 **The write-up has another layout for it.** The authors' capture has no such
 rectangle. The layout below is the one their own client expects. (stated)
@@ -4480,21 +4510,24 @@ Performance session]
 
 [write-up, section 8.8, for sizes and order; our choice for the last column]
 
-The client must be able to step over this rectangle from the first version on,
-also while it does not list the number: the length at the front makes that
-possible. It must not take the rectangle as proof that media will come.
-[write-up, section 8.8] Our client reads it in both forms, listed or not, and
-notes the ports or the sizes; as long as no offer goes out, that is all it
-does. [our choice]
+The client must be able to step over this rectangle, and must not take it as
+proof that media will come. [write-up, section 8.8] Our client reads it in all
+its forms while 1010 is on its list, and notes the ports or the sizes. Before
+that it treats it as any number it has not listed (section 10.3). [our choice]
 
-Not known: whether a Mac accepts a media offer from a client that never listed
-1010 (Q47). Every session of 2026-12-22 had it on its first list; in some the
-list in force when the offer went out was one without it, and the offer was
-taken (section 19.1). Nor whether the ports in the rectangle ever differ from
-those of section 21; in the one we have they are the same (E36). [own capture,
-2026-12-22, Apple's viewer in a High Performance session; own observation,
-2026-12-22, our first High Performance sessions; own observation, 2026-12-22,
-our later High Performance sessions; needs our own observation]
+**When to list it.** A Mac accepts a media offer from a client that never
+listed 1010. But then it went on sending video for 15.3 seconds after the
+client had left, twice out of two times; with the number on the list it
+stopped at once. And with the number on the first list there is no picture
+before the video (section 19.1). So our client lists it when it makes its first
+offer: the list and the offer leave together, the list in front. (Q47) [own
+observation, 2026-12-22, our own Swift client; our choice]
+
+Not known: whether the ports in the rectangle ever differ from those of
+section 21; in the one we have they are the same (E36). A Mac that named
+others would get none of our reports, and no video would come of it. [own
+capture, 2026-12-22, Apple's viewer in a High Performance session; inferred;
+needs our own observation]
 
 ### 20.2 The media offer and the media answer (message 28): direction and time
 
@@ -4511,13 +4544,14 @@ answered its first host scale, and 0.019 after the announcement. Our own
 program sent it right after the first display layout, behind its display
 choice, pixel format and host scale, without waiting for the announcement. The
 answer came 1.03 seconds after Apple's offer and 0.09 to 0.55 seconds after
-ours. Our client sends it after the first display layout (section 17.1) has
-arrived, because the size of the picture is known only then; it may also go
-out later, in a session that has been running (section 19.1), and goes out
-again after a new size (section 27). (Q47, E35) [own capture, 2026-12-22,
-Apple's viewer in a High Performance session; own observation, 2026-12-22, our
-first High Performance sessions; own observation, 2026-12-22, our later High
-Performance sessions; write-up, section 9.1, for the list; our choice]
+ours. Our client sends it when its screen shows a picture and a display layout
+(section 17.1) has arrived, because the size of the video is known only then,
+right behind a second list of encodings (section 29.5); it goes out again
+after a new size and for another display (section 27). (Q47, E35) [own
+capture, 2026-12-22, Apple's viewer in a High Performance session; own
+observation, 2026-12-22, our first High Performance sessions; own observation,
+2026-12-22, our later High Performance sessions; own observation, 2026-12-22,
+our own Swift client; write-up, section 9.1, for the list; our choice]
 
 ### 20.3 The layout of the media offer
 
@@ -4760,7 +4794,9 @@ Performance sessions]
 
 What our client does: it knows the answer by the two 2s, checks that the sizes
 add up to the length, and that both lists can be read as far as their entries,
-within the bounds of section 32, row 53; then the Mac has answered. It takes
+within the bounds of section 32, row 53; then the Mac has answered. By the
+numbers 3 and 1 in the same two places it knows a refusal, whatever stands
+behind them (section 33.15), and ends its wait at once. It takes
 no decision from the packed parts. Anything that does not fit is logged with
 its sizes, and the client goes on waiting. A message 28 from the Mac, should
 one ever come, ends with its record (section 10.3); its size is logged and
@@ -6394,6 +6430,29 @@ the old size. What the decoder was given before it heard of the size has the
 old one in any case. Sets that fit neither end video (section 32, row 67).
 [our choice]
 
+**Another display of the same size** gets a new offer as well. When a person
+chooses another display while video runs, the size of the video can be the one
+there was. In the one session in which the display changed under a running
+video, the Mac ended the video with the old display, and only a new offer
+brought it back (section 33.13); there the size had changed too. If a mere
+choice ends the video as well, a client that compares sizes alone shows a
+picture that stands still, then falls back. So our client remembers which
+display its last offer was for, by the number in the layout, and makes a new
+one whenever the layout shows another, or all of them in place of one. A layout
+that names no current display and lists one means that one. An offer too many
+costs a key picture. What a Mac with two displays does, whether its video
+follows the choice by itself, ends, or goes on with the old display, has not
+been seen by us. [own observation, 2026-12-22, our later High Performance
+sessions; our choice; needs our own observation]
+
+**A turn is not a change of this kind.** It asks for the other display in a new
+connection (section 18.5). And after a session that had a display of its own
+the Mac refused every new connection for about 15 seconds. The tries of
+section 33.10 last about as long, the last of them beginning some 14 seconds
+after the end, so whether a turn gets through is a matter of luck. No session
+asks for a display of its own yet, and before one does this has to be solved.
+[own observation, 2026-12-22, our own Swift client; inferred]
+
 A strip does not say which stream it is from, but its source does. So whoever
 gives the strips to the decoder keeps two things from it: [our choice]
 
@@ -6594,30 +6653,34 @@ the other side]
 The write-up says that a client whose media fails carries on with rectangles.
 One place makes it a duty, another a recommendation. Neither says **how**: no
 message is named that ends media and brings the rectangles back. (Q50, E43)
-[write-up, sections 11.3 and 12]
+[write-up, sections 11.3 and 12] And what we tried did not bring them back: a
+Mac that has been sent a list with 1010 sends no lasting rectangles in that
+connection any more (section 19.1). [own observation, 2026-12-22, our own
+Swift client]
 
-Our client therefore has two ways back: [our choice]
+So what our client does depends on one thing alone, whether an offer has left:
+[our choice]
 
-- **Nothing has switched yet.** Standard is running the whole time while media
-  is being proposed. The client drops its UDP sockets and stays where it is.
-  If the Mac has accepted the offer, it asks for a full update as well, as
-  below: the Mac may have switched already.
-- **Media was on the screen.** The client first asks for a full update on the
-  control stream. If no rectangle comes within two seconds, it connects again
-  with the same credential and does not propose media. The last picture stays
-  on the screen meanwhile. The person sees a short pause and a changed mode,
-  not an error. Section 29.5 has the steps.
+- **No offer has left.** Nothing has changed for the Mac, whose rectangles go
+  on. The session simply stays Standard, and the mode line says why.
+- **An offer has left.** Every end of video, whatever its reason, and whether
+  or not the Mac had accepted anything, is a new connection in Standard mode,
+  at once. The last picture stays on the screen meanwhile. The person sees a
+  short pause and a changed mode, not an error. On our network the first
+  picture of the new connection was there 1.6 seconds after the end of video.
+  Section 29.5 has the steps, and what is done when the Mac cannot be reached.
+  [own observation, 2026-12-22, our own Swift client, for the time]
 
 | What happened | How the client knows | What the mode line says (the app may word it) |
 |---|---|---|
 | The path is an SSH forward | from the start | High Performance needs a direct connection; using Standard |
 | The phone cannot decode the format | the test of section 25.2 says no | This device cannot decode High Performance video; using Standard |
 | The phone's decoder is not to be had | the same test says "not now", also when nothing came of it within 2 seconds; or section 25.4, after two more tries | High Performance is not available at the moment; using Standard |
-| The Mac did not answer the media offer | 5 seconds without one | This Mac did not offer High Performance; using Standard |
+| The Mac did not answer the media offer, or refused it | 5 seconds without an answer; or a refusal (section 20.7), at once | This Mac did not offer High Performance; using Standard |
 | It answered, and no packet came that passes its check | 5 seconds after the answer | High Performance needs UDP ports 5900 and 5901; using Standard |
 | Packets came and none passed its check | the same, with a count of failures | High Performance did not start (protocol change); using Standard |
 | Packets passed, and no picture could be decoded | 5 seconds after the first one | High Performance video could not be read; using Standard |
-| Media worked and stopped | 5 seconds without a valid packet while the control stream lives | High Performance stopped; using Standard |
+| Media worked and stopped | 5 seconds without a valid packet, also when nothing at all gets through (section 29.5) | High Performance stopped; using Standard |
 | Decoding fails again and again, or the system withholds what it decoded | section 32, row 68 | The same as "could not be read" |
 
 [our choice]
@@ -6637,9 +6700,17 @@ whoever sends the requests repeats one that brought no key picture, also then
 first one of another size (section 32, row 74): its key picture can be lost,
 and what the way to the next one takes is added up below. [our choice]
 
-After a fallback the client does not try media again in the same connection.
-The app can keep the reason per host and try again at the next connection.
-[our choice]
+After a fallback the client does not try media again before the app connects
+anew, but for the one case at the end of section 29.5. The app can keep the
+reason per host. [our choice]
+
+**A refusal can come later than our patience.** One Mac took about 7 seconds
+to refuse an offer it did not like, and every answer we have seen to one it
+liked came within 1.03. The wait stays at 5 seconds: a longer one would only
+keep a still picture on the screen, because no rectangle comes while an offer
+is out. A refusal that comes within them ends the wait, and both are told as
+"did not offer". [own observation, 2026-12-22, our own Swift client; our
+choice]
 
 **What the waits have to hold,** from the sessions of 2026-12-22: the answer
 came 0.09 to 1.03 seconds after the offer, and the first packet of the picture
@@ -6689,17 +6760,15 @@ sessions; our choice]
 
 ### 29.5 Going over, and back: what our client does, step by step
 
-All of it is our choice unless a note says otherwise, and none of it has been
-tried against a real Mac: that a session which has shown rectangles goes over
-to video, and what comes back by itself after video, is still open (section
-19.1, Q50, E43). [our choice]
+All of it is our choice unless a note says otherwise. The way over, and the
+new connection after video, follow what one Mac did on 2026-12-22 (section
+33.15). [our choice; own observation, 2026-12-22, our own Swift client]
 
 **Who gets video.** High Performance is off unless the owner of the client
-turns it on. Then the first list of encodings and every later one begin with
-1010, in front of the numbers of section 12.1: every Mac that was seen to take
-an offer had been sent 1010 on its first list (section 20.1). A connection
-that is made after video has failed does not list it any more. [our choice;
-own observation, 2026-12-22, our later High Performance sessions]
+turns it on. It changes nothing before the first offer: the first list of
+encodings, in the clear and in a record, is the one of section 12.1, without
+1010. With it no first picture would come (section 19.1). [our choice; own
+observation, 2026-12-22, our own Swift client]
 
 **When the offer goes out.** Every session starts as Standard and shows the
 screen. When the frame sink has been told of the first update with pixels and
@@ -6718,21 +6787,29 @@ connection:
 Without a layout, or with one that gives the video no size within the
 framebuffer limits (section 24.3), the client waits for the next one.
 
-The Mac's ports are those of its announcement (section 20.1), if it came, else
-5900 for the sound and 5901 for the picture, whatever port was dialled. Then
-the receiver gets the offer's keys and the size of the video, and the offer
-goes into a record of its own. The message holds the four keys, so its bytes
-are wiped as soon as the record is sealed, and so is what the sealing wrote
-down on the way.
+The Mac's ports are 5900 for the sound and 5901 for the picture, whatever port
+was dialled (section 20.1). The receiver gets the offer's keys and the size of
+the video. Then two messages go out in one go, with nothing between them: the
+list of encodings once more, now with 1010 in front of the numbers of section
+12.1, and the offer. From the list on 1010 is a number the client has listed,
+and is read; before that it is one it has not (section 10.3). A later offer of
+the same connection goes out without a list. The offer has a record of its
+own. It holds the four keys, so its bytes are wiped as soon as the record is
+sealed, and so is what the sealing wrote down on the way.
+
+From here on no rectangle need come. The watchdog of section 11.3 is called
+off and row 41 of section 32 stops counting: both count rectangles. What
+watches the session now is the receiver, first with the waits of section 29.4,
+then with the rule that every valid packet counts. The Mac answers the list
+with a display layout, as it always does (section 12.1); it names the display
+the offer was made for, and changes nothing.
 
 **The answer.** The client takes nothing from an answer but the word that
 there is one. Those beyond row 54 of section 32, and one that comes before any
 offer, are ignored. One that it cannot read (rows 51 to 53), or that has no
-block for the picture, is no answer for the wait of section 29.4, but it does
-say that the Mac has done something with the offer, which counts for the way
-back below. One that comes after the client has given up says that the Mac
-begins to send video to ports that are closed: then the client does steps 2 to
-4 of that way back.
+block for the picture, is no answer for the wait of section 29.4. A refusal
+(section 20.7) ends video at once while an offer is without its picture; at
+any other time it refuses nothing and is ignored.
 
 **The switch.** Nothing on the screen changes before the first whole picture.
 With it, in one step:
@@ -6742,12 +6819,9 @@ With it, in one step:
   and the zlib picture are one stream each for the whole session (section
   12.4), and one rectangle left out would spoil all that follow.
 - The owner is told that the mode is High Performance.
-- The watchdog of section 11.3 is called off, and row 41 of section 32 stops
-  counting: both count rectangles, of which there may be none. What watches the
-  session now is the receiver, for which every valid packet counts (section
-  29.4).
-- Arming goes on, after every layout and under the brake, because the shape of
-  the pointer needs it (section 11.3).
+
+Arming goes on, after every layout and under the brake, because the shape of
+the pointer needs it (section 11.3).
 
 All calls to the frame sink, of both kinds, come from the queue that decodes
 rectangles. So they have one order without a lock, a sink that takes its time
@@ -6755,16 +6829,17 @@ over an update never holds up the media, and of the pictures that arrive
 meanwhile the newest is shown.
 
 **A layout while video runs.** What counts is the size of the video (section
-24.3).
+24.3) and which display it shows (section 27).
 
-- *The same size*, as after a host scale: no offer. If a display choice or a
-  display request was out, the receiver is told that the display stays.
-- *Another size:* a new offer with new keys, under row 70 of section 32. While
-  one is without its first picture, the first of the session included, further
-  layouts are only remembered (section 27, point 5). But a layout that follows
-  a display choice or a display request of our own is acted on at once, in
-  whatever size: with the display the Mac has ended the video that the last
-  offer was for, and a picture of it may never come.
+- *The same size of the same display*, as after a host scale: no offer. If a
+  display choice or a display request was out, the receiver is told that the
+  display stays.
+- *Another size, or another display:* a new offer with new keys, under row 70
+  of section 32. While one is without its first picture, the first of the
+  session included, further layouts are only remembered (section 27, point 5).
+  But a layout that follows a display choice or a display request of our own is
+  acted on at once, in whatever size: with the display the Mac has ended the
+  video that the last offer was for, and a picture of it may never come.
 - *No layout* within the time of row 80 after a display choice or a display
   request: the receiver is told that the display stays. If the Mac has ended
   its video all the same, it says so after 5 seconds of silence.
@@ -6774,48 +6849,101 @@ meanwhile the newest is shown.
   asked, because somebody chose or turned a display at the Mac, is another
   size like any other.
 
-Whether the video follows to another display of the same size without a new
-offer is not known. [needs our own observation]
+**The way back before an offer.** The owner is told the mode Standard with the
+reason, and that is all. Nothing is sent to the Mac.
 
-**The way back, when the Mac has said nothing.** No answer has come, not even
-one that cannot be read, and no packet that passed its check. The sockets are
-closed and the owner is told the mode Standard with the reason. Nothing is sent
-to the Mac.
+**The way back after an offer** is the same whether video was on the screen or
+not, and whether or not the Mac has said anything:
 
-**The way back, once the Mac may have accepted.** In a High Performance session of
-Apple's viewer no picture came as a rectangle at all (section 19.1). So a Mac
-that has accepted the offer has perhaps stopped its rectangles, also when
-nothing of its video was ever shown here, and a client that only closed its
-sockets would show a screen that stands still for good. So the steps are the
-same whether video was on the screen or not:
+1. The sockets are closed, the keys wiped, and the connection is closed. With
+   1010 on its list the Mac stops its video at once when it goes (section
+   20.1).
+2. The owner is told the mode Standard with the reason, and that the client is
+   connecting.
+3. The client connects again, after the second of rest that a Mac is always
+   given (section 33.10). The new connection is one in Standard mode without an
+   offer. The owner is asked for the credential as for every login. The display
+   that the person had chosen, if the Mac still has it, and the size that had
+   been asked for are asked for again.
+4. The sink is given the new connection in place of the old one and hears of no
+   end between the two, so the last picture stays until the first update of the
+   new one. That holds for every try that the new connection takes.
+5. What the person types or clicks until the new connection is up is dropped,
+   as while any other connection is made.
 
-1. The sockets are closed, the keys wiped, and the owner is told the mode
-   Standard with the reason. What is on the screen stays there.
-2. A request for everything and the automatic updates message go out at once.
-   They answer no layout, so the brake does not hold them.
-3. The first update that has changed a pixel since then brings the surface
-   back: the sink hears that video has ended, of the surface if it is another
-   one than before, that all of it has changed, and that the update is whole.
-4. If no rectangle with pixels has begun within 2 seconds (section 32, row
-   95), the client connects again, without 1010 and without an offer. The
-   owner is asked for the credential as for every login. The sink is given the new connection in place of the old
-   one and hears of no end between the two, so the last picture stays until the
-   first update of the new one. The display that the person had chosen, if the
-   Mac still has it, and the size that had been asked for are asked for again.
-   This login counts towards the most a client makes; when there is none left,
-   the connection ends.
+This login counts towards the most a client makes, but for the case at the end
+of this section; when there is none left, the connection ends.
+
+**What went, and why.** An earlier version of these notes stayed in the
+connection after video: it asked for everything once more, waited 2 seconds
+for a rectangle (section 32, row 95), watched for an answer that came after it
+had given up, and connected again only when nothing came. No lasting
+rectangles come (section 19.1), so every such wait would only have been 2
+seconds more of a still picture, or worse: the few rectangles that do come
+would have ended the wait, and the screen would have stood still for good. [own
+observation, 2026-12-22, our own Swift client; inferred]
+
+**While the Mac cannot be reached.** Video notices a gap in the network after 5
+seconds. Standard would sleep through it: TCP waits, and the keep-alive of
+rfb.md, section 19, row 35, gives a path up about 45 seconds after it went
+silent, 30 and three times 5. Video must not make a session more fragile than
+that. So a new connection after video that does not reach the Mac is tried
+again: [our choice]
+
+- One try at a time, with 2 seconds between the end of one and the beginning of
+  the next, and none begins later than 45 seconds after the end of video
+  (section 32, row 98). The silence began 5 seconds before that, so the session
+  bears a gap at least as long as Standard does. A try that finds no route ends
+  at once; one whose packets are lost takes the 15 seconds of rfb.md, section
+  19, row 33.
+- What is tried again: no route, a time-out, a connection that is refused or
+  breaks, a Mac that closes before it answers when the tries of rfb.md, section
+  19, row 37, are used up, and silence at any point before our proof has gone
+  out. A refused port is among them, unlike for a first connection: a Mac that
+  had a session a moment ago has not switched Screen Sharing off, and after
+  some sessions it refuses for a while (section 27).
+- A try that got no list of logins from the Mac has reached no login. It asks
+  the owner for nothing and does not count. One that got further has asked for
+  the credential, and the next one counts as one more login.
+- Anything the Mac says to the login ends it as it ends any other: a refusal
+  of the account or the password, a proof that is wrong, a computer that is not
+  the Mac. A key other than the saved one is told, and the Mac's proof decides
+  (section 5.11). Nothing goes out in the clear.
+- The owner hears of one new connection, whatever the number of tries, and of
+  no error. Only a Mac that closes before it answers is spoken of as always, in
+  the notice of the mode (rfb.md, section 19, row 37). A disconnect ends it at
+  any moment, during a try and between two, and is no error either.
+
+The other way would have been to keep the old connection while nothing at all
+comes through it. But nothing comes through it anyway while video runs, for
+minutes, so its silence tells a gap in the network from a dead video no better
+than nothing; and after a gap TCP sends again only when its own wait is over,
+which has doubled each time. A new connection is up sooner, and it is needed in
+any case, because no rectangles come in the old one. [inferred; our choice]
 
 **The reason** is a value of its own beside the sentence, so that an app can
 use words of its own. It stays with every mode that the owner is told after
-it, and video is not tried again before the app connects anew. The receiver
-knows more than the table of section 29.4 has rows:
+it, until video is on the screen again. The receiver knows more than the table
+of section 29.4 has rows:
 
 | What the receiver says | The row it belongs to |
 |---|---|
 | a size of strips that does not fit (section 32, row 67); no whole picture of a new size (row 74) | could not be read |
 | the system took a socket away or let nothing out (row 91), before a picture | needs UDP ports 5900 and 5901 |
-| the same, after one; more sizes than row 70 allows | stopped |
+| the same, after one; more displays than row 70 allows | stopped |
 | the system refused a cipher | not available at the moment |
+
+**When video may be offered again.** One bad moment of the network must not
+cost a long session its video. If video had been on the screen for at least a
+minute in this connection, and ended because it stopped (that row of the table
+and no other), then the new connection offers video again when its screen
+shows a picture, and its login does not count: it follows from a session that
+worked. In every other case there is no more video until the app connects
+anew. Each uncounted login so has a minute of video in front of it, in the
+connection before it. Beyond the few logins that count, the client therefore
+makes no more than one a minute, whatever happens. The tries above are no
+logins; one of them that did reach the login and failed counts. (section 32,
+row 99) [our choice]
 
 ## 30. What the early stages must leave room for
 
@@ -6826,8 +6954,8 @@ unless a note says otherwise]
 |---|---|---|
 | 1 | Transport | The stream interface of PlusRFB hides on purpose what carries the bytes. PlusARD needs two more facts from it: whether the path is direct, and which address TCP really reached. **Done:** `RemoteByteStream.path` (section 21.5) |
 | 2 | Reading messages | A message 28 from the Mac ends with its record, whatever its size, and is handed on whole and logged. It never ends the session. None has ever come (section 20.7). Every other unknown type follows the rule of section 10.3 |
-| 3 | Reading rectangles | The end of encoding 1010 is found by its 2-byte length, also while we do not list it (section 20.1), and its data is handed on: the media answer is such a rectangle too (section 20.7) [own capture, 2026-12-22, Apple's viewer in a High Performance session] |
-| 4 | The encoding list | It is data, not code. Stage A2 leaves 1010 out until stage A4 can follow it up. Numbers and order are logged |
+| 3 | Reading rectangles | The end of encoding 1010 is found by its 2-byte length, and its data is handed on: the media answer is such a rectangle too (section 20.7) [own capture, 2026-12-22, Apple's viewer in a High Performance session]. While we do not list it, it is an unknown number (section 10.3) |
+| 4 | The encoding list | It is data, not code, and can be sent again in a running session: stage A4 adds 1010 with its first offer (section 29.5). Numbers and order are logged |
 | 5 | Sending | One writer owns the record counter and the cipher state. Messages of up to 33 KB (two proposals of 16 KiB) can be sent at any time, in between keys and pointer events, without splitting them |
 | 6 | Viewer description | The numbers and the bits of the viewer description are a table that can be changed (section 7.2). Nobody knows what bits 21, 30, 31, 32, 35 and 81 mean; one of them may matter to media [write-up, section 5.5; own capture, 2026-12-13, Apple's viewer logged in, for bit 21] |
 | 7 | Display layout | The reader of the display layout keeps **both** sizes and the display's own scale, and hands them on. It does not simply resize the framebuffer. Arming again (section 11.3) is one duty, "the size has changed" is another, and stage A4 hooks into the second, for the size of the video (section 24.3) |
@@ -7013,7 +7141,7 @@ observation]
 | 37 | status notice length | what its 2 bytes can say | read and dropped after the first 4 bytes |
 | 38 | pasteboard data | rows 43 to 50 | rows 43 to 50 |
 | 39 | unknown messages | at the start of a record, at most 4,096 bytes, 16 in a session (section 10.3) | end |
-| 40 | unknown rectangle | section 10.3. A rectangle 1101, which we list and cannot read, counts with the unasked 1011s under row 41's bound | section 10.3; beyond row 41's bound, end |
+| 40 | unknown rectangle | section 10.3. A rectangle 1101, which we list and cannot read, and a 1010 before it is listed count with the unasked 1011s under row 41's bound | section 10.3; beyond row 41's bound, end |
 | 41 | adaptive tiles, unasked | 4-byte length at most 8 times the pixels, plus 1,024: read and dropped, then one request for the whole screen; at most 3 in a row with no picture between them | end |
 | 42 | encodings 1000 to 1002, unasked |  | end: where they stop is not known |
 
@@ -7042,7 +7170,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 52 | length of a media answer | at most the record that holds it; the block lengths in it must add up to it exactly | log, take nothing from it |
 | 53 | a property list in the answer, and the packed part in it | the list: at most 16 KiB and 64 entries, one flat dictionary; the packed part, unpacked: 64 KiB of output, at most 8 levels deep, at most 256 fields | log, take nothing from it |
 | 54 | media answers | one for each offer we sent, and 4 more in a session | ignore the rest |
-| 55 | ports named by the Mac | used only with the Mac's own address, and only from 1,024 up | ignore |
+| 55 | ports named by the Mac | read only from 1,024 up, and only logged (section 20.1) | ignore |
 | 56 | UDP packet | at least the 12 bytes of the header, 1 byte of content and the 10 of the tag; at most 9,216 bytes; every part of the header inside the packet. What is longer, empty, or from another address or port than the Mac's does not get past the socket's reader (section 21.5) | drop |
 | 57 | payload type | 100 and 101 on their own flow, and the RTCP types of section 21.1 | drop |
 | 58 | sources | state is made only after a packet has passed its check; 8 for the picture and 2 for sound in one set of keys, and as many again that send RTCP packets. None of them is forgotten for a new one: whoever repeats an old packet of a forgotten source would get it accepted. What puts pictures together does not rely on that. When its 8 places are taken, a new source takes the place of the one that has been silent for longest | drop |
@@ -7057,7 +7185,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 67 | size of a strip, before a decoder is made | width equal to that of the video; one to four strips cover the height of the video, and a strip has at most 64 rows more than an equal share of it; the video itself within the framebuffer limits of `rfb.md`, section 19, row 5. The size of the video is the display's logical size times its own scale, never the layout's size in pixels, which a host scale changes (section 24.3). Seen at three widths, all multiples of 16. A width that is no multiple of 16 is untried: if the Mac makes the strips wider than the video, they are refused here (section 18.4) | fall back to Standard |
 | 68 | decoder errors | 2 seconds in a row without one decoded picture, with requests going out where a key picture can help; 5 before the first picture of a size (section 29.4). Only time in which strips come counts, of a gap between two at most 250 milliseconds. A picture counts when all its strips are there; strips let go under row 69 or for a session's pause, strips that never came and strips that the system withheld (section 25.4) count as errors | fall back to Standard |
 | 69 | pictures of one strip in the decoder | 8; new ones wait, at most 64 of them and 16 MiB | beyond that the decoder is too slow for the stream: everything before the newest key picture that waits is let go. If none waits, or it is still too much, all is, with what follows until a key picture comes, and one is asked for |
-| 70 | layouts that change the size of the video (section 24.3) | one round at a time, at most one a second; after 10 in one minute the size stays | Standard for the session |
+| 70 | layouts that change the size of the video (section 24.3) or the display it shows (section 27) | one round at a time, at most one a second; after 10 in one minute the video ends | Standard |
 | 71 | sound packet | 2,048 bytes | drop |
 | 72 | sound waiting to be played | 200 milliseconds; the oldest goes first | no error |
 | 73 | every count and length inside an RTCP packet | within the packet; at most 32 blocks; at most 1,500 bytes in all | drop |
@@ -7066,7 +7194,9 @@ Every number here can change when a real session has been seen. [our choice]
 | 90 | packets read from a flow's socket in one go, before everything else on the queue has its turn | 256 readings, and none after 512 KiB. That is all of a flow that is ever in memory and not yet handed on | the rest waits in the socket. If all 256 readings failed, the flow ends: fall back |
 | 91 | sends of a flow that are refused one after the other, while no packet comes | 5 seconds from the first one | the flow ends: fall back |
 | 93 | a gap in which the receiver did not run, as far as it counts for the waits of section 29.4 | 1 second of each | the wait goes on |
-| 95 | after video, from the request for everything to the first rectangle with pixels (section 29.5) | 2 seconds | connect again without media |
+| 95 | gone: the wait for rectangles after video (section 29.5, "What went, and why") | | |
+| 98 | after video, tries to connect while the Mac cannot be reached (section 29.5) | one at a time, 2 seconds after the end of the last; none begins later than 45 seconds after the end of video, which is as long as Standard lasts without a network by rfb.md, section 19, row 35 | the end, with the reason of the last try |
+| 99 | video that worked: how long it was on the screen of one connection before it stopped (section 29.5) | 1 minute | no other offer before the app connects anew, and the next login counts |
 
 Row 65 in figures: key pictures of strips of 3840 by 540, made by Apple's
 encoder from a busy pattern with no rate limit, took about 330 KB; those of
@@ -7970,12 +8100,44 @@ Most of the video was thrown away without decoding it. [own observation,
 over to video: in the seconds without video no picture came as a rectangle,
 453 to 485 bytes in all, most likely because the program asked for the area
 the display had before its host scale (section 17.3), so this says nothing
-about the Mac. A client that never lists 1010: the list right behind the
+about the Mac; section 33.15 has that. A client that never lists 1010: the list right behind the
 display request always had it. A second display request without video, in the
 changeable form, for a larger size, or from upright to lying. Whether the Mac
 takes our reports after a new offer when their numbers begin again: ours did
 begin again, and what became of them was not written down (section 22.6). How
 high and wide the strips were in the new sizes. [inferred]
+
+### 33.15 PlusARD goes over to video, and back
+
+On 2026-12-22, over a local network, PlusARD itself with one real Mac that had
+macOS 27.3 and one display: the first time that a session of ours showed the
+Mac's screen as rectangles and then as video. Its lists of encodings and its
+way back were tried in several forms. It prints sizes, times and counts only.
+[own observation, 2026-12-22, our own Swift client]
+
+| What was tried | What came |
+|---|---|
+| 1010 on the first list | no rectangle at all. The first picture never came, and the session ended after the 10 seconds of section 32, row 81 |
+| the first list without 1010; after the first picture a second list with 1010 in front, and the media offer right behind it | the first picture as in any Standard session; video 0.6 to 1.9 seconds after the offer, sixty pictures a second |
+| an offer without 1010 on any list | video as well. When the client had left, the Mac went on sending UDP packets for 15.3 seconds, twice out of two times |
+| leaving a session with 1010 on its list | the packets stopped at once |
+| after video, the Standard list once more in the same connection | rectangles after 0.27 seconds, about 17 of them, then none. The Mac went on sending video |
+| after video, a new connection without it | the first picture 1.6 seconds after the end of video |
+| an offer that the Mac did not like | after about 7 seconds a rectangle 1010 with the words 3 and 1 where an answer has 2 and 2 |
+| a new connection after a session that had a display of its own | refused for about 15 seconds |
+
+[own observation, 2026-12-22, our own Swift client]
+
+**What it does not show.** What is behind the two words of a refusal, and
+whether it always comes. What a Mac with two displays does when another one is
+chosen during video. How a gap in the network looks on a real one: the gaps of
+section 29.5 were played by our tests. A Mac with another version of macOS.
+Whether the refused connections of the last row were refused by TCP or closed
+in place of a greeting, as in section 33.10. [inferred]
+
+To see it again: PlusARD with `highPerformance` on against a Mac of one's own,
+with the notes of its statistics sink (`media.offer`, `media.firstPacket`,
+`media.picture`, `media.over`). [inferred]
 
 ## 34. Test vectors
 
@@ -9013,10 +9175,10 @@ keeps its row and its number, and says so.
 | Q44 | A4 | **Answered on one phone:** an iPhone Duo decodes 4:4:4 HEVC with 8 bits in hardware, and four strips at 60 pictures a second up to 3840 by 2160 (section 25.2). Left are heat and battery over minutes, and other models, which the client asks one by one when it runs on them | nothing any more | E40, done |
 | Q45 | A4, A5 | **Answered in part:** the media offer to the last byte, with its version and option bits; whose keys count; that a proposal is a property list with four entries; that a Mac takes the same proposal again with other keys and for another size; and the whole layout of the media answer (sections 20.3 to 20.7). Left is the content of the packed parts and of the two entries about the remote end | a proposal of our own, so A4 and A5 | E37, done for this; the documents of section 36.3 to read the rest |
 | Q46 | A4 | **Answered on one network:** the Mac sends first, from its ports 5901 and 5900 to the same two numbers at the client's address, without having heard from the client (section 21.2). Left is whether it follows a client that sends from another port, which decides about networks with address translation | nothing on a local network | E36, done; E41 |
-| Q47 | A4 | **Answered in part:** the offer may go out right behind the first display layout, and need not wait for the announcement; with 1010 on the list its rectangle comes before the offer and as the answer (sections 20.1, 20.2 and 20.7). Media can begin in a session that has run without it for seconds, by the offer alone (section 19.1). Left is whether 1010 must ever have been listed, and how the change looks in a session that is showing pictures | nothing any more | E35 and E37, done for this; E35 for the rest |
+| Q47 | A4 | **Answered on one Mac:** the offer may go out right behind the first display layout, and need not wait for the announcement; with 1010 on the list its rectangle comes before the offer and as the answer (sections 20.1, 20.2 and 20.7). Media can begin in a session that has run without it for seconds, by the offer alone, and also while pictures are showing (section 19.1). 1010 need never have been listed, but then the Mac does not stop when the client leaves (section 20.1) | nothing any more | E35 and E37, done |
 | Q48 | A4 | **Answered on one Mac:** a strip is a quarter of the height, rounded up to a multiple of 16, and the strips stand under each other at their full height; the marker bit ends a strip, and the strips of a picture have one time stamp; the decoding number rises by one for each strip; the matrix is that of ITU-R 709, with P3 primaries and full range; there were four strips in all three sizes, down to 2000 by 1408 (sections 23.1 to 24.3). Left are smaller pictures | nothing any more | E38, done |
 | Q49 | A4 | What a Mac that cannot do High Performance answers: an Intel Mac, an older macOS, a Mac with no display (section 19.2) | nothing; the fallback covers it | Apple's public support page on Screen Sharing, for the requirements; E42 for the behaviour |
-| Q50 | A4 | **Answered in part:** no picture came as a rectangle in 40 seconds of media, although the viewer had asked for them (section 19.1). Left is how media is ended with the session staying up, and what brings rectangles back (section 29.4) | nothing; connecting again covers it | E43 |
+| Q50 | A4 | **Answered in part:** no picture came as a rectangle in 40 seconds of media, although the viewer had asked for them, and none while 1010 was on our list. The list without it, sent again, brought about 17 and then no more, and the video went on (section 19.1). Left is how media is ended with the session staying up (section 29.4) | nothing; connecting again covers it | E43 |
 | Q51 | A4 | How the Mac adapts its bit rate (section 26.4). **Seen:** 10 to 53 Mbit/s for sixty pictures a second of 3840 by 2160, and for some seconds fewer pictures, without any report having reached the Mac. What makes it do so is not known | nothing; quality on slow networks | E39, and the fields found by E37 |
 | Q52 | A4 | **Answered for key pictures:** none comes unasked after the first; type 206 brings them with format 1 and with format 4, each request within 40 to 120 milliseconds where that could be told; the Mac listens to the identifier our offer names, from the first packet on, and to no other (section 26.5). Left is what the confirmation packet (type 204) counts and what name it carries; and whether the Mac sends lost packets again (section 26.1) | nothing; recovery is slower without it | E39, done for this |
 | Q53 | A4 | **Answered in part:** the largest packet had 1,389 bytes (section 21.1). Left is whether media gets through a tunnel and a mobile network (section 21.3) | nothing; the fallback covers it | E36, done; E41 |
@@ -9109,6 +9271,10 @@ pictures, and a list that never had 1010 (E35); what brings rectangles back
 (E43); what a turn in mid-session needs (E28); a width that is no multiple of
 16 (E27); and the losses that are left of E39. [our choice]
 
+**Of these, E35 and E43 were tried the same day** (section 33.15). New for
+them are a Mac with two displays, a gap in a real network, and the seconds
+after a session with a display of its own. [our choice]
+
 **Two relays of ours.** The first only passes bytes on and writes them down
 (E6). Sections 33.5 and 33.6 are what it recorded. It sees everything up to
 the key change and nothing after it, because it has no login key. The second
@@ -9187,7 +9353,7 @@ observation]
 | E32 | A2 | The host scale (Q36). **Done** for 0.5, and by Apple's viewer for two more scales in one session (section 17.3): a layout or DesktopSize answers it. **Left:** positions | One session with 0.5: click once at a known place | login; picture |
 | E33 | A2 | A login with an account that is not the one at the screen (Q35) | Log in with a second account of that Mac while the first one is at its screen; read the first layout and look at what is shown. The login window is the likely sight (section 7.4) | login with a second account |
 | E34 | A2 | A message of ours over several records (Q34) | Send a ClientCutText longer than one record holds, cut into records, in a session that may break; paste on the Mac | login; a text field |
-| E35 | A4 | The order of the start-up around the media offer; whether encoding 1010 ever arrives as a rectangle, and what is in it (Q47). **Done in part:** it arrives twice, before the offer and as the answer, and the order is known (sections 3.1, 20.1 and 20.7). An offer in a session that had run without video for seconds was taken (section 19.1). **Left:** a client that never lists 1010, and an offer in a session that is showing pictures | Our own client with stages A1 and A2: once with an offer and without 1010 on any list; once with a picture in Standard first, and then the offer. Log every rectangle and message type for ten seconds | a login; a picture |
+| E35 | A4 | The order of the start-up around the media offer; whether encoding 1010 ever arrives as a rectangle, and what is in it (Q47). **Done in part:** it arrives twice, before the offer and as the answer, and the order is known (sections 3.1, 20.1 and 20.7). An offer in a session that had run without video for seconds was taken, one in a session that was showing pictures too, and one without 1010 on any list (sections 19.1 and 33.15). **Left:** a Mac with two displays: what the video does when the person chooses the other one (section 27) | Our own client with stages A1 and A2: once with an offer and without 1010 on any list; once with a picture in Standard first, and then the offer. Log every rectangle and message type for ten seconds | a login; a picture |
 | E36 | A4 | Ports on both ends, who sends first, packet sizes, source identifiers, time stamps and marker bits, how often reports go each way (Q46, Q53). **Done** (sections 21 to 23, 26.5 and 33.11), with counts of the sockets' bytes and with our relay in place of a packet capture. **Left:** what Apple's viewer sends beside its reports | The relay again, on an address of its own and not on the loopback one, so that the viewer's packets pass through it | a login in Apple's app; a picture |
 | E37 | A4 | The media offer and the media answer, byte by byte: first two bytes, length rule, version, option bits, both proposals, the answer, whose keys count; and what Apple's viewer sends in a Standard session (Q45, Q47, Q51; Q18 to Q21, Q26, Q30, Q60, Q62). **The relay exists, and has recorded a Standard session without input** (section 33.8) **and one in High Performance** (section 33.11), which settled all of this but the content of the proposals' packed parts (section 20.6). **Left:** those, and a Standard session with input | Apple's Screen Sharing app connects to the second relay (section 30, row 18), and the relay to the Mac, offered the Mac's own list of logins. It writes down the control stream, with keys and identifiers blanked. Once in Standard with a copied word, a turn of the wheel, a click at a known place and the two modifier keys | a login that the relay can make on both sides, so the account's password is typed into our program; the owner, who does the typing and clicking in Apple's app |
 | E38 | A4 | How high a strip is and where it goes; the colour matrix; where a picture ends; how decoding numbers rise; whether small pictures have four strips (Q48). **Done** without the test picture, on three sizes from 3840 by 2160 to 2000 by 1408 (sections 23.1 to 24.3 and 25.5). **Left:** the smallest size the Mac accepts, and colours compared with known values | Our client with stage A4 half done, and on the Mac a test picture with a numbered line on every row around the seams between the strips, beside colour patches with known values. Look at the decoded strips at the smallest size the Mac accepts | a login; a picture |
@@ -9195,7 +9361,7 @@ observation]
 | E40 | A4 | Whether the iPhone decodes 4:4:4 HEVC in hardware, whether it keeps up with 240 strips a second (Q44). **Done** on one phone (sections 25.2 and 33.4): it does both. **Left:** ten minutes of it, for heat and battery; which errors come when a strip is left out | The decoder check of section 33.4, in an app that runs on the phone, with strips of 3840 by 540 and two smaller sizes from our own encoder | no login and no Mac; the iPhone |
 | E41 | A4 | Whether media gets through a private tunnel and through a mobile network, and whether long packets survive (Q53) | E39's client, the phone once on the tunnel over Wi-Fi and once on mobile data. Log the longest packet received and the losses | a login; a picture; the owner, with the phone away from home |
 | E42 | A4 | What a Mac does that cannot or will not do it (Q49) | A media offer with valid proposals to a Mac with UDP 5900 and 5901 blocked; to an Intel Mac or an older macOS if one can be had | a login; the owner, for the firewall or the other Mac |
-| E43 | A4 | Whether rectangles go on during media, and what brings them back (Q50). **Seen:** arming again during media, as Apple's viewer did, brings none (section 19.1) | During media: arm again (section 11.3); close the UDP sockets; stop the reports. Log what comes on the control stream for ten seconds after each | a login; a picture |
+| E43 | A4 | Whether rectangles go on during media, and what brings them back (Q50). **Seen:** arming again during media, as Apple's viewer did, brings none; a list without 1010 brings about 17 and then none (section 19.1). **Left:** what follows; and how the gaps of section 29.5 look on a real network | During media: arm again (section 11.3); close the UDP sockets; stop the reports. Log what comes on the control stream for ten seconds after each | a login; a picture |
 | E44 | A5 | Sound: everything in section 28.1 that is open, and that 1,000 bit/s in field 4 silences it (Q57) | With the fields of E37: one run with a bit rate of 24,191 and one with 1,000, a steady tone playing on the Mac. Try the decoder with the two variants and the likely sample counts, and compare the pitch | a login; sound playing on the Mac |
 | E45 | A4 | That a size change works as section 27 says, and that fresh keys are accepted (Q54). **Done** for a new size asked for by us (section 33.13). **Left:** one made at the Mac itself; whether the Mac takes our reports when their numbers go on after the new keys (section 22.6) | One resize at the Mac itself during media, then one of ours with a request for a key picture behind it | a login; a picture |
 
