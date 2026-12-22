@@ -32,9 +32,10 @@ listed here.
   so from the start. After an offer every end of video is a new connection
   without it, at once, because the Mac sends no lasting rectangles in the old
   one. While the Mac cannot be reached the client goes on trying for about 45
-  seconds. Video that had been on the screen for a minute and stopped is
-  offered again. Another display gets a new offer also when it has the size of
-  the last one (`docs/protocol/ard.md` 29.5 and 33.15).
+  seconds, also when the network breaks again inside the login. Video that had
+  been on the screen for a minute and stopped is offered again. Another display
+  gets a new offer also when it has the size of the last one
+  (`docs/protocol/ard.md` 29.5 and 33.15).
 - `PlusARD`: when the backend connects again by itself after video, the frame
   sink hears no `framebufferUpdateDidEnd(source:)` before an update of the new
   connection has drawn something. Until then its surface is black, and the last

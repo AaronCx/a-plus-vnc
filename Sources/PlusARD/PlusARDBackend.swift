@@ -32,7 +32,9 @@ import RemoteCore
 ///   tells as `.connecting` and `.connected`; the credential is asked for
 ///   again, as for every login, and the frame sink keeps the last picture
 ///   meanwhile. While the Mac cannot be reached it goes on trying, for about
-///   45 seconds after the end of video.
+///   45 seconds after the end of video, and tells the delegate of the first
+///   try only. Two kinds of login do not count among the three: one after
+///   video that had worked for a minute, and one for a display that turns.
 /// - It never sends the phone's clipboard, and passes the Mac's on only with
 ///   `clipboard: .fromMac`.
 @MainActor

@@ -33,7 +33,10 @@ final class ARDAttemptsTests: XCTestCase {
             options.clock = clock.read
             var configuration = PlusARDConfiguration(host: "example.invalid", mode: mode, highPerformance: true)
             configuration.mediaProposals = MediaPlay.proposals
-            attempts = ARDAttempts(configuration: configuration, limits: .standard, options: options)
+            // The small group of the vectors, for a login's arithmetic.
+            var limits = ARDLimits.standard
+            limits.trustedPrime = (try? Notes.vectors(after: "### 34.2")["N"]) ?? []
+            attempts = ARDAttempts(configuration: configuration, limits: limits, options: options)
             parts = attempts.first().0
             attempts.hostProved(publicKeyDigest: [1])
         }
@@ -63,14 +66,21 @@ final class ARDAttemptsTests: XCTestCase {
             return ended(ARDFailure(.videoEnded(reason), .hostProved).rfb)
         }
 
-        /// The Mac's list has been read in the connection in hand.
+        /// The login of the connection in hand gets as far as our key request,
+        /// behind the Mac's list, or to our proof.
         @MainActor
-        func sawTheList() throws {
-            let opening = parts.makeOpening(.standard)
-            _ = opening.consume(Data("RFB 003.889\n".utf8))
-            _ = opening.consume(Data([1, 33]))
-            opening.cancel()
-            XCTAssertEqual(attempts.seen.offered, [33])
+        func login(to progress: LoginProgress, file: StaticString = #filePath, line: UInt = #line) throws {
+            var mac = Array("RFB 003.889\n".utf8) + [1, 33]
+            if progress == .proofSent {
+                let login = try Notes.vectors(after: "### 34.3")
+                mac += (login["key reply, first 10"] ?? []) + TestKey.shared.der + [0] + (login["challenge"] ?? [])
+            }
+            let driver = OpeningDriver(parts.makeOpening(.standard))
+            driver.feed(mac)
+            XCTAssertNil(driver.failure, file: file, line: line)
+            driver.opening.cancel()
+            XCTAssertEqual(attempts.seen.offered, [33], file: file, line: line)
+            XCTAssertEqual(attempts.seen.progress, progress, file: file, line: line)
         }
     }
 
@@ -156,14 +166,68 @@ final class ARDAttemptsTests: XCTestCase {
         XCTAssertEqual(bench.attempts.logins, 2)
         XCTAssertFalse(bench.hasVideo)
         // Behind the Mac's list the owner is asked, and it counts.
-        try bench.sawTheList()
+        try bench.login(to: .nothingDerivedSent)
         XCTAssertEqual(bench.ended(ARDFailure(.silence, .nothingDerivedSent).rfb).pause, 2_000)
         XCTAssertEqual(bench.attempts.logins, 3)
         XCTAssertEqual(bench.ended(.transport(.refused)).pause, 2_000, "no list in this one")
-        try bench.sawTheList()
+        try bench.login(to: .nothingDerivedSent)
         let end = bench.ended(ARDFailure(.silence, .nothingDerivedSent).rfb)
         XCTAssertEqual(end.error?.message, "This Mac did not answer.", "three logins are all there are")
         XCTAssertEqual(end.error?.offersUnencryptedRetry, false)
+    }
+
+    /// A login under way that the network breaks, wherever it is, and one that
+    /// has used up the time for all of it before our proof went out (rfb.md 19,
+    /// row 34): tried again, and counted.
+    func testALoginThatTheNetworkEndsIsTriedAgainAndCounts() throws {
+        for (progress, failure) in [
+            (.nothingDerivedSent, .transport(.failed("Network is down"))), (.proofSent, .transport(.failed("Network is down"))),
+            (.nothingDerivedSent, .handshakeTimeout(.credential)),
+        ] as [(LoginProgress, RFBFailure)] {
+            var bench = Bench()
+            _ = bench.videoEnded()
+            try bench.login(to: progress)
+            XCTAssertEqual(bench.ended(failure).pause, 2_000, "\(failure), \(progress)")
+            XCTAssertEqual(bench.attempts.logins, 3, "\(failure), \(progress)")
+            try bench.login(to: progress)
+            let end = bench.ended(failure)
+            XCTAssertEqual(end.error?.category, .connection, "\(failure), \(progress)")
+            XCTAssertEqual(end.error?.offersUnencryptedRetry, false, "\(failure), \(progress)")
+        }
+    }
+
+    /// The time for the whole login is over with our proof at the Mac, which
+    /// can be holding a refusal back (5.9): no second proof goes out, whichever
+    /// limit was the first to pass, and the end is that of a first connection.
+    func testALoginThatStallsBehindOurProofIsTheEnd() throws {
+        var bench = Bench()
+        _ = bench.videoEnded()
+        try bench.login(to: .proofSent)
+        let end = bench.ended(.handshakeTimeout(.credential))
+        XCTAssertNil(end.pause)
+        XCTAssertEqual(end.error?.category, .connection)
+        XCTAssertEqual(end.error?.message, "The host stopped answering while waiting for the password.")
+        XCTAssertEqual(end.error?.offersUnencryptedRetry, false)
+        XCTAssertEqual(bench.attempts.logins, 2)
+    }
+
+    /// Behind the Mac's right proof the same limit is what the wait for the key
+    /// change is (29.2, step 9): once more, and no word of something that could
+    /// not be read.
+    func testALoginThatStallsBehindTheMacsProofIsMadeOnceMore() throws {
+        var bench = Bench()
+        _ = bench.videoEnded()
+        bench.attempts.hostProved(publicKeyDigest: [1])
+        guard case .attempt(let next, let mode, _, 0) = bench.attempts.next(after: .handshakeTimeout(.serverInit),
+                                                                            wasConnected: true) else {
+            return XCTFail("the end")
+        }
+        XCTAssertEqual(mode?.notice, "Standard: connecting again, the first try did not start")
+        XCTAssertTrue(next.makeSession() is StandardSession)
+        bench.parts = next
+        bench.attempts.hostProved(publicKeyDigest: [1])
+        let end = bench.ended(.handshakeTimeout(.serverInit))
+        XCTAssertEqual(end.error?.message, "This Mac's encrypted session could not be started.")
     }
 
     /// The Mac's word ends it at once, and so does silence behind our proof,

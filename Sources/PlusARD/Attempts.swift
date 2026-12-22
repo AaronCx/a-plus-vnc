@@ -3,15 +3,18 @@ import PlusRFB
 import RemoteCore
 import Synchronization
 
-/// What an attempt's opening saw of the Mac's list, for the policy to
-/// decide by afterwards (design 3.2: an offer only when the last list had
-/// type 30 or 1, or no list was read).
-final class ListSeen: Sendable {
-    private let types = Mutex<[UInt8]?>(nil)
+/// How far an attempt's login has got, for the policy to decide by
+/// afterwards, also when the failure does not say it: the Mac's list (design
+/// 3.2: an offer only when the last one had type 30 or 1, or none was read),
+/// and whether our proof has gone out.
+final class LoginSeen: Sendable {
+    private let content = Mutex<(types: [UInt8]?, progress: LoginProgress)>((nil, .nothingSent))
 
-    var offered: [UInt8]? { types.withLock { $0 } }
+    var offered: [UInt8]? { content.withLock { $0.types } }
+    var progress: LoginProgress { content.withLock { $0.progress } }
 
-    func saw(_ list: [UInt8]) { types.withLock { $0 = list } }
+    func saw(_ list: [UInt8]) { content.withLock { $0.types = list } }
+    func got(to progress: LoginProgress) { content.withLock { $0.progress = progress } }
 }
 
 /// PlusARD's attempt policy (design 3.2 and 4.12): which login comes first,
@@ -62,7 +65,7 @@ final class ARDAttempts: AttemptPolicy {
     /// Video has ended, and no Mac has proved itself since: until this time a
     /// connection that does not reach it is tried again (29.5, row 98).
     private var wayBackEnds: UInt64?
-    private(set) var seen = ListSeen()
+    private(set) var seen = LoginSeen()
 
     init(configuration: PlusARDConfiguration, limits: ARDLimits, options: RFBOptions,
          mediaTools: MediaTools = MediaTools()) {
@@ -110,7 +113,7 @@ final class ARDAttempts: AttemptPolicy {
     private func parts(_ kind: Kind) -> LinkParts {
         switch kind {
         case .encrypted:
-            seen = ListSeen()
+            seen = LoginSeen()
             let seen = self.seen
             let limits = self.limits
             let rfbLimits = self.rfbLimits
@@ -143,7 +146,7 @@ final class ARDAttempts: AttemptPolicy {
                 return AppleOpening(settings: AppleOpening.Settings(
                     limits: limits, rfbLimits: options.limits, encodings: encodings, random: random,
                     makeRecords: { keys in AppleRecords(keys: keys, limits: limits, random: random) },
-                    listSeen: seen, savedKeyDigest: saved, modeIfKeyChanged: keyChanged))
+                    seen: seen, savedKeyDigest: saved, modeIfKeyChanged: keyChanged))
             }, dialect: dialect, makeSession: makeSession, composesPassword: true)
         case .plain(let order):
             return LinkParts(makeOpening: { options in
@@ -193,17 +196,18 @@ final class ARDAttempts: AttemptPolicy {
         }
         // A plain VNC attempt ends the backend with its own sentence.
         guard case .encrypted = current else { return end(failure) }
-        if let wayBackEnds, Self.isOutOfReach(failure) { return tryAgainAfterVideo(failure, until: wayBackEnds) }
-        guard let ard = ARDFailure(failure) else {
-            // Not one of the opening's or the records': the network, the
-            // overall limit, or the session's framer.
-            guard proved || wasConnected else { return end(failure) }
-            let listed = seen.offered.map { $0.contains(ARDNumbers.LoginType.accountLogin)
-                || $0.contains(ARDNumbers.LoginType.none) } ?? true
-            return sessionEnded(failure, listOffers: listed)
-        }
+        if let wayBackEnds, isOutOfReach(failure) { return tryAgainAfterVideo(failure, until: wayBackEnds) }
         let listOffers = seen.offered.map { $0.contains(ARDNumbers.LoginType.accountLogin)
             || $0.contains(ARDNumbers.LoginType.none) } ?? true
+        guard let ard = ARDFailure(failure) else {
+            // Not one of the opening's or the records': the network, the
+            // overall limit, or the session's framer. Without this attempt's
+            // right proof there was no session that could have ended, whatever
+            // the one before it was.
+            guard proved else { return end(failure) }
+            if case .handshakeTimeout = failure { return startedInVain(listOffers: listOffers) }
+            return sessionEnded(failure, listOffers: listOffers)
+        }
         switch ard.kind {
         case .notAMac:
             // Row 1.
@@ -236,14 +240,11 @@ final class ARDAttempts: AttemptPolicy {
             // Row 17.
             return end(failure, offer: listOffers)
         case .clearPhase:
-            // Row 18.
-            if !retried { return retry() }
-            return end(ARDFailure(.serverInit("after a retry"), .hostProved).rfb, offer: listOffers)
+            return startedInVain(listOffers: listOffers)
         case .badRecord, .counterLimit, .secondKeyChange:
             // Rows 19 and 22.
             if wasConnected { return end(failure) }
-            if !retried { return retry() }
-            return end(ARDFailure(.serverInit("after a retry"), .hostProved).rfb, offer: listOffers)
+            return startedInVain(listOffers: listOffers)
         case .noPicture, .session:
             return sessionEnded(failure, listOffers: listOffers)
         case .videoEnded(let reason):
@@ -258,6 +259,15 @@ final class ARDAttempts: AttemptPolicy {
             // the Mac. No other login, no offer.
             return end(failure)
         }
+    }
+
+    /// Rows 18 and 19: the Mac's proof was right, and its session did not
+    /// begin, or not in time. Once more; after that the end, with the offer.
+    private func startedInVain(listOffers: Bool) -> AttemptDecision {
+        if !retried { return retry() }
+        let error = ARDFailure(.serverInit("after a retry"), .hostProved).rfb
+            .backendError(host: configuration.host, port: configuration.port)
+        return .end(RemoteBackendError(error.category, message: error.message, offersUnencryptedRetry: listOffers))
     }
 
     /// Rows 20 and 21: the session itself ended. Standard's own end, for a
@@ -300,7 +310,7 @@ final class ARDAttempts: AttemptPolicy {
     /// pause, for as long as Standard mode would have outlived the gap in the
     /// network (29.5, row 98). The owner is told nothing, because nothing has
     /// changed since the first try. A try that has read the Mac's list has
-    /// begun a login, and the next one counts as one more.
+    /// begun a login, however far it got, and the next one counts as one more.
     private func tryAgainAfterVideo(_ failure: RFBFailure, until end: UInt64) -> AttemptDecision {
         let counts = seen.offered != nil
         guard clock() &+ limits.videoReturnPause <= end, !counts || logins < Self.maximumLogins else {
@@ -313,12 +323,17 @@ final class ARDAttempts: AttemptPolicy {
     }
 
     /// Nothing a Mac has said to our login ended the attempt: it was not
-    /// found, went away before its list, or fell silent before our proof.
-    private static func isOutOfReach(_ failure: RFBFailure) -> Bool {
+    /// found, went away before its list, or fell silent before our proof,
+    /// whichever limit found that out; or the network broke, at any point.
+    /// Silence behind our proof is none of it: the Mac can be holding a refusal
+    /// back (5.9).
+    private func isOutOfReach(_ failure: RFBFailure) -> Bool {
         switch failure {
         case .transport, .closedUnanswered, .closedDuringHandshake(.version), .closedDuringHandshake(.security),
              .handshakeTimeout(.version), .handshakeTimeout(.security):
             return true
+        case .handshakeTimeout(.credential):
+            return seen.progress < .proofSent
         default:
             return ARDFailure(failure).map { $0.kind == .silence && $0.progress < .proofSent } ?? false
         }
