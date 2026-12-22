@@ -5960,7 +5960,7 @@ long as the gap between the last closed door and the first greeting in the
 table. The table does not say how long the Mac took to close, and a host may
 take its time: the greeting has no limit of its own, only the 20 seconds of
 the whole handshake (rfb.md 19, row 34). So no try begins later than 20
-seconds after the first: against a Mac that closes after 4 seconds there are
+seconds after the first, also when the app was asleep during a wait: against a Mac that closes after 4 seconds there are
 four, 0, 5, 11 and 19 seconds after the first, and the end comes after 23. The
 last try can still take the time to connect and the time of the handshake, 35
 seconds, so 55 in all is the most for one login. It counts as no login and
