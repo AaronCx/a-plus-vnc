@@ -64,8 +64,8 @@ package enum RFBFailure: Error, Sendable, Equatable {
     case securityFailed(reason: String?)
     /// Type 30 values this client refuses (rfb.md 15.3 rows 2 to 5).
     case loginParameters(keySize: Int)
-    /// The host took the connection and closed it before it sent a single
-    /// byte. Nothing was sent to it either (rfb.md 19, row 37).
+    /// The host took the connection and closed or reset it before it sent a
+    /// single byte. Nothing was sent to it either (rfb.md 19, row 37).
     case closedBeforeGreeting
     case closedDuringHandshake(Step)
     case handshakeTimeout(Step)

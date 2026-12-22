@@ -6,6 +6,9 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusRFB` and `PlusARD`: a host that resets the connection before its first
+  byte is tried again like one that closes it. Before, it ended the
+  connection at once with "Connection reset by peer".
 - `PlusRFB` and `PlusARD`: of several events sent right before
   `disconnect()`, such as the releases of three held keys, all reach the
   host. Before, those that still waited for an earlier write were dropped.

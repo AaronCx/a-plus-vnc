@@ -299,15 +299,17 @@ package actor RFBLink {
             return .failed(.transport(.refused))
         case (.unreachable(let reason), _):
             return .failed(.transport(.unreachable(reason)))
-        case (.failed(let reason), .handshake):
+        case (.closedByPeer, .handshake) where !hasReceived, (.reset, .handshake) where !hasReceived:
+            // Closed or reset: how a host ends a connection it has not
+            // answered says nothing more about it (ard.md 33.10).
+            return .failed(.closedBeforeGreeting)
+        case (.failed(let reason), .handshake), (.reset(let reason), .handshake):
             // A refusal that was already on its way is the better answer.
             let found = opening.streamEnded()
             if case .closedDuringHandshake = found { return .failed(.transport(.failed(reason))) }
             return .failed(found)
-        case (.failed(let reason), _):
+        case (.failed(let reason), _), (.reset(let reason), _):
             return .failed(.transport(.failed(reason)))
-        case (.closedByPeer, .handshake) where !hasReceived:
-            return .failed(.closedBeforeGreeting)
         case (.closedByPeer, .handshake):
             return .failed(opening.streamEnded())
         case (.closedByPeer, .running):

@@ -87,6 +87,7 @@ private final class SendingHost: Sendable {
     let port: Int
     private let listener: Int32
     private let goesOn: Bool
+    private let resets: Bool
     private let bytes = Mutex<[UInt8]>([])
     private let end = Mutex<String?>(nil)
     private let failure = Mutex<String?>(nil)
@@ -100,9 +101,11 @@ private final class SendingHost: Sendable {
     var sendFailure: String? { failure.withLock { $0 } }
 
     /// `goesOn`: sends on after the client's side has ended, and never ends
-    /// its own.
-    init?(goesOn: Bool) {
+    /// its own. `resets`: takes the connection and resets it at once, with
+    /// nothing sent.
+    init?(goesOn: Bool = false, resets: Bool = false) {
         self.goesOn = goesOn
+        self.resets = resets
         listener = socket(AF_INET, SOCK_STREAM, 0)
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
@@ -124,6 +127,13 @@ private final class SendingHost: Sendable {
     private func serve() {
         let connection = accept(listener, nil, nil)
         guard connection >= 0 else { return }
+        if resets {
+            // No time to linger: the close becomes a reset.
+            var atOnce = linger(l_onoff: 1, l_linger: 0)
+            setsockopt(connection, SOL_SOCKET, SO_LINGER, &atOnce, socklen_t(MemoryLayout<linger>.size))
+            close(connection)
+            return
+        }
         var on: Int32 = 1
         setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         let sender = DispatchSemaphore(value: 0)
@@ -469,6 +479,21 @@ final class NetworkByteStreamTests: XCTestCase {
         XCTAssertEqual(host.clientsEnd, "in order")
         XCTAssertNotNil(host.sendFailure)
         XCTAssertEqual(recorder.ends, [.cancelled])
+    }
+
+    /// ard.md 33.10: told apart from a close, a refusal and a network that
+    /// broke.
+    func testAPeerThatResetsAtOnce() throws {
+        for run in 0..<20 {
+            let host = try XCTUnwrap(SendingHost(resets: true))
+            defer { host.stop() }
+            let stream = try XCTUnwrap(NetworkByteStream(host: loopback, port: host.port))
+            let recorder = StreamRecorder()
+            recorder.start(stream, react: keepReading(stream, maximumLength: 100))
+            XCTAssertTrue(recorder.waitForEnd())
+            recorder.settle()
+            XCTAssertEqual(recorder.events, [.ready, .ended(.reset("Connection reset by peer"))], "run \(run)")
+        }
     }
 
     func testAPeerThatClosesAtOnce() throws {

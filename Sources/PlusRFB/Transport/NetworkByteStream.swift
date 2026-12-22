@@ -15,6 +15,9 @@ import Synchronization
 ///   connection that has to wait has ended, as refused or as unreachable.
 /// - A host that closes gives a last piece, or none, marked complete, with no
 ///   error. What arrived is delivered, and then the end.
+/// - A host that resets the connection, also in the moment it has taken it,
+///   is reported as ready and then with the error "connection reset": never
+///   as a connection that could not be made. That is `.reset`.
 /// - After a cancel the outstanding receive completes either with "nothing,
 ///   complete, no error" or with an error. Both are the one `.cancelled`.
 /// - The system's cancel throws away what was sent just before it, and
@@ -232,12 +235,16 @@ package final class NetworkByteStream: RemoteByteStream {
 
     /// What a failure of the system's connection means. Before the stream
     /// was ready, a refusal is "nothing is listening" and anything else is
-    /// "could not be reached"; once it was ready, the stream broke.
+    /// "could not be reached"; once it was ready, the host reset it or the
+    /// stream broke.
     private static func end(for error: NWError, whileConnecting: Bool) -> RemoteByteStreamEnd {
         let reason = text(for: error)
-        guard whileConnecting else { return .failed(reason) }
-        if case .posix(let code) = error, code == .ECONNREFUSED { return .refused(reason) }
-        return .unreachable(reason)
+        switch (error, whileConnecting) {
+        case (.posix(.ECONNREFUSED), true): return .refused(reason)
+        case (_, true): return .unreachable(reason)
+        case (.posix(.ECONNRESET), false): return .reset(reason)
+        case (_, false): return .failed(reason)
+        }
     }
 
     /// The system's own words for the failure: for a POSIX error its short
