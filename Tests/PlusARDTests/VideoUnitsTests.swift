@@ -150,6 +150,25 @@ final class VideoUnitsTests: XCTestCase {
         XCTAssertEqual(VideoUnit(bytes: [0x81 | 19 << 1, 0xff], number: 0).type, 19)
     }
 
+    /// In all three shapes, and without reading more than the head.
+    func testWhatBelongsToAKeyPicture() {
+        func isOfKeyPicture(_ content: [UInt8]) -> Bool {
+            content.withUnsafeBytes { VideoUnitReader.isOfKeyPicture($0) }
+        }
+        for type in 0..<48 as Range<UInt8> {
+            let expected = (16...23).contains(type) || (32...34).contains(type)
+            XCTAssertEqual(isOfKeyPicture([type << 1, 1, 0, 9, 0x80]), expected, "\(type)")
+            // The first piece, one in the middle, and the last one.
+            for edge in [0x80, 0, 0x40] as [UInt8] {
+                XCTAssertEqual(isOfKeyPicture([49 << 1, 1, edge | type, 0, 9]), expected, "\(type)")
+            }
+            XCTAssertEqual(isOfKeyPicture([48 << 1, 1, 0, 9, 0, 3, type << 1, 1, 5]), expected, "\(type)")
+        }
+        for short in [[], [98], [98, 1], [96, 1, 0, 9, 0, 3], [100, 1, 0]] as [[UInt8]] {
+            XCTAssertFalse(isOfKeyPicture(short), "\(short)")
+        }
+    }
+
     func testTheNumberWithoutReadingTheRest() throws {
         func number(_ content: [UInt8]) -> UInt16? { content.withUnsafeBytes { VideoUnitReader.number(of: $0) } }
         XCTAssertEqual(number(try vector("middle piece")), 42)

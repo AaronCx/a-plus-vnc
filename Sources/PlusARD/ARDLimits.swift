@@ -171,8 +171,9 @@ package struct ARDLimits: Sendable, Equatable {
 
     /// Row 56: the smallest packet: the header, 1 byte of content and the tag.
     var mediaPacketMinimum = 23
-    /// Row 58: sources of the picture in one set of keys.
+    /// Row 58: sources of the picture and of the sound in one set of keys.
     var videoSources = 8
+    var soundSources = 2
     /// Row 63: the wait for a late packet; packets that wait behind a hole,
     /// all sources together; how long a line may be silent before an
     /// unfinished picture is given up; and the most it gets in all.
@@ -192,6 +193,36 @@ package struct ARDLimits: Sendable, Equatable {
     /// Row 73: a datagram with reports, and the blocks in it.
     var reportBytes = 1_500
     var reportBlocks = 32
+
+    // MARK: The receiver of the media (32.4)
+
+    /// Row 84: from one request for a key picture to the next at the least.
+    var keyRequestSpacing: UInt64 = 250_000_000
+    /// Row 92: the same while a request is out and nothing of its answer has
+    /// come.
+    var keyRequestRepeat: UInt64 = 700_000_000
+    /// Section 26.3, item 3: from the first request on, until the other form
+    /// is sent.
+    var keyRequestFormWait: UInt64 = 1_000_000_000
+    /// Row 85: from one report on a flow to the next.
+    var reportSpacing: UInt64 = 1_000_000_000
+    /// Section 21.2, item 4: from the media answer on, until a flow of which
+    /// nothing has come is opened from our side, and between two tries.
+    var openingWait: UInt64 = 1_000_000_000
+    var openingSpacing: UInt64 = 2_000_000_000
+    /// Section 29.4: the media answer; the first packet after it that passes
+    /// its check; and the longest silence after that.
+    var mediaAnswerWait: UInt64 = 5_000_000_000
+    var firstMediaPacketWait: UInt64 = 5_000_000_000
+    var mediaSilenceWait: UInt64 = 5_000_000_000
+    /// Row 94: how long a decoder that is in trouble has to show a picture
+    /// from the last key picture on, before another one is asked for.
+    var decoderDoubtWait: UInt64 = 200_000_000
+    /// Row 71: a packet of the sound.
+    var soundPacketBytes = 2_048
+    /// Row 93: of a gap in which the receiver did not run at most so much
+    /// counts for the waits of 29.4.
+    var unattendedGap: UInt64 = 1_000_000_000
 
     // MARK: Decoding video (32.4)
 

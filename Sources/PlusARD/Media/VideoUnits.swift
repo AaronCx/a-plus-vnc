@@ -76,6 +76,19 @@ struct VideoUnitReader {
         content.isEmpty || VideoUnit.type(content[0]) <= Shape.piece
     }
 
+    /// Whether it is a packet of a key picture: a part of one, or parameter
+    /// sets, which come with nothing else (24.1).
+    static func isOfKeyPicture(_ content: UnsafeRawBufferPointer) -> Bool {
+        guard !content.isEmpty else { return false }
+        var type = VideoUnit.type(content[0])
+        if type == Shape.piece {
+            type = content.count > 2 ? content[2] & 0x3f : type
+        } else if type == Shape.several {
+            type = content.count > 6 ? VideoUnit.type(content[6]) : type
+        }
+        return (16...23).contains(type) || (32...34).contains(type)
+    }
+
     /// The decoding number, which stands behind the head of every shape.
     static func number(of content: UnsafeRawBufferPointer) -> UInt16? {
         guard content.count >= VideoUnit.headerBytes else { return nil }

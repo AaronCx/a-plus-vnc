@@ -28,6 +28,8 @@ struct SenderReport: Equatable, Sendable {
     var timeStamp: UInt32
     var packets: UInt32
     var contentBytes: UInt32
+    /// The source its first block is about, if it has one: us (26.5).
+    var about: UInt32?
 }
 
 /// The report packets of a flow (26.2), before their protection. Type 192,
@@ -163,7 +165,8 @@ enum ReportPackets {
                 found.append(SenderReport(source: LayoutReader.u32(raw, at), middleTime: LayoutReader.u32(raw, at + 6),
                                           timeStamp: LayoutReader.u32(raw, at + 12),
                                           packets: LayoutReader.u32(raw, at + 16),
-                                          contentBytes: LayoutReader.u32(raw, at + 20)))
+                                          contentBytes: LayoutReader.u32(raw, at + 20),
+                                          about: raw[start] & 0x1f > 0 ? LayoutReader.u32(raw, at + 24) : nil))
             }
             start += length
         }
@@ -179,6 +182,8 @@ struct Reception {
         let id: UInt32
         var highest: UInt32
         let first: UInt32
+        /// Below `first` when one that was sent before it came after it.
+        var lowest: UInt32
         var received = 0
         var jitter = 0.0
         var lastArrival: UInt64
@@ -189,6 +194,8 @@ struct Reception {
         var receivedThen = 0
 
         var expected: Int { Int(highest) - Int(first) + 1 }
+        /// Not below zero, unlike the count in the report.
+        var leftOut: Int { max(0, Int(highest) - Int(lowest) + 1 - received) }
     }
 
     /// The time stamp's units in a second.
@@ -196,6 +203,23 @@ struct Reception {
     private let sourceMaximum: Int
     /// In the order they were first heard.
     private var sources: [Source] = []
+    /// Of sources that made room for others.
+    private var lostBefore = 0
+
+    /// Packets that did not come, all sources together: the numbers left out
+    /// between those that did.
+    var lost: Int { sources.reduce(lostBefore) { $0 + $1.leftOut } }
+
+    /// The lowest and the highest sequence number of one source, in one count
+    /// that does not begin anew.
+    struct Numbers: Equatable {
+        var lowest: UInt32
+        var highest: UInt32
+    }
+
+    func numbers(of source: UInt32) -> Numbers? {
+        sources.first { $0.id == source }.map { Numbers(lowest: $0.lowest, highest: $0.highest) }
+    }
 
     init(clockRate: Double = ARDNumbers.MediaType.pictureClock, limits: ARDLimits = .standard) {
         self.clockRate = clockRate
@@ -208,18 +232,23 @@ struct Reception {
             // Row 58: the one that has been silent for longest makes room.
             if sources.count >= sourceMaximum,
                let oldest = sources.indices.min(by: { sources[$0].lastArrival < sources[$1].lastArrival }) {
+                lostBefore += sources[oldest].leftOut
                 sources.remove(at: oldest)
             }
             // One round ahead, so that a packet from before the first one
             // does not go below zero.
             let number = 0x1_0000 | UInt32(header.sequence)
-            sources.append(Source(id: header.source, highest: number, first: number, received: 1, lastArrival: arrival,
-                                  lastTimeStamp: header.timeStamp))
+            sources.append(Source(id: header.source, highest: number, first: number, lowest: number, received: 1,
+                                  lastArrival: arrival, lastTimeStamp: header.timeStamp))
             return
         }
         sources[index].received += 1
         let ahead = MediaOrder.distance(from: UInt16(truncatingIfNeeded: sources[index].highest), to: header.sequence)
-        if ahead > 0 { sources[index].highest &+= UInt32(ahead) }
+        if ahead > 0 {
+            sources[index].highest &+= UInt32(ahead)
+        } else {
+            sources[index].lowest = min(sources[index].lowest, sources[index].highest &- UInt32(-ahead))
+        }
         let apart = Self.seconds(from: sources[index].lastArrival, to: arrival) * clockRate
         let meant = Double(Int32(bitPattern: header.timeStamp &- sources[index].lastTimeStamp))
         sources[index].jitter += (abs(apart - meant) - sources[index].jitter) / 16
