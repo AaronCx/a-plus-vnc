@@ -2378,7 +2378,7 @@ observation, 2026-12-16, our start; our choice]
 | encoding 1103 | 36 bytes (section 8.1) |
 | encoding 1104 | 8 bytes, then as many as the second number says (section 13.1); seen twice |
 | message 20 | section 10.5 |
-| message 28 | never seen from a Mac: the answer to a media offer came as encoding 1010 (section 20.7). The write-up says that the Mac answers with it; then it ends with its record |
+| message 28 | never seen from a Mac: the answer to a media offer came as encoding 1010 (section 20.7). The write-up says that the Mac answers with it; then it ends with its record, and is handed on whole and noted |
 | message 31 | 16 bytes, then as many as the last number says (section 16.4) |
 | messages 0, 1, 2, 3 | rfb.md, section 6 |
 
@@ -4457,10 +4457,12 @@ Performance session]
 
 [write-up, section 8.8, for sizes and order; our choice for the last column]
 
-The client must be able to skip this rectangle from the first version on, also
-while it does not list the number: the length at the front makes that
+The client must be able to step over this rectangle from the first version on,
+also while it does not list the number: the length at the front makes that
 possible. It must not take the rectangle as proof that media will come.
-[write-up, section 8.8]
+[write-up, section 8.8] Our client reads it in both forms, listed or not, and
+notes the ports or the sizes; as long as no offer goes out, that is all it
+does. [our choice]
 
 Not known: whether a Mac accepts a media offer from a client that never listed
 1010 (Q47). Every session of 2026-12-22 had it on its first list; in some the
@@ -4738,8 +4740,8 @@ add up to the length, and that both lists can be read as far as their entries,
 within the bounds of section 32, row 53; then the Mac has answered. It takes
 no decision from the packed parts. Anything that does not fit is logged with
 its sizes, and the client goes on waiting. A message 28 from the Mac, should
-one ever come, is passed over to the end of its record (section 10.3). [our
-choice]
+one ever come, ends with its record (section 10.3); its size is logged and
+nothing is read from it. [our choice]
 
 ## 21. The UDP flows
 
@@ -6144,8 +6146,8 @@ unless a note says otherwise]
 | # | Where | What |
 |---|---|---|
 | 1 | Transport | The stream interface of PlusRFB hides on purpose what carries the bytes. PlusARD needs two more facts from it: whether the path is direct, and which address TCP really reached. [`RemoteByteStream` in `Sources/PlusRFB/Transport/RemoteByteStream.swift`, lines 5 to 9] |
-| 2 | Reading messages | A message 28 from the Mac is skipped by the end of its record, whatever its size, and logged. It never ends the session. None has ever come (section 20.7). Every other unknown type follows the rule of section 10.3 |
-| 3 | Reading rectangles | Encoding 1010 is skipped by its 2-byte length, also while we do not list it (section 20.1). The media answer is such a rectangle too, so stage A4 has to be handed its data (section 20.7) [own capture, 2026-12-22, Apple's viewer in a High Performance session] |
+| 2 | Reading messages | A message 28 from the Mac ends with its record, whatever its size, and is handed on whole and logged. It never ends the session. None has ever come (section 20.7). Every other unknown type follows the rule of section 10.3 |
+| 3 | Reading rectangles | The end of encoding 1010 is found by its 2-byte length, also while we do not list it (section 20.1), and its data is handed on: the media answer is such a rectangle too (section 20.7) [own capture, 2026-12-22, Apple's viewer in a High Performance session] |
 | 4 | The encoding list | It is data, not code. Stage A2 leaves 1010 out until stage A4 can follow it up. Numbers and order are logged |
 | 5 | Sending | One writer owns the record counter and the cipher state. Messages of up to 33 KB (two proposals of 16 KiB) can be sent at any time, in between keys and pointer events, without splitting them |
 | 6 | Viewer description | The numbers and the bits of the viewer description are a table that can be changed (section 7.2). Nobody knows what bits 21, 30, 31, 32, 35 and 81 mean; one of them may matter to media [write-up, section 5.5; own capture, 2026-12-13, Apple's viewer logged in, for bit 21] |

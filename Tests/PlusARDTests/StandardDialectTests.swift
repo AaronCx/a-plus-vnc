@@ -150,6 +150,28 @@ final class StandardDialectTests: XCTestCase {
 
     // MARK: In the framer
 
+    func testAMediaAnnouncementIsAUnitWhateverTheList() throws {
+        XCTAssertFalse(ARDNumbers.standardEncodings.contains(1010))
+        var framer = framer()
+        let data: [UInt8] = [0, 5, 1, 2, 3, 4, 5]
+        let out = try record(&framer, Self.update(Self.header(0, 0, 0, 0, 1010) + data)).get()
+        // It owes no request, and the rectangle after it is found.
+        XCTAssertEqual(out, [.unit(.rectangle(Self.rect(1010)), 7)])
+        XCTAssertEqual(units.last, data)
+        let empty = Self.header(0, 0, 0, 0, 1010) + [0, 0]
+        let next = try record(&framer, Self.update(empty, Self.header(10, 20, 0, 0, 1100))).get()
+        XCTAssertEqual(next, [.unit(.rectangle(Self.rect(1010)), 2),
+                              .unit(.rectangle(RectHeader(x: 10, y: 20, width: 0, height: 0, encoding: 1100)), 0)])
+    }
+
+    func testAMediaAnnouncementOfTheLargestLengthRunsOverTwoRecords() throws {
+        var framer = framer()
+        let whole = Self.update(Self.header(0, 0, 0, 0, 1010) + [0xff, 0xff] + [UInt8](repeating: 7, count: 65_535))
+        XCTAssertEqual(try record(&framer, Array(whole[..<40_000])).get(), [])
+        XCTAssertEqual(try record(&framer, Array(whole[40_000...])).get(), [.unit(.rectangle(Self.rect(1010)), 65_537)])
+        XCTAssertTrue(framer.isBetweenMessages)
+    }
+
     func testALayoutSetsTheFramebufferBeforeItsUnit() throws {
         var framer = framer()
         let vector = try Notes.vector("S7")
@@ -229,9 +251,10 @@ final class StandardDialectTests: XCTestCase {
         XCTAssertEqual(try record(&on, s14).get(), [.unit(.message(31), s14.count)])
     }
 
-    func testAMediaAnswerEndsWithItsRecordAndANoticeKeepsFourBytes() throws {
+    func testAMessage28IsOneUnitThatEndsWithItsRecordAndANoticeKeepsFourBytes() throws {
         var framer = framer()
-        guard case .success = record(&framer, [28, 1, 2, 3, 4, 5]) else { return XCTFail("message 28 failed") }
+        XCTAssertEqual(try record(&framer, [28, 1, 2, 3, 4, 5]).get(), [.unit(.message(28), 6)])
+        XCTAssertEqual(units.last, [28, 1, 2, 3, 4, 5])
         XCTAssertTrue(framer.isBetweenMessages)
         let notice = try Notes.vector("S13")
         XCTAssertEqual(try record(&framer, notice).get(), [.unit(.message(20), 8)])

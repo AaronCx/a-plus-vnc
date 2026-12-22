@@ -116,8 +116,10 @@ enum ARDNumbers {
         static let viewerDescription: UInt8 = 33
         /// The pasteboard data, from the Mac (16.4).
         static let pasteboard: UInt8 = 31
-        /// The media answer, which ends with its record (20.7, 30 row 2).
-        static let mediaAnswer: UInt8 = 28
+        /// Ours: the media offer (20.3). A message of this type from the
+        /// Mac, which the notes expected as its answer and which has not
+        /// been seen, ends with its record (20.7, 30 row 2).
+        static let media: UInt8 = 28
         /// Ours: the host scale (17.3), automatic updates (11.2), the
         /// display choice (17.2), the clipboard watch (16.3).
         static let hostScale: UInt8 = 8
@@ -185,6 +187,24 @@ enum ARDNumbers {
         static let blockBytes = 16
         /// The largest content one record can hold.
         static let contentMaximum = 65_498
+    }
+
+    /// The media offer, and what the Mac says with encoding 1010 (20).
+    enum MediaExchange {
+        /// The four bytes behind the length field of 1010: the ports a Mac
+        /// names before any offer (20.1), and its answer to one (20.7).
+        static let portsVersion: UInt32 = 0x0001_0001
+        static let answerVersion: UInt32 = 0x0002_0002
+        /// Places in the data of 1010, its length field at 0.
+        static let versionAt = 2
+        static let soundPortAt = 10
+        static let picturePortAt = 16
+        static let optionsAt = 6
+        static let blockLengthsAt = 10
+        static let blocksAt = 20
+        /// The two items of each property list in an answer (20.7).
+        static let mediaBlobName = "avcMediaStreamNegotiatorMediaBlob"
+        static let endpointInfoName = "avcMediaStreamOptionRemoteEndpointInfo"
     }
 
     /// The viewer description, as the table of 7.2 has Apple's viewer send

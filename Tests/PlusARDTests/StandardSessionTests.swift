@@ -257,6 +257,27 @@ final class StandardSessionTests: XCTestCase {
         XCTAssertTrue(words(session.framed(unread, context(Self.half))).contains { $0.hasPrefix("fail") })
     }
 
+    /// No offer goes out yet, so whatever a Mac says about media is noted,
+    /// sends nothing and changes nothing (20.1, 20.7).
+    func testWhatAMacSaysAboutMediaIsNotedAndNothingElse() throws {
+        let session = session()
+        _ = armed(session)
+        let ports = hex("0024 0001 0001 00000000 17d4 00000001 17d5 00000001") + [UInt8](repeating: 0, count: 16)
+        let answer = MediaAnswerTests.answer([], [])
+        let message = SessionItem.dialect(.extensionUnit(
+            ExtensionUnit(kind: .message(28), bytes: Chunk(Data([28, 0, 0, 0]), ledger: ledger).whole)))
+        var details: [String] = []
+        for item in [unit(1010, ports), unit(1010, answer), unit(1010, [0, 0]), message] {
+            let effects = session.framed(item, context(Self.half))
+            guard effects.count == 1, case .note(let note) = effects[0] else { return XCTFail("\(words(effects))") }
+            details.append("\(note.code): \(note.detail)")
+        }
+        XCTAssertEqual(details, ["media.announcement: ports 6100 and 6101",
+                                 "media.announcement: answer, options 1, no sound, no picture",
+                                 "media.announcement: unreadable, no version", "media.message: 4 bytes"])
+        XCTAssertEqual(session.stage, .armed)
+    }
+
     func testAReducedPictureEndsTheSessionAtOnce() {
         let session = session()
         _ = armed(session)

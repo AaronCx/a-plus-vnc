@@ -373,7 +373,7 @@ struct ServerMessageFramer {
                 case RFBNumbers.ServerMessageType.serverCutText:
                     state = .cutTextHeader
                 default:
-                    try dialectMessage(type, total: total, &at, extra, inRecord: inRecord)
+                    try dialectMessage(type, bytes, &at, extra, inRecord: inRecord)
                 }
                 needsKnownType = false
 
@@ -720,9 +720,10 @@ struct ServerMessageFramer {
     }
 
     /// A message type beyond RFB's four.
-    private mutating func dialectMessage(_ type: UInt8, total: Int, _ at: inout Int,
+    private mutating func dialectMessage(_ type: UInt8, _ bytes: ChunkSlice, _ at: inout Int,
                                          _ extra: (DialectItem) throws(RFBFailure) -> Void,
                                          inRecord: Bool) throws(RFBFailure) {
+        let total = bytes.count
         // Only the first byte of a record can begin a message here.
         let beginsRecord = inRecord && at == 1
         switch dialect.messages[type] {
@@ -731,7 +732,7 @@ struct ServerMessageFramer {
         case .wholeRecord?:
             // ard.md 10.3: it ends with the record it begins.
             guard beginsRecord else { throw .protocolError("message \(type) does not begin a record") }
-            try extra(.extensionSkipped(kind: .message(type), bytes: total))
+            try extra(.extensionUnit(ExtensionUnit(kind: .message(type), bytes: bytes)))
             at = total
         case nil:
             // rfb.md 6.5: any other type belongs to an extension the client

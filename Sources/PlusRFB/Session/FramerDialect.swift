@@ -53,8 +53,8 @@ package enum MessageShape: Sendable, Equatable {
     /// head, at most `maximum`. The head and the first `kept` bytes after it
     /// are one unit; the rest is read and dropped.
     case lengthInHead(head: Int, at: Int, width: Int, maximum: Int, kept: Int)
-    /// Ends with the record it begins, whatever its size: read and dropped,
-    /// with a note. In records only (docs/protocol/ard.md 10.3).
+    /// Ends with the record it begins, whatever its size: the whole record is
+    /// one unit. In records only (docs/protocol/ard.md 10.3).
     case wholeRecord
 }
 

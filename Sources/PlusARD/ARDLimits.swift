@@ -40,6 +40,12 @@ package struct ARDLimits: Sendable, Equatable {
     var passwordBytes: ClosedRange<Int> = 1...1_024
     /// Row 77: the content of one of our records.
     var recordContentMaximum = 65_498
+    /// Row 53: a property list in a media answer (465 bytes were seen), and
+    /// the entries in it.
+    var mediaAnswerListBytes = 16 * 1_024
+    var mediaAnswerListEntries = 64
+    /// Row 55: the lowest port a Mac may name.
+    var mediaPortMinimum = 1_024
     /// Row 87: waiting for the key reply, and for the challenge.
     var answerWait: UInt64 = 5_000_000_000
     /// Row 87: waiting for what follows our proof, and for SecurityResult.
@@ -74,8 +80,9 @@ package struct ARDLimits: Sendable, Equatable {
 
     // MARK: The Standard session (32.2, 32.5)
 
-    /// Rows 32 to 36: a unit of the layout, the extra keysyms, the input
-    /// source or the model, its length field included.
+    /// Rows 32 to 36 and 51: a unit of the layout, the extra keysyms, the
+    /// input source, the model or the media announcement, its length field
+    /// included.
     var extrasUnitMaximum = 65_537
     /// Row 32: displays kept from one layout.
     var displaysKept = 16
