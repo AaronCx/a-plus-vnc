@@ -395,6 +395,42 @@ final class MediaReceiverTests: XCTestCase {
         })
     }
 
+    /// A flow that cannot be opened is an error for the caller and nothing
+    /// else: nobody is told anything, and no socket stays open.
+    func testAReceiverThatCannotBeOpened() throws {
+        let mac = try XCTUnwrap(LoopbackSocket())
+        // An address for documentation, which this device does not have: as
+        // when its own has gone since the connection was made.
+        let gone = RemoteStreamPath(address: LoopbackKind.ipv4.address,
+                                    ownAddress: try XCTUnwrap(RemoteAddress(bytes: [192, 0, 2, 1])))
+        for _ in 0..<20 {
+            XCTAssertThrowsError(try MediaReceiver(path: gone, ports: PerChannel { _ in mac.port },
+                                                   wantedPorts: PerChannel { _ in 0 }) { _ in XCTFail("told") }) {
+                XCTAssertEqual($0 as? MediaFlowFailure, MediaFlowFailure(step: .bind, code: EADDRNOTAVAIL))
+            }
+        }
+        // The picture's flow is open when that of the sound fails: nobody has
+        // the port 0.
+        for _ in 0..<20 {
+            let free = try XCTUnwrap(LoopbackSocket()).port
+            XCTAssertThrowsError(try MediaReceiver(path: LoopbackKind.ipv4.path,
+                                                   ports: PerChannel { $0 == .picture ? mac.port : 0 },
+                                                   wantedPorts: PerChannel { $0 == .picture ? free : 0 }) { _ in XCTFail("told") }) {
+                XCTAssertEqual($0 as? MediaFlowFailure, MediaFlowFailure(step: .connect, code: EADDRNOTAVAIL))
+            }
+            XCTAssertTrue(Self.wait { LoopbackSocket.descriptors(port: free).isEmpty })
+        }
+        // The end of that flow is no news. Many at a time, because it comes on
+        // another thread while the receiver is let go on this one.
+        let told = Mutex(0)
+        let port = mac.port
+        DispatchQueue.concurrentPerform(iterations: 2_000) { _ in
+            _ = try? MediaReceiver(path: LoopbackKind.ipv4.path, ports: PerChannel { $0 == .picture ? port : 0 },
+                                   wantedPorts: PerChannel { _ in 0 }) { _ in told.withLock { $0 += 1 } }
+        }
+        XCTAssertEqual(told.withLock { $0 }, 0)
+    }
+
     /// What iOS does to a socket in the background (row 91).
     func testAFlowThatIsTakenAway() throws {
         for flow in MediaChannel.allCases {

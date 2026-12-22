@@ -141,20 +141,29 @@ actor MediaReceiver {
             at: clock()
         )
         timer = DispatchSource.makeTimerSource(queue: queue)
+        // Before anything can fail: the system ends a program that lets go of
+        // a source which was never activated. It is not set yet.
+        timer.setEventHandler { [weak self] in self?.assumeIsolated { $0.alarmRang() } }
+        timer.activate()
 
         // A flow can speak before anybody has it. Its first words wait until
         // both are in their place.
         queue.suspend()
         defer { queue.resume() }
-        let picture = try Self.open(.picture, path, ports, wantedPorts, queue, limits) { [weak self] in
-            self?.came($0, on: .picture)
+        do throws(MediaFlowFailure) {
+            let picture = try Self.open(.picture, path, ports, wantedPorts, queue, limits) { [weak self] in
+                self?.came($0, on: .picture)
+            }
+            let sound = try Self.open(.sound, path, ports, wantedPorts, queue, limits) { [weak self] in
+                self?.came($0, on: .sound)
+            }
+            flows.withLock { $0 = Flows(picture: picture, sound: sound) }
+        } catch {
+            // The error is the caller's only word: that the other flow ends is
+            // no event.
+            isSilent.store(true, ordering: .sequentiallyConsistent)
+            throw error
         }
-        let sound = try Self.open(.sound, path, ports, wantedPorts, queue, limits) { [weak self] in
-            self?.came($0, on: .sound)
-        }
-        flows.withLock { $0 = Flows(picture: picture, sound: sound) }
-        timer.setEventHandler { [weak self] in self?.assumeIsolated { $0.alarmRang() } }
-        timer.activate()
     }
 
     deinit {
