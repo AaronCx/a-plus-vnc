@@ -54,13 +54,15 @@ xcodebuild -scheme PlusRemote-Package -destination 'platform=iOS Simulator,name=
 the allowed imports, this README's API list, no personal hosts, the recorded
 connections and their notes). Run it before every commit.
 
-Three kinds of test run only when asked. `LiveServerTests` connect to a VNC
+Four kinds of test run only when asked. `LiveServerTests` connect to a VNC
 server on this machine's loopback address that `PLUSRFB_LIVE_SERVER` names,
 and are skipped without it. `LiveMacLoginTests` sign in to a Mac through a
 forward to this machine's loopback address that `PLUSRFB_LIVE_MAC` names,
 with the account in an owner-only file that `PLUSRFB_LIVE_MAC_LOGIN` names,
 and are skipped without both; the same probe runs against a Mac played by
-the tests in every run. `DecoderBenchmarks` and the timings in
+the tests in every run. `MediaLiveTests` try video against a real Mac
+([Trying it against a real Mac](#trying-it-against-a-real-mac)).
+`DecoderBenchmarks` and the timings in
 `BigUIntTests` run when `PLUSRFB_BENCH=1` is set, in an optimised build;
 `docs/benchmarks.md` has the last figures. `CLAUDE.md` gives the commands.
 
@@ -369,6 +371,42 @@ against a Mac that the tests play, over the loopback. Open above all:
 whether a Mac that has already sent rectangles takes the offer, whether it
 sends them again after video by itself, on request or only after a new
 connection, and how a real network treats the ports.
+
+### Trying it against a real Mac
+
+By the Mac's owner or with the owner's leave, from another computer on the
+same network, with Screen Sharing or Remote Management turned on at the Mac.
+`MediaLiveTests` signs in once, shows Standard mode, offers video, watches it
+for 20 seconds and closes. It sends no key, no pointer event and no clipboard
+text.
+
+```sh
+PLUSARD_LIVE_MEDIA_MAC=<the Mac's address>:5900 \
+PLUSRFB_LIVE_MAC_LOGIN=<path of the login file> \
+PLUSARD_LIVE_PROPOSALS=<path of the proposals> \
+PLUSARD_LIVE_DISPLAY=2000x1408,1600x1152 PLUSARD_LIVE_SECONDS=60 \
+swift test --filter MediaLiveTests/testARealMacShowsVideo
+```
+
+- The address is in numbers, `[...]` around one of IPv6, and never one of the
+  loopback: a direct path is what is tried.
+- The login file has two lines, the account's name and its password.
+- The file of proposals is JSON:
+  `{"sound": "<base64>", "picture": "<base64>", "soundName": <number>, "pictureName": <number>}`.
+  The two names are the identifiers inside the proposals; leave both out if
+  they are not known. The package has none to give you, and none may be put
+  into this repository.
+- Both files belong to the user who runs the test, have mode 600 and are kept
+  outside this folder. Anything else is refused before a connection is made.
+- `PLUSARD_LIVE_DISPLAY` is optional: sizes in pixels of displays to ask the
+  Mac for. The first leads the session, the others follow at equal
+  distances. `PLUSARD_LIVE_SECONDS` is optional too, from 5 to 3600.
+
+Lines that begin `live-media:` say each step with its time, and every second
+the counters: pictures shown, rectangles, packets, what was refused, late or
+lost, key pictures asked for, and what each socket took and dropped. They
+name no address, no account, no key and no byte of a proposal. Without the
+first three variables the test is skipped, and a skip is not a pass.
 
 ## Where the protocol knowledge comes from
 
