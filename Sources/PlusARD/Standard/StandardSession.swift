@@ -229,16 +229,15 @@ final class StandardSession: SessionDriver {
         case Timer.displayAnswer where stage == .armed && choicePending:
             // Design 4.3: the session keeps what it shows.
             choicePending = false
-            displayStays()
             let notice = "The Mac did not switch displays"
-            return [Self.note("display.unanswered", notice), mode(notice: notice)]
+            return [Self.note("display.unanswered", notice), mode(notice: notice)] + displayStays(context)
         case Timer.sizeAnswer where sizePending:
             // 18.5 step 6: what is shown stays, and a layout that comes later
             // counts like every other.
             sizePending = false
-            displayStays()
             let notice = "The Mac did not change its display"
-            return [Self.note("display.sizeUnanswered", notice), mode(notice: notice)] + askForWaitingSize(context)
+            return [Self.note("display.sizeUnanswered", notice), mode(notice: notice)] + displayStays(context)
+                + askForWaitingSize(context)
         case Timer.nextSize:
             return askForWaitingSize(context)
         case Timer.displayAnswer:
@@ -276,8 +275,8 @@ final class StandardSession: SessionDriver {
     }
 
     /// Nothing that was asked for changes the display any more.
-    private func displayStays() {
-        if !choicePending, !sizePending { director?.displayStays() }
+    private func displayStays(_ context: SessionContext) -> [SessionEffect] {
+        choicePending || sizePending ? [] : direct(context) { $0.displayStays(context) }
     }
 
     // MARK: The start
@@ -424,7 +423,8 @@ final class StandardSession: SessionDriver {
                 choicePending = false
                 effects.append(.cancelTimer(Timer.displayAnswer))
             }
-            director?.displayWillChange()
+            // At the start no offer is near.
+            if stage == .armed { director?.displayWillChange() }
             return effects + [.send(StandardMessages.displayChoice(main.id)),
                               .timer(Timer.mainAloneAnswer, afterNanoseconds: limits.displayAnswerWait)]
         }

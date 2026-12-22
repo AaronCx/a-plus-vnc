@@ -6787,7 +6787,11 @@ connection:
 | 5 | Do both UDP sockets open? | High Performance is not available at the moment; using Standard |
 
 Without a layout, or with one that gives the video no size within the
-framebuffer limits (section 24.3), the client waits for the next one.
+framebuffer limits (section 24.3), the client waits for the next one. It also
+waits while a display choice or a display request of its own is unanswered, for
+the layout or for the time of section 32, row 80: with the display that goes
+the Mac would end the video of it, perhaps before its first picture. The
+rectangles go on meanwhile.
 
 The Mac's ports are 5900 for the sound and 5901 for the picture, whatever port
 was dialled (section 20.1). The receiver gets the offer's keys and the size of
