@@ -154,6 +154,28 @@ final class AppleRecordsTests: XCTestCase {
         XCTAssertNil(tight.seal([1]))
     }
 
+    /// The copy that the cipher read is wiped, all of it, in the memory in
+    /// which it lay, whether or not a record came of it (20.8).
+    func testThePlainCopyOfAMessageIsWiped() throws {
+        for isFilled in [true, false] {
+            let layer = try XCTUnwrap(AppleRecords(keys: try keys(), limits: .standard, random: { buffer in
+                isFilled && Self.filler(buffer)
+            }))
+            let wipe = layer.wipe
+            var (before, after): ([UInt8], [UInt8]) = ([], [])
+            layer.wipe = { plain in
+                before = Array(plain)
+                wipe(&plain)
+                after = plain
+            }
+            let message = [UInt8](repeating: 0x5a, count: 23)
+            XCTAssertEqual(layer.seal(message) != nil, isFilled)
+            XCTAssertEqual(before.dropFirst(2).prefix(23), message[...])
+            XCTAssertEqual(before.count, isFilled ? 48 : 25)
+            XCTAssertEqual(after, [UInt8](repeating: 0, count: before.count))
+        }
+    }
+
     func testAMessageLongerThanARecordIsNeverSealed() throws {
         let layer = try records()
         XCTAssertNil(layer.seal([UInt8](repeating: 1, count: 65_499)))
