@@ -26,6 +26,9 @@ listed here.
 - `RemoteCore`: a backend that connects again by itself after video calls
   `attach(source:)` for the new connection without a `detach` of the old one,
   so that the last picture stays. A sink that shows no video never sees it.
+- `PlusRFB` and `PlusARD`: a `disconnect()` that meets a failure on its way ends
+  with `.disconnected(nil)`, as `RemoteConnectionState` says, and not with that
+  failure's error.
 
 ## 0.1.1 (2026-12-22)
 

@@ -106,7 +106,7 @@ source of the package reads a system pasteboard.
 | 29.5 (when the offer goes out, and what the media says to the session) | `Sources/PlusRFB/Session/SessionDriver.swift`: `pictureShown`, `heard`, `ended`; `Sources/PlusRFB/Session/RFBLink.swift`: `updateWasShown`, `sessionHasNews` |
 | 29.5 (the offer's message holds keys: wiped once it is sealed) | `Sources/PlusRFB/Session/SessionDriver.swift`: `SessionEffect.sendSecret`; `Sources/PlusRFB/Session/ConnectionOpening.swift`: `RecordLayer.seal(_:)` |
 | 10.3, 29.5 (another list of encodings goes out with the first offer, and only from then on is one of them read) | `Sources/PlusRFB/Session/SessionDriver.swift`: `SessionEffect.listEncodings`; `Sources/PlusRFB/Session/FramerDialect.swift`: `onlyWhenListed` |
-| 29.5 (another connection after video keeps the last picture) | `Sources/PlusRFB/BackendCore.swift`: `keepsPicture` of `AttemptDecision.attempt` |
+| 29.5 (another connection after video keeps the last picture, and is tried again after a pause while the Mac cannot be reached) | `Sources/PlusRFB/BackendCore.swift`: `keepsPicture` and `afterMilliseconds` of `AttemptDecision.attempt`; `Sources/PlusRFB/RFBLimits.swift`: `silentPathSeconds` |
 | 21.5 (what the connection reached, and when its path is direct) | `Sources/PlusRFB/Transport/RemoteByteStream.swift`: `RemoteStreamPath`; `Sources/PlusRFB/Transport/NetworkByteStream.swift`: `learnPath` |
 | 33.10 (a Mac hangs up right after a session) | `Sources/PlusRFB/BackendCore.swift`: `MacSessions`; `Sources/PlusRFB/Session/RFBLink.swift`: `isUnanswered` |
 

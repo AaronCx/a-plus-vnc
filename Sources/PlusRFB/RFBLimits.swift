@@ -146,6 +146,9 @@ package struct RFBLimits: Sendable, Equatable {
     var keepAliveIntervalSeconds = 5
     /// and the connection fails after this many unanswered probes.
     var keepAliveProbes = 3
+    /// What follows from the three: for so many seconds a session that waits
+    /// for its host outlives a network through which nothing comes.
+    package var silentPathSeconds: Int { keepAliveIdleSeconds + keepAliveProbes * keepAliveIntervalSeconds }
     /// Row 36: seconds a host has to close its side after we have closed
     /// ours; what it sends meanwhile is read and dropped.
     var closeSeconds = 1
