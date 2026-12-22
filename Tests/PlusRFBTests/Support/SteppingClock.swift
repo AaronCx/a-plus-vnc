@@ -12,11 +12,13 @@ final class SteppingClock: Sendable {
 
     func next() -> UInt64 { time.add(1_000_000_000, ordering: .relaxed).newValue }
 
-    /// Options with this clock.
+    /// Options with this clock. No request goes out again in a silence (row
+    /// 39): a second at every look would make a silence of every wait.
     static func options(_ options: RFBOptions = .standard) -> RFBOptions {
         let clock = SteppingClock()
         var options = options
         options.clock = { clock.next() }
+        options.limits.silenceMilliseconds = 0
         return options
     }
 }

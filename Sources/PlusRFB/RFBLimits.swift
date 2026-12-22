@@ -125,6 +125,14 @@ package struct RFBLimits: Sendable, Equatable {
     /// times for one picture, when an update that could answer it ends
     /// without it (rfb.md 13.3).
     var fullRequestRepeats = 3
+    /// Row 39: milliseconds without a byte from the host after which the
+    /// client asks again. 0: never.
+    var silenceMilliseconds = 1_000
+    /// Row 39: the same, while the picture of a request for everything that
+    /// has left is awaited.
+    var pictureSilenceMilliseconds = 5_000
+    /// Row 39: either wait doubles each time, up to this many.
+    var silenceMillisecondsMaximum = 30_000
     /// Row 33: seconds to connect.
     var connectSeconds = 15
     /// Row 34: seconds from the transport being ready to ServerInit. The

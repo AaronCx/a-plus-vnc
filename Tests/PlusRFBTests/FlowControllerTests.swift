@@ -580,11 +580,22 @@ final class FlowControllerTests: XCTestCase {
     // MARK: Request mode never stalls
 
     /// The host of the walk: one that merges the requests it holds, as the
-    /// test container does, or one that keeps only the latest, as a Mac was
-    /// seen to do (rfb.md 13.3).
+    /// test container does; one that keeps only the latest, as a Mac was
+    /// seen to do (rfb.md 13.3); or one that keeps only the latest and loses
+    /// every request that comes while it writes an update, as a Mac was seen
+    /// to do behind a slow link (rfb.md 18.9). The last two lose one request
+    /// in four besides, whenever it comes: one greets as a Mac, and so is
+    /// not asked while it writes, and one does not. None such was seen. They
+    /// are what the net is for (rfb.md 13.4), and only with them is it on.
     private enum Host: CaseIterable {
         case merges
         case keepsTheLatest
+        case losesRequestsWhileWriting
+        case losesAnyRequest
+        case losesAnyRequestAndIsNoMac
+
+        var isMac: Bool { self == .losesRequestsWhileWriting || self == .losesAnyRequest }
+        var losesAny: Bool { self == .losesAnyRequest || self == .losesAnyRequestAndIsNoMac }
     }
 
     func testEitherARequestIsOutstandingOrOneIsOwedWithARetryOnItsWay() {
@@ -595,7 +606,10 @@ final class FlowControllerTests: XCTestCase {
         // holds a request, also while the one before is still on its way.
         // An update holds no pixel (the pointer alone), a part of the
         // picture, or, in answer to a request for everything, all of it;
-        // sizes change inside updates.
+        // sizes change inside updates, and between two of them a session
+        // driver asks for everything (a record it could not read). When the
+        // host has lost what it was sent, the client asks again: it is
+        // never quiet for longer than the net's longest wait.
         for host in Host.allCases {
             XCTAssertGreaterThan(walk(host), 50_000, "\(host)")
         }
@@ -605,12 +619,17 @@ final class FlowControllerTests: XCTestCase {
     /// number of events played.
     private func walk(_ host: Host) -> Int {
         let repeats = RFBLimits.standard.fullRequestRepeats
+        let longest = UInt64(RFBLimits.standard.silenceMillisecondsMaximum) * millisecond
         var steps = 0
         for seed in UInt64(1)...200 {
             var generator = SplitMix64(seed: host == .merges ? seed : seed &+ 9_000)
             var flow = FlowController()
+            if host.isMac { flow.hostLosesEarlyRequests() }
             var now: UInt64 = 0
-            var timerArmed = false
+            /// When the wake-ups that are armed come, as the link arms them.
+            var wakes: [UInt64] = []
+            /// When a request left last, or bytes came.
+            var heard: UInt64 = 0
             var area = 64 + generator.below(4_000)
             /// The requests the host received since its latest update
             /// began: whether each asked for everything.
@@ -644,31 +663,62 @@ final class FlowControllerTests: XCTestCase {
                         // keeps only the latest. Only once the picture has
                         // come, or the client has asked for it as often as
                         // it may, can that cost nothing.
-                        if host == .keepsTheLatest, incremental, holds.last == true,
+                        if host != .merges, incremental, holds.last == true,
                            counted < area, fullForPicture <= repeats {
                             XCTFail("\(note): a request for everything was lost behind an incremental one")
                         }
-                        holds.append(!incremental)
+                        heard = now
+                        // An update the client has not read to its end may
+                        // still be being written, and a request that comes
+                        // then is lost.
+                        let writes = open || !onTheWay.isEmpty
+                        if host.isMac, open || (writes && !host.losesAny) {
+                            XCTFail("\(note): asked while the host writes")
+                        } else if !(host.losesAny && (writes || generator.below(4) == 0)) {
+                            holds.append(!incremental)
+                        }
                         if !incremental {
                             // After a change of size, not before its update
                             // has ended (rfb.md 8.2).
                             if open, sizeChanged { XCTFail("\(note): a request for everything inside the update that changed the size") }
                             fullForPicture += 1
-                            XCTAssertLessThanOrEqual(fullForPicture, 1 + repeats, "\(note): asked for everything too often")
+                            // The net's are not counted (rfb.md 13.4).
+                            if !host.losesAny {
+                                XCTAssertLessThanOrEqual(fullForPicture, 1 + repeats, "\(note): asked for everything too often")
+                            }
                         }
                     case .wake(let after):
-                        timerArmed = true
+                        if !wakes.contains(where: { $0 <= now + after }) { wakes.append(now + after) }
                         XCTAssertGreaterThan(after, 0, note)
-                        XCTAssertLessThanOrEqual(after, interval, note)
+                        XCTAssertLessThanOrEqual(after, host.losesAny ? longest : interval, note)
                     case .enableContinuous, .disableContinuous:
                         XCTFail("\(note): \(action) in request mode")
                     }
                 }
             }
+            /// The link's report behind the bytes of every event. Without
+            /// it there is no net.
+            func bytes() {
+                guard host.losesAny else { return }
+                heard = now
+                take(flow.bytesArrived(now: now))
+            }
             take(flow.started(area: area, now: now))
+            bytes()
             for _ in 0..<2_000 {
                 now += generator.next() % 12_000_000
-                switch generator.below(8) {
+                if host.losesAny, holds.isEmpty, onTheWay.isEmpty, !open, !flow.owed, let next = wakes.min() {
+                    // Everything was lost, and nobody speaks until the next
+                    // wake-up.
+                    wakes.removeAll { $0 == next }
+                    now = max(now, next)
+                    XCTAssertLessThanOrEqual(now, heard + longest + 12 * millisecond, "\(note): nobody asks any more")
+                    if now > heard + longest + 12 * millisecond { return steps }
+                    take(flow.timerFired(now: now))
+                    steps += 1
+                    continue
+                }
+                switch generator.below(9) {
                 case 0 where !holds.isEmpty:
                     // The host begins an update with what it holds.
                     let everything = host == .merges ? holds.contains(true) : holds.last == true
@@ -684,11 +734,13 @@ final class FlowControllerTests: XCTestCase {
                     bringsEverything = pixelsLeft >= area
                     open = true
                     take(flow.updateHeaderArrived(now: now))
+                    bytes()
                 case 2 where open && pixelsLeft > 0:
                     let rectangle = 1 + generator.below(pixelsLeft)
                     pixelsLeft -= rectangle
                     counted += rectangle
                     take(flow.rectangleArrived(area: rectangle, now: now))
+                    bytes()
                 case 3 where open && pixelsLeft == 0:
                     open = false
                     sizeChanged = false
@@ -696,11 +748,14 @@ final class FlowControllerTests: XCTestCase {
                     take(flow.updateEnded(now: now))
                     // The client counts what the host sent.
                     if bringsEverything { XCTAssertNil(flow.picture, "\(note): the picture came and is still awaited") }
+                    bytes()
                 case 4 where ended > 0:
                     ended -= 1
                     take(flow.updateFinished(now: now))
-                case 5 where timerArmed:
-                    timerArmed = false
+                case 5 where !wakes.isEmpty:
+                    // It may come sooner than it was asked for.
+                    let next = wakes.min()
+                    wakes.removeAll { $0 == next }
                     take(flow.timerFired(now: now))
                 case 6 where open && generator.below(4) == 0:
                     // A change of size inside an update. What the update
@@ -717,28 +772,36 @@ final class FlowControllerTests: XCTestCase {
                     counted = 0
                     sizeChanged = true
                     take(flow.resized(extended: false, area: area, now: now))
+                    bytes()
+                case 7 where !open && generator.below(8) == 0:
+                    // Between two updates the next request is made one for
+                    // everything.
+                    fullForPicture = 0
+                    counted = 0
+                    take(flow.resized(extended: false, area: area, now: now))
+                    bytes()
                 default:
                     continue
                 }
                 steps += 1
                 let toEnd = flow.inPipeline > 0 || !onTheWay.isEmpty
-                let alive = !holds.isEmpty || timerArmed || toEnd
+                let alive = !holds.isEmpty || !wakes.isEmpty || toEnd
                 XCTAssertTrue(alive, "\(note): nothing outstanding, nothing owed, nothing to end")
                 // Between updates the host holds a request, or one is owed
                 // for a reason that ends by itself.
                 if !open, onTheWay.isEmpty {
-                    XCTAssertTrue(!holds.isEmpty || timerArmed || (flow.owed && ended > 0), note)
+                    XCTAssertTrue(!holds.isEmpty || !wakes.isEmpty || (flow.owed && ended > 0), note)
                 }
                 // Owed means held back, and held back for one of the two
                 // reasons that end by themselves.
-                if flow.owed { XCTAssertTrue(timerArmed || flow.inPipeline >= 2, note) }
+                if flow.owed { XCTAssertTrue(!wakes.isEmpty || flow.inPipeline >= 2, note) }
                 // While a picture is awaited only a request for everything can
                 // be owed.
                 if flow.picture != nil, flow.owed { XCTAssertTrue(flow.fullRequestOwed, note) }
                 // A request for everything that is owed leaves when the open
-                // update ends, with the next request, or at the next header
-                // when the count is full.
-                if flow.fullRequestOwed { XCTAssertTrue(open || flow.owed || flow.outstanding == 2, note) }
+                // update ends, with the next request, or with the next
+                // update, which one that is outstanding brings.
+                if flow.fullRequestOwed { XCTAssertTrue(open || flow.owed || flow.outstanding > 0, note) }
                 XCTAssertLessThanOrEqual(flow.outstanding, 2, note)
                 XCTAssertEqual(flow.mode, .requests)
                 if !alive { return steps }

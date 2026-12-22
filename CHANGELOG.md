@@ -4,6 +4,36 @@ Changes to the package's public API and behaviour, newest first. Before
 version 1.0 the public API can change with any version, and each change is
 listed here.
 
+## 0.1.1 (2026-12-22)
+
+- `PlusRFB`: the picture of a Mac froze for good behind a link slower than the
+  Mac's pictures. A Mac is now asked for the next update when the one before
+  has been read to its last byte. Before, the request left at the update's
+  header, reached the Mac before it was done with that update, and seems to
+  have been lost there: the client waited for the Mac and the Mac for the
+  client. Seen on one Mac with plain VNC, in runs of 8 to 24 seconds, the slow
+  ones through a proxy that took 2 to 5 seconds for a picture: the old client
+  stood still after 2 updates, the new one went on as long as the Mac's
+  display was on. A real Wi-Fi link has not been tried. It costs a round trip
+  for each update, a tenth of the updates at most over a fast link. Every
+  other host is still asked at the header. The basic session of `PlusARD`,
+  which asks a Mac in the same way, changes with it, and went on too in two
+  runs of 14 seconds; Standard mode, where the Mac sends by itself, does not
+  (`docs/protocol/rfb.md` 13.3 and 18.9).
+- `PlusRFB`, and the basic session of `PlusARD`: when the host has sent no
+  byte for 1 second, the incremental request goes out again, then after 2, 4,
+  8 and 16 seconds more and every 30 seconds after that. While the picture of
+  a request for everything is awaited, that request goes out again in its
+  place, first after 5 seconds. A byte from the host makes the wait short
+  again, and a key, the pointer or clipboard text sends the request at once
+  when the silence has lasted the first wait. A still screen costs 5 requests
+  of 10 bytes in its first minute and 2 in each one after it
+  (`docs/protocol/rfb.md` 13.4 and 19, row 39).
+- The basic session of `PlusARD`: after a rectangle it could not read it asks
+  for everything again. When the limit on requests, or a decoder that was
+  behind, held the update's request back at that moment, no request ever left
+  again, and the picture froze (`docs/protocol/rfb.md` 13.3, rule 4).
+
 ## 0.1.0 (2026-12-21)
 
 The first release. The entries below were written while the package grew

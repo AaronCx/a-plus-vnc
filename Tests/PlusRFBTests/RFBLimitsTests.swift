@@ -40,7 +40,7 @@ final class RFBLimitsTests: XCTestCase {
         // Rows 28 and 29.
         XCTAssertEqual(limits.jpegDecodedFloorBytes, 32 * 1_048_576)
         XCTAssertEqual(limits.outputPendingBytes, 4 * 1_048_576)
-        // Rows 30 to 37: what the client itself never exceeds.
+        // Rows 30 to 39: what the client itself never exceeds.
         XCTAssertEqual(limits.clientCutTextBytes, 1_048_576)
         XCTAssertEqual(limits.wheelStepsPerCall, 64)
         XCTAssertEqual(limits.requestsOutstanding, 2)
@@ -56,6 +56,9 @@ final class RFBLimitsTests: XCTestCase {
         XCTAssertEqual(limits.greetingWaits, [1_000, 2_000, 4_000, 6_000])
         XCTAssertEqual(limits.macRestMilliseconds, 1_000)
         XCTAssertEqual(limits.greetingTrySeconds, 20)
+        XCTAssertEqual(limits.silenceMilliseconds, 1_000)
+        XCTAssertEqual(limits.pictureSilenceMilliseconds, 5_000)
+        XCTAssertEqual(limits.silenceMillisecondsMaximum, 30_000)
     }
 
     func testTheNumbersThatDependOnEachOther() {

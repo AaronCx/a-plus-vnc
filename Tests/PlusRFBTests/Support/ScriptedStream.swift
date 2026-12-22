@@ -74,6 +74,11 @@ final class ScriptedStream: RemoteByteStream {
         /// has begun to answer the request before it takes that request's
         /// place. A Mac was seen to do so.
         case keepsTheLatest
+        /// The same, and a request that arrives while an update is being
+        /// written, before its last byte has been delivered, is lost: only
+        /// one made after that is answered. So a Mac behaved whose updates
+        /// take a while to go out (docs/protocol/rfb.md 18.9).
+        case losesRequestsWhileWriting
     }
 
     /// The bytes of the update numbered so (the first is 1), in answer to a
@@ -148,6 +153,8 @@ final class ScriptedStream: RemoteByteStream {
         var requestsRead = 0
         var holds: Bool?
         var answered: [Bool] = []
+        /// The requests a host that loses some of them has lost.
+        var lost = 0
     }
 
     private let state: Mutex<State>
@@ -206,6 +213,9 @@ final class ScriptedStream: RemoteByteStream {
     /// For each update an `.answer` step began, whether it answered a
     /// request for everything.
     var answered: [Bool] { state.withLock { $0.answered } }
+    /// How many requests came while an update was being written, to a host
+    /// that loses those.
+    var requestsLost: Int { state.withLock { $0.lost } }
 
     // MARK: RemoteByteStream
 
@@ -355,6 +365,14 @@ final class ScriptedStream: RemoteByteStream {
                     switch memory {
                     case .merges: state.holds = (state.holds ?? false) || !request.incremental
                     case .keepsTheLatest: state.holds = !request.incremental
+                    case .losesRequestsWhileWriting:
+                        // Read at the write that brought it, so what has
+                        // been delivered is what had been by then.
+                        if state.delivered < state.answering.count {
+                            state.lost += 1
+                        } else {
+                            state.holds = !request.incremental
+                        }
                     }
                 }
                 state.requestsRead = max(state.requestsRead, requests.count)

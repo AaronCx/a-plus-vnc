@@ -95,6 +95,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         var messages: [[UInt8]] = []
         var accountName: [UInt8]?
         var automaticUpdates = 0
+        var requestsLost = 0
     }
     /// Only with the lock held.
     private var record = Record()
@@ -111,6 +112,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     var seen: [[UInt8]] { recorded(\.messages) }
     var accountName: [UInt8]? { recorded(\.accountName) }
     var automaticUpdates: Int { recorded(\.automaticUpdates) }
+    var requestsLost: Int { recorded(\.requestsLost) }
 
     // The login's state.
     private let prime = BigUInt(bigEndian: FakeMac.primeBytes)!
@@ -138,6 +140,16 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     /// Answers the choice of all displays with a layout too. Whether a real
     /// Mac does is not known (17.2).
     var answersAllDisplays = false
+    /// Sends its records with at most this much in each; set before the
+    /// connection.
+    var recordContent = 32_768
+    /// Loses the requests that come while it still writes, as a Mac seems to
+    /// behind a slow link (rfb.md 18.9); set before the connection.
+    var losesRequestsWhileWriting = false
+    /// Answers the request of this number, the first is 1, with a rectangle
+    /// nobody can read (ard.md 10.3); set before the connection.
+    var unreadableAnswer = 0
+    private var answers = 0
     /// While set, no write of the client's is reported as sent, as on a
     /// link that is held up. Only with the lock held.
     private var isHeldUp = false
@@ -457,11 +469,11 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     }
 
     /// One message of the Mac's in records of at most 32,768 bytes of
-    /// content each, as a Mac cuts them (9.5).
+    /// content each, as a Mac cuts them (9.5), or of what a test says.
     private func sendInRecords(_ message: [UInt8]) {
         var at = 0
         repeat {
-            let piece = Array(message[at..<min(message.count, at + 32_768)])
+            let piece = Array(message[at..<min(message.count, at + recordContent)])
             at += piece.count
             let size = (piece.count + 22 + 15) / 16 * 16
             var plain = be16(piece.count) + piece + [UInt8](repeating: 0xee, count: size - 22 - piece.count)
@@ -495,6 +507,8 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             // unless a test wants one.
             shownDisplay = message[1] != 0 ? nil : UInt32(u32(message, 4))
             if shownDisplay != nil || answersAllDisplays { sendLayout() }
+        case 3 where losesRequestsWhileWriting && !outbox.isEmpty:
+            record.requestsLost += 1
         case 3 where message.count == 10:
             picture(width: Int(message[6]) << 8 | Int(message[7]), height: Int(message[8]) << 8 | Int(message[9]))
         default:
@@ -534,6 +548,10 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     /// A request: the area asked for, as Raw, from 0, 0.
     private func picture(width: Int, height: Int) {
         guard fault != .noPicture else { return }
+        answers += 1
+        guard answers != unreadableAnswer else {
+            return sendInRecords([0, 0, 0, 1] + [UInt8](repeating: 0, count: 8) + be32(1101))
+        }
         let pixels = [UInt8](repeating: 0x40, count: width * height * 4)
         let update = [0, 0, 0, 1] + be16(0) + be16(0) + be16(width) + be16(height) + [0, 0, 0, 0] + pixels
         sendInRecords(update)
