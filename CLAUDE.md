@@ -34,6 +34,10 @@ another project's code.
   in `docs/protocol/ard.md` first, like every other fact. Any other
   standard is allowed only once Aaron has said yes to it;
   `docs/protocol/ard.md`, section 36, lists the ones that wait.
+- Two more documents, as prose, which Aaron allowed on 2026-12-22: Google's
+  public guide to protobuf's wire format (the "Encoding" page of its
+  documentation), and ITU-T H.265. The yes covers no source code and no
+  `.proto` file of any protobuf project.
 
 **You may not open, fetch, search for or copy from the implementation code of
 any other VNC or screen-sharing project.** By name:
