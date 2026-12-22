@@ -185,7 +185,7 @@ final class PacketProtectionTests: XCTestCase {
             var bytes = protected
             let opened = try bytes.withUnsafeMutableBytes { try opener.openMedia($0) }
             XCTAssertEqual(opened, OpenedMedia(source: Self.source, place: name == "M1" ? 65_535 : 65_536,
-                                               content: header..<clear.count))
+                                               ahead: name == "M1" ? nil : 1, content: header..<clear.count))
             XCTAssertEqual(Array(bytes[..<clear.count]), clear, name)
         }
     }
@@ -324,17 +324,15 @@ final class PacketProtectionTests: XCTestCase {
         assertOpens(opener, [100])
         XCTAssertEqual(open(opener, packet(100 + 98_304)), .failure(.late))
         XCTAssertEqual(open(opener, packet(100 + 140_000)), .failure(.tag))
-        for place in stride(from: 100 + 98_304, to: 400_000, by: 1_499) as StrideTo<UInt64> {
-            guard case .failure = open(opener, packet(place)) else { return XCTFail("place \(place)") }
-        }
         assertOpens(opener, [101])
     }
 
     /// 22.5: a place that has been accepted before gets no second try, so a
-    /// source that comes back almost one whole round later is refused until
-    /// that round is full. Without that rule each of these would open.
+    /// source that comes back almost one whole round later looks like repeats.
     func testAPacketAWholeRoundAfterAnAcceptedOneIsARepeat() throws {
-        let opener = try opener()
+        var limits = ARDLimits.standard
+        limits.refusalsBeforeSearch = .max
+        let opener = try opener(limits: limits)
         let newest: UInt64 = 70_000
         assertOpens(opener, Array(newest - 1_024...newest))
         for place in newest + 64_512...newest + 65_536 {
@@ -346,9 +344,101 @@ final class PacketProtectionTests: XCTestCase {
         assertOpens(sooner, Array(newest - 1_025...newest) + [newest + 64_511])
     }
 
+    // MARK: The search
+
+    /// A source that comes back minutes later is found with its fourth packet,
+    /// wherever it is by then, and nothing is lost behind that one.
+    func testASourceThatIsFarAheadIsFound() throws {
+        let furthest: UInt64 = 63 * 65_536 + 32_767
+        for gap in [64_512, 65_533, 98_304, 131_071, 131_072, 1_000_000, furthest - 3] as [UInt64] {
+            for start in [2_000, 40_000, 65_535, 200_000] as [UInt64] {
+                let opener = try opener()
+                assertOpens(opener, Array(stride(from: start % 30_000, to: start, by: 30_000)) + Array(start - 1_024...start))
+                for place in start + gap..<start + gap + 3 {
+                    guard case .failure = open(opener, packet(place)) else { return XCTFail("\(place) after \(start)") }
+                }
+                assertOpens(opener, [start + gap + 3, start + gap + 4, start + gap + 2])
+                guard case .failure = open(opener, packet(start)) else { return XCTFail("\(start) once more") }
+            }
+        }
+        // Row 62's end.
+        let opener = try opener()
+        assertOpens(opener, [100])
+        for place in 100 + furthest + 1...100 + furthest + 200 {
+            guard case .failure = open(opener, packet(place)) else { return XCTFail("\(place)") }
+        }
+        assertOpens(opener, [101])
+    }
+
+    /// Row 60: four in a row, whatever for, and after a search in vain no
+    /// other before 64 more were refused, with accepted ones between them or
+    /// not. A search that found something begins all of it anew.
+    func testHowOftenASearchIsMade() throws {
+        let opener = try opener()
+        let far: UInt64 = 300_000
+        assertOpens(opener, [100])
+        // Never four in a row.
+        for place in 101...140 as ClosedRange<UInt64> {
+            for repeated in [place - 1, 100, place - 1] {
+                XCTAssertEqual(open(opener, packet(repeated)), .failure(.repeated))
+            }
+            assertOpens(opener, [place])
+        }
+        var forged = packet(141)
+        forged[forged.count - 1] ^= 1
+        for _ in 0..<3 { XCTAssertEqual(open(opener, forged), .failure(.tag)) }
+        assertOpens(opener, [far])
+
+        // Another source has its own count, and its row ends in vain.
+        assertOpens(opener, [100], source: 7)
+        for _ in 0..<4 { XCTAssertEqual(open(opener, packet(100, source: 7)), .failure(.repeated)) }
+        for step in 0..<63 as Range<UInt64> {
+            if step % 10 == 0 { assertOpens(opener, [101 + step], source: 7) }
+            guard case .failure = open(opener, packet(far + step, source: 7)) else { return XCTFail("\(step)") }
+        }
+        assertOpens(opener, [far + 63], source: 7)
+        // Found: four in a row are enough again.
+        for step in 0..<3 as Range<UInt64> {
+            guard case .failure = open(opener, packet(2 * far + step, source: 7)) else { return XCTFail("\(step)") }
+        }
+        assertOpens(opener, [2 * far + 3], source: 7)
+    }
+
+    /// Old packets, however many of them, are never found by a search.
+    func testASearchFindsNoOldPacket() throws {
+        let opener = try opener()
+        let old = stride(from: 10, to: 1_000_000, by: 4_999) as StrideTo<UInt64>
+        assertOpens(opener, Array(old))
+        for _ in 0..<3 {
+            for place in old {
+                guard case .failure = open(opener, packet(place)) else { return XCTFail("\(place)") }
+            }
+        }
+        assertOpens(opener, [1_000_000])
+    }
+
+    /// How far a packet is ahead of the newest one before it: more than its
+    /// sequence number could say.
+    func testHowFarAPacketIsAhead() throws {
+        let opener = try opener()
+        func ahead(_ place: UInt64) throws -> Int? {
+            var bytes = packet(place)
+            return try bytes.withUnsafeMutableBytes { try opener.openMedia($0).ahead }
+        }
+        XCTAssertNil(try ahead(65_000))
+        XCTAssertEqual(try ahead(65_001), 1)
+        XCTAssertEqual(try ahead(65_000 + 1_000), 999)
+        XCTAssertEqual(try ahead(65_990), -10)
+        XCTAssertEqual(try ahead(66_000 + 98_303), 98_303)
+        for _ in 0..<3 { XCTAssertThrowsError(try ahead(1_000_000)) }
+        XCTAssertEqual(try ahead(1_000_000), 1_000_000 - 66_000 - 98_303)
+    }
+
+    // MARK: Large counts
+
     /// The rollover count has 32 bits, in the tag and in the counter block.
-    /// The only way up to a large one is through all of them: here in steps
-    /// of 98,303, the longest that the second try reaches.
+    /// The way up to a large one is through all of them: here in steps of
+    /// 98,303, the longest that the second try reaches.
     func testRolloverCountsOfMoreThanSixteenBits() throws {
         let opener = try opener()
         var place: UInt64 = 5

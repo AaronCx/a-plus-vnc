@@ -525,6 +525,48 @@ final class MediaRulesTests: XCTestCase {
         XCTAssertEqual(run.requests.count, 0)
     }
 
+    /// 22.5 and 29.4: the app was stopped and the Mac's screen moved on, for
+    /// some seconds or for an hour. The numbers of the packets are far ahead
+    /// then, at some distances so that they look like old ones, and video goes
+    /// on all the same: behind a key picture, on a screen that moves and on
+    /// one that stands still by now.
+    func testThePictureComesBackAfterAPause() {
+        for skipped in [1_025, 32_768, 40_000, 65_000, 65_535, 65_536, 65_537, 98_304, 4_100_000] {
+            for isStill in [false, true] {
+                let run = session { mac in
+                    mac.film = Film.made(pictures: 600, groups: 8, bytes: 250, keyBytes: 700)
+                    mac.pieceBytes = 100
+                    if isStill { mac.standsStill = { $0 > MediaRun.begin + 2 * Self.second } }
+                }
+                run.at(3 * Self.second) { $0.skip(packets: skipped) }
+                run.run(until: 8 * Self.second)
+                let text = "\(skipped) packets, still \(isStill)"
+                XCTAssertEqual(run.allProblems, [], text)
+                XCTAssertEqual(run.needless, [], text)
+                XCTAssertNil(run.failure?.failure, text)
+                XCTAssertTrue(run.isUpToDate, text)
+                XCTAssertGreaterThan(run.lastShown?.time ?? 0, MediaRun.begin + 3 * Self.second, text)
+                XCTAssertLessThanOrEqual(run.requests.count, 3, text)
+                XCTAssertGreaterThanOrEqual(run.requests.count, 1, text)
+                // The four strips' own, and the few that came before their
+                // numbers were understood.
+                XCTAssertEqual(run.rules.counts.lost, 4 * skipped, accuracy: 20, text)
+
+                // Whatever is lost now is found as ever: the client has not
+                // lost count.
+                let before = run.requests.count
+                run.at(8 * Self.second) { $0.mac.standsStill = { $0 < MediaRun.begin + 9 * Self.second || $0 > MediaRun.begin + 9_500 * Self.ms } }
+                run.at(9_490 * Self.ms) { $0.road.fate = { datagram, _ in
+                    if case .strip(_, _, _, _, false) = datagram.label { .lost } else { .arrives }
+                } }
+                run.run(until: 13 * Self.second)
+                XCTAssertEqual(run.requests.count, before + 1, text)
+                XCTAssertTrue(run.isUpToDate, text)
+                XCTAssertEqual(run.needless, [], text)
+            }
+        }
+    }
+
     /// Too far for the search of 22.5: nothing of the picture is believed any
     /// more, but its reports are, so nobody could say that the flow is dead.
     /// The requests that bring nothing end video (row 97).

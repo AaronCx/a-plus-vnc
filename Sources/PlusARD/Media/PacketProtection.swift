@@ -29,6 +29,10 @@ struct OpenedMedia: Equatable, Sendable {
     /// the sequence number, in 48 bits. Unlike the sequence number alone it
     /// never starts again from zero, so places compare as numbers.
     let place: UInt64
+    /// How far that is ahead of the newest one before it, below zero when it
+    /// is behind. Nil for the first packet of its source. More than half a
+    /// round is what the sequence number alone would get wrong.
+    let ahead: Int?
     /// Where the content lies in the packet, padding included; in front of
     /// it is the header with its optional parts, behind it the tag.
     let content: Range<Int>
@@ -89,25 +93,44 @@ final class PacketOpener {
         // The place nearest to the newest one, then the same sequence number
         // with one rollover more (22.5). What the first one was refused for
         // is what the caller hears.
-        var place = media.nearestPlace(sequence, at: known)
+        let nearest = media.nearestPlace(sequence, at: known)
         var refused: PacketRefusal?
-        for _ in 0..<limits.mediaPacketChecks {
-            var refusal = media.refusal(of: place, at: known)
-            if refusal == nil, !mediaCipher.tagMatches(bytes, coveredBytes: end, rollover: Self.rollover(place)) {
-                refusal = .tag
-            }
-            guard let refusal else {
-                let content = UnsafeMutableRawBufferPointer(rebasing: packet[header..<end])
-                let number = UInt64(place)
-                guard mediaCipher.crypt(content, source: source, number: number) else { throw .system }
-                media.accept(place, from: source, at: known)
-                return OpenedMedia(source: source, place: number, content: header..<end)
+        for rounds in 0..<Int64(limits.mediaPacketChecks) {
+            let place = nearest + rounds << 16
+            guard let refusal = refusal(of: place, bytes, end, known) else {
+                return try accept(place, packet, header..<end, source, known)
             }
             refused = refused ?? refusal
             if refusal == .repeated { break }
-            place += 1 << 16
+        }
+        // A source that is refused again and again may be far ahead, as after
+        // minutes in which nobody read its packets.
+        if let known, media.isSearchDue(at: known, limits) {
+            for rounds in 1..<Int64(limits.mediaPacketReach) {
+                let place = nearest + rounds << 16
+                if refusal(of: place, bytes, end, known) == nil {
+                    media.isFound(at: known)
+                    return try accept(place, packet, header..<end, source, known)
+                }
+            }
         }
         throw refused ?? .tag
+    }
+
+    /// Why this packet does not have this place. Nil when it has.
+    private func refusal(of place: Int64, _ packet: UnsafeRawBufferPointer, _ end: Int, _ known: Int?) -> PacketRefusal? {
+        if let refusal = media.refusal(of: place, at: known) { return refusal }
+        return mediaCipher.tagMatches(packet, coveredBytes: end, rollover: Self.rollover(place)) ? nil : .tag
+    }
+
+    private func accept(_ place: Int64, _ packet: UnsafeMutableRawBufferPointer, _ content: Range<Int>,
+                        _ source: UInt32, _ known: Int?) throws(PacketRefusal) -> OpenedMedia {
+        let number = UInt64(place)
+        guard mediaCipher.crypt(UnsafeMutableRawBufferPointer(rebasing: packet[content]), source: source,
+                                number: number) else { throw .system }
+        let ahead = known.map { Int(place - media.newest(at: $0)) }
+        media.accept(place, from: source, at: known)
+        return OpenedMedia(source: source, place: number, ahead: ahead, content: content)
     }
 
     /// Opens a packet of reports (RTCP) where it lies (22.6).
@@ -373,6 +396,16 @@ private struct SourceTable {
         return newest + Int64(Int16(bitPattern: sequence &- UInt16(truncatingIfNeeded: newest)))
     }
 
+    func newest(at index: Int) -> Int64 { sources[index].newest }
+
+    /// A packet of this source has been refused. Whether it is worth a search.
+    mutating func isSearchDue(at index: Int, _ limits: ARDLimits) -> Bool {
+        sources[index].isSearchDue(limits)
+    }
+
+    /// The search was not in vain.
+    mutating func isFound(at index: Int) { sources[index].refusedSinceSearch = nil }
+
     /// Nil when nothing speaks against the number but its tag.
     func refusal(of number: Int64, at index: Int?) -> PacketRefusal? {
         guard number >= 0 else { return .late }
@@ -397,6 +430,10 @@ private struct Arrivals {
     /// with the last number accepted there. A jump ahead has nothing to
     /// clear: what a slot holds from before is another number.
     private var accepted: [Int64]
+    /// Refused since the last one that was accepted, and since the last
+    /// search, if that was in vain.
+    private var refusedInARow = 0
+    var refusedSinceSearch: Int?
 
     init(source: UInt32, first: Int64, window: Int) {
         self.source = source
@@ -414,6 +451,19 @@ private struct Arrivals {
     mutating func accept(_ number: Int64) {
         accepted[slot(number)] = number
         newest = max(newest, number)
+        refusedInARow = 0
+    }
+
+    /// The count of those since a search goes on over packets that are
+    /// accepted, so that nobody who mixes forged ones among them gets more
+    /// than his share of our time.
+    mutating func isSearchDue(_ limits: ARDLimits) -> Bool {
+        refusedInARow += 1
+        refusedSinceSearch? += 1
+        guard refusedInARow >= limits.refusalsBeforeSearch,
+              refusedSinceSearch ?? .max >= limits.refusalsBetweenSearches else { return false }
+        refusedSinceSearch = 0
+        return true
     }
 
     private func slot(_ number: Int64) -> Int { Int(number % Int64(accepted.count)) }

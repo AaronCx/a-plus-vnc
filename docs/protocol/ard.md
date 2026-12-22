@@ -5251,12 +5251,33 @@ choice; RFC 3711, section 3.3.1, which leaves the way of guessing open and
 names both cases; inferred for the time, from about 9,000 packets a second in
 four sources]
 
-The second try has two limits: a source that comes back 98,304 packets or more
-after its newest one is refused from then on, and one that comes back 64,512
-to 65,536 packets after it looks like repeats until that round is full, for
-1,025 packets at the most; but either takes more than 28 seconds of lost
-packets at the rate above, and the way back of section 29.4 comes long before.
-[scratch check, 2026-12-22, with our own opener; inferred for the time]
+**After a long gap, a search.** The second try has two limits: a source that
+comes back 98,304 packets or more after its newest one would be refused from
+then on, and one that comes back 64,512 to 65,536 packets after it looks like
+repeats until that round is full. A network that is away for so long ends
+video by the waits of section 29.4, but an app that was stopped does not: its
+time does not count there. At the rate of section 26.4 a source is that far
+ahead after less than three minutes. The client then refused the picture for
+good and asked for a key picture without end. [scratch check, 2026-12-22, with
+our own receiver; inferred for the time]
+
+So when four packets of a source in a row have been refused, whatever for, the
+client also tries the next 63 counts for the fourth. The tag decides, as ever:
+only counts ahead of the newest place are tried, so no old packet can pass,
+and 63 more tries at a tag of 80 bits do not help whoever forges one. If none
+fits, that source gets the next search after 64 more refused packets, so a
+flood of forged ones costs one check more for each on average. A packet that
+only came twice, or a few that did, never start one. The search reaches 4
+million packets in one source, which is half an hour at 9,000 a second in four
+sources. What is further ahead stays refused, and row 97 of section 32 ends
+video. How far to look is **not** taken from the time that went by: the clock
+behind the waits stands still while a device sleeps. [our choice; RFC 3711,
+section 3.3.1, which says that a client has to think of the cases in which it
+is likely to lose count; inferred for the time]
+
+Whatever counts packets of a source has to be told how far ahead such a packet
+is: its sequence number alone would call it an old one, or the next one.
+[inferred]
 
 ### 22.6 RTCP packets
 
@@ -6786,6 +6807,13 @@ receiver did something at most 1 second counts for the waits of the table
 (section 32, row 93), and as long as it waits for something it looks at the
 clock that often. [our choice]
 
+**After such a pause video goes on.** The packets of its beginning wait in the
+sockets, as many as find room there (row 89), and behind them comes a jump to
+those of now. That is a loss like any other: a key picture is asked for, and
+its answer is shown. A longer pause needs the search of section 22.5 for that,
+which reaches half an hour of the heaviest stream. Beyond it row 97 brings the
+session back to Standard. [our choice; inferred]
+
 **Row 68 is counted from two sides.** The strip decoder counts what it was
 given. But strips behind a loss do not go there any more (section 26.3, item
 5), so the receiver counts as well: 2 seconds of time in which packets of the
@@ -7244,9 +7272,9 @@ Every number here can change when a real session has been seen. [our choice]
 | 57 | payload type | 100 and 101 on their own flow, and the RTCP types of section 21.1 | drop |
 | 58 | sources | state is made only after a packet has passed its check; 8 for the picture and 2 for sound in one set of keys, and as many again that send RTCP packets. None of them is forgotten for a new one: whoever repeats an old packet of a forgotten source would get it accepted. What puts pictures together does not rely on that. When its 8 places are taken, a new source takes the place of the one that has been silent for longest | drop |
 | 59 | sets of keys in use | 2, the old and the new one | a third round waits |
-| 60 | work for packets that fail | 2 checks per packet in one set of keys (section 22.5), 1 for an RTCP packet. Failures are counted and do nothing else | drop |
+| 60 | work for packets that fail | 2 checks per packet in one set of keys (section 22.5), 1 for an RTCP packet. The fourth of a source that is refused in a row gets 63 more, and after that no other before 64 more were refused. Failures are counted and do nothing else | drop |
 | 61 | age of a packet | not more than 1,024 sequence numbers behind the newest of its source, RTP and RTCP each on its own | drop |
-| 62 | jump ahead | less than 98,304 in one source (section 22.5). More than 1,024 ahead throws away what was waiting and asks for a key picture | drop |
+| 62 | jump ahead | less than 98,304 in one source, and after three refused packets less than 63 rounds of 65,536 and 32,768 more (section 22.5). More than 1,024 ahead throws away what was waiting and asks for a key picture | drop |
 | 63 | waiting for a late packet | 50 milliseconds; in one source not longer than row 61 would still take it. Together 4,096 packets or 8 MiB, whichever comes first. When no packet of the picture comes any more: 200 milliseconds before an unfinished picture is given up (section 24.2); and never more than 2 seconds after its first packet, whatever comes | treat as lost |
 | 64 | one unit put together from pieces | 4 MiB | drop the unit, ask for a key picture |
 | 65 | one picture of one strip | 64 units, 4 MiB. Unfinished strips of all sources, and strips that wait for their turn or for a key strip: 8 pictures, 16 MiB | the same |

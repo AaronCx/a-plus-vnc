@@ -178,8 +178,14 @@ final class ARDFuzzTests: XCTestCase {
         fuzz("protection") { random, name in
             let mediaKey = (0..<46).map { _ in UInt8(truncatingIfNeeded: random.next()) }
             let maker = PacketMaker(mediaKey: mediaKey)
+            // In half of them with the search of 22.5, which depends on every
+            // packet that was refused, also on the mutated ones: then the list
+            // only says what opens at the least.
+            var limits = ARDLimits.standard
+            let searches = random.next() % 2 == 0
+            if !searches { limits.refusalsBeforeSearch = .max }
             guard let opener = PacketOpener(mediaKey: PacketProtectionTests.secret(mediaKey), sources: 3,
-                                            limits: .standard) else { return XCTFail(name) }
+                                            limits: limits) else { return XCTFail(name) }
             struct Sent {
                 let source: UInt32
                 let place: Int
@@ -248,8 +254,13 @@ final class ARDFuzzTests: XCTestCase {
                     if changed != sent.wire { XCTAssertNil(deliver(sent, changed), name) }
                 }
                 for _ in 0..<(random.next() % 6 == 0 ? 2 : 1) {
-                    let expected = mayOpen(sent)
-                    XCTAssertEqual(deliver(sent, sent.wire), expected ? sent.clear : nil, "\(name) at \(sent.place)")
+                    var expected = mayOpen(sent)
+                    let opened = deliver(sent, sent.wire)
+                    if searches, !expected, opened != nil, !sent.isReport,
+                       let newest = accepted[0][sent.source]?.max(), sent.place >= newest + 64_512 {
+                        expected = true
+                    }
+                    XCTAssertEqual(opened, expected ? sent.clear : nil, "\(name) at \(sent.place)")
                     if expected { accepted[sent.isReport ? 1 : 0][sent.source, default: []].insert(sent.place) }
                 }
             }

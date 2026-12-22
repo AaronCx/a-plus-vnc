@@ -88,7 +88,7 @@ struct PacketOrder {
             items.append(.packet(packet, arrival: arrival))
             return
         }
-        let jump = MediaOrder.distance(from: sources[index].newest, to: sequence)
+        let jump = packet.distance(from: sources[index].newest)
         if jump > limits.mediaPacketWindow {
             // Row 62. What waited is older than anything still worth having.
             // Counted in two steps, because the whole way can be longer than

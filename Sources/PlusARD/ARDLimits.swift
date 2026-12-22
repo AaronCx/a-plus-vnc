@@ -80,6 +80,13 @@ package struct ARDLimits: Sendable, Equatable {
     /// Row 60: tags computed for one media packet, the first with the
     /// rollover count that brings it nearest, the next with one more (22.5).
     var mediaPacketChecks = 2
+    /// Rows 60 and 62: when this many packets of a source in a row are
+    /// refused, the last of them is tried with so many counts in all; and
+    /// after a search in vain so many have to be refused before the next
+    /// (22.5).
+    var refusalsBeforeSearch = 4
+    var mediaPacketReach = 64
+    var refusalsBetweenSearches = 64
     /// Rows 61 and 62: how far behind the newest of its source a packet may
     /// be, and how far ahead before what waits is thrown away.
     var mediaPacketWindow = 1_024
