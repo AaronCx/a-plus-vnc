@@ -193,6 +193,20 @@ actor StripDecoder {
     /// parameter sets on that fit it: they come with each change of size
     /// (24.1). Until then everything still has the old one, also a key picture
     /// that was on its way when the size changed, with sets of its own.
+    ///
+    /// The strips do not say which stream they belong to, and the caller
+    /// knows it: a new size comes with a new group of sources (27). So he
+    /// calls this when the first strip of the new group is there, right in
+    /// front of it, and holds back:
+    ///
+    /// - every strip of the old group from then on. Its sets do not fit the
+    ///   new size, and once the new one holds, that ends video. Or they do fit
+    ///   it, as strips of 352 rows make up 1,408 rows and 1,344 as well: then
+    ///   an old key picture is taken for the new stream's, and is shown cut
+    ///   until that one's own comes. Neither can be told from here;
+    /// - a further size until the first picture of this one has been told (27,
+    ///   item 5). Only one is remembered, and the sets of a size that was
+    ///   passed over fit neither the last one nor the next, which ends video.
     nonisolated func expect(size: RemotePixelSize) {
         queue.async { self.assumeIsolated { $0.nextSize = size } }
     }
@@ -290,7 +304,11 @@ actor StripDecoder {
         }
     }
 
-    /// The strip's parameter sets, which may be the old ones again.
+    /// The strip's parameter sets, which may be the old ones again. Sets that
+    /// fit both sizes are taken for the new one: which they were made for
+    /// cannot be seen, and to go by the height a strip should have would rest
+    /// on a rule that was found at three sizes (24.3). Where it did not hold,
+    /// the new stream would keep the old size.
     private func takeSets(of strip: Strip) {
         let found = strip.units.filter { ParameterSets.types.contains(Self.type(of: $0)) }
         guard !found.isEmpty else { return }

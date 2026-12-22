@@ -6003,6 +6003,20 @@ picture has the old one, whether its sets are the old ones again or others for
 the old size. Sets that fit neither end video (section 32, row 67). [our
 choice]
 
+A strip does not say which stream it is from, but its source does. So whoever
+gives the strips to the decoder keeps two things from it: [our choice]
+
+- *Strips of the old group,* from the first strip of the new one on. He names
+  the new size right in front of that strip. An old key picture behind it
+  would end video, because its sets do not fit any more; or, where they do,
+  be shown cut until the new one comes. Strips of 352 rows, for instance, make
+  up 1,408 rows and 1,344 as well. The decoder does not guess which was meant:
+  the height a strip should have is known from three sizes only (section
+  24.3), and a new stream that broke that rule would keep the old size.
+- *A further size,* until the first whole picture of the last one (point 5).
+  The decoder remembers one, and the sets of a size that was passed over would
+  fit neither.
+
 ## 28. Sound (stage A5)
 
 ### 28.1 What is known
