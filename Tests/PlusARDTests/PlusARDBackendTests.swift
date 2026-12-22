@@ -59,7 +59,8 @@ final class PlusARDBackendTests: XCTestCase {
     }
 
     private let plainNotices = ["VNC, not encrypted: this Mac did not offer its encrypted sign-in; the password went "
-        + "to a computer that has not proved who it is", "VNC, not encrypted: this computer did not answer as a Mac does"]
+        + "to a computer that has not proved who it is", "VNC, not encrypted: this computer did not answer as a Mac does; "
+        + "your password may go to it"]
 
     // MARK: A whole session
 

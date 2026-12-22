@@ -181,7 +181,8 @@ final class ARDAttempts: AttemptPolicy {
         case .notAMac:
             // Row 1.
             if mayFallBack { return plain([ARDNumbers.LoginType.none, ARDNumbers.LoginType.accountLogin],
-                                          notice: "VNC, not encrypted: this computer did not answer as a Mac does") }
+                                          notice: "VNC, not encrypted: this computer did not answer as a Mac does; "
+                                              + "your password may go to it") }
             return end(isProved ? ARDFailure.notAMacAnyMore : ard.message(host: host, port: port), offer: true)
         case .noSRP(let offered):
             // Rows 4 to 6.
