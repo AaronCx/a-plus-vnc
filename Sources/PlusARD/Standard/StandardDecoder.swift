@@ -204,6 +204,12 @@ final class StandardDecoder: DecoderExtension {
         bytes[at..<at + 4].reduce(0) { $0 << 8 | Int($1) }
     }
 
+    /// Whether these bytes begin as a zlib stream of their own does (12.4).
+    static func beginsAStream(_ bytes: UnsafeRawBufferPointer) -> Bool {
+        guard bytes.count >= 2, let fresh = Inflater(named: "stream") else { return false }
+        return accepts(fresh, Array(bytes[..<2]))
+    }
+
     /// A new decompressor takes these two bytes as the start of a stream.
     private static func accepts(_ inflater: Inflater, _ data: [UInt8]) -> Bool {
         var room: [UInt8] = [0]

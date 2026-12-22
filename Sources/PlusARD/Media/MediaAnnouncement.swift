@@ -5,8 +5,11 @@ import Foundation
 struct MediaAnswer: Equatable {
     /// What the Mac says about one stream, both parts opaque.
     struct Stream: Equatable {
+        /// The packed part.
         let mediaBlob: [UInt8]
-        let endpointInfo: [UInt8]
+        /// What the Mac says about itself. Nil when it sent the packed part
+        /// alone, as it does when the offer said nothing about our device.
+        let endpointInfo: [UInt8]?
     }
 
     /// The word where the offer has its option bits; 1 was seen.
@@ -62,6 +65,11 @@ enum MediaAnnouncement: Equatable {
         func stream(at start: Int, _ length: Int) -> MediaAnswer.Stream?? {
             guard length > 0 else { return .some(nil) }
             let block = UnsafeRawBufferPointer(rebasing: raw[start..<start + length])
+            // Two forms, told apart by how they begin.
+            guard block.starts(with: Place.listWord) else {
+                guard length <= limits.mediaAnswerListBytes, StandardDecoder.beginsAStream(block) else { return nil }
+                return MediaAnswer.Stream(mediaBlob: Array(block), endpointInfo: nil)
+            }
             let names = [Place.mediaBlobName, Place.endpointInfoName]
             guard let items = FlatPropertyList.data(named: names, in: block, limits: limits),
                   let blob = items[Place.mediaBlobName], let info = items[Place.endpointInfoName] else { return nil }
@@ -76,7 +84,9 @@ enum MediaAnnouncement: Equatable {
 // The Mac's lists can hold names and addresses: sizes are all that is ever
 // printed, and `dump` finds no parts to list.
 extension MediaAnswer.Stream: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    var description: String { "\(mediaBlob.count) and \(endpointInfo.count) bytes" }
+    var description: String {
+        "\(mediaBlob.count)" + (endpointInfo.map { " and \($0.count)" } ?? "") + " bytes"
+    }
     var debugDescription: String { description }
     var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
 }
