@@ -239,9 +239,10 @@ In the module `PlusRFB`:
   `clipboardSend` and `clipboardReceive` as well while the connection is up),
   `frameSink` and `statsSink`. It never calls
   `backend(_:didMovePointerTo:)`: section 8.5 of `docs/protocol/rfb.md` says
-  why. A host that closes before its first byte is tried again after 1, 2, 4
-  and 6 seconds; `backend(_:didChangeMode:)` says so with a notice, and comes
-  again without it before `.connected`. That is the only mode it reports.
+  why. A host that closes or resets the connection before its first byte is
+  tried again after 1, 2, 4 and 6 seconds; `backend(_:didChangeMode:)` says so
+  with a notice, and comes again without it before `.connected`. That is the
+  only mode it reports.
 - `PlusRFBConfiguration`: where the connection goes and what the host is asked
   for. `init(host:port:quality:)`, with port 5900 and the balanced quality as
   defaults, and `host`, `port` and `quality`. Its

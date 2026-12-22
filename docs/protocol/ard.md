@@ -5024,7 +5024,7 @@ The steps are those of section 3.1.
 | 12 | no display layout within 1 second of the follow-up | goes on with the size of ServerInit and sends no host scale (section 3.1, step 15) |
 | 15 | no layout and no DesktopSize within 3 seconds of the host scale | arms with the size it has; the overlay says that the Mac did not change the size |
 | 17 | no picture within 10 seconds of the first request | the way back of section 29.3 (section 32, row 81) |
-| 1 | the connection closes before the first byte of the greeting | the same attempt again, for about 13 seconds, on a new host and on one that once accepted 33 alike (section 33.10); then a failure, with no other login and no offer |
+| 1 | the connection closes or is reset before the first byte of the greeting | the same attempt again, for about 13 seconds, on a new host and on one that once accepted 33 alike (section 33.10); then a failure, with no other login and no offer |
 | any | the connection closes | a failure of the attempt, with the step it happened in |
 
 (stated) [write-up, section 12, for closing on an empty list, on no usable
@@ -5939,15 +5939,20 @@ again at once, as after a change of quality or for the way back of section
 29.3, meets this. [inferred]
 
 **What it does not show.** The forward takes every connection itself and
-closes it when the Mac's port cannot be had, so this does not tell a Mac that
-takes the connection and closes it from one that refuses it. It does not show
+closes it when the Mac's port cannot be had, so this does not tell apart a Mac
+that takes the connection and closes it, one that takes it and resets it, and
+one that refuses it. It does not show
 whether a connection made meanwhile makes the time longer, whether a session
 of plain VNC is followed by the same, or whether the way the last connection
 was ended matters: until then our client had only the system's cancel (rfb.md
 19, row 36). [needs our own observation]
 
-**What our client does.** A Mac that closes before its first byte has been
-sent nothing, and nothing of the account is at risk. The same attempt is made
+**What our client does.** A Mac that closes or resets the connection before
+its first byte has been sent nothing, and nothing of the account is at risk.
+On the loopback address the system reports a host that resets at once as a
+connection that opened and was then reset, in every one of 1,230 tries, so the
+two can be told from a refusal. [scratch check, 2026-12-21, macOS 27.2.1, a host
+of the test's own] The same attempt is made
 again after 1, 2, 4 and 6 seconds (rfb.md 19, row 37), which puts the tries 0,
 1, 3, 7 and 13 seconds after the first. The last wait alone is as long as the
 gap between the last closed door and the first greeting in the table. It

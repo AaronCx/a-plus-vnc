@@ -246,13 +246,14 @@ final class BackendCoreTests: XCTestCase {
     }
 
     private static let closed = ScriptedStream.Step.end(.closedByPeer)
+    private static let reset = ScriptedStream.Step.end(.reset("Connection reset by peer"))
     private let tryingAgain = "mode VNC VNC: the host closed the connection before it answered; trying again"
 
     func testAHostThatClosesBeforeItsFirstByteIsTriedAgain() {
         let last = ScriptedStream([.send(ServerBytes.handshake(width: 4, height: 4)), .quiet])
         let policy = OneRetry()
         let (backend, recorder, queue, _) = plainBackend(
-            [ScriptedStream([Self.closed]), ScriptedStream([Self.closed]), last], waits: [30, 60, 90], policy: policy)
+            [ScriptedStream([Self.closed]), ScriptedStream([Self.reset]), last], waits: [30, 60, 90], policy: policy)
         backend.connect()
         wait { recorder.lines.contains("state connected") || recorder.lines.contains { $0.hasPrefix("state disconnected") } }
         // Said while it waits, and taken back before the session is up.
@@ -286,6 +287,7 @@ final class BackendCoreTests: XCTestCase {
     func testOnlyAHostThatSaidNothingIsTriedAgain() {
         for steps: [ScriptedStream.Step] in [[.send(Array("RFB 0".utf8)), Self.closed], [.end(.refused("Connection refused"))],
                                              [.end(.failed("Network is down"))],
+                                             [.send(Array("RFB 0".utf8)), Self.reset],
                                              [.send(Array("RFB 003.008\n".utf8)), Self.closed]] {
             let (backend, recorder, queue, _) = plainBackend([ScriptedStream(steps)], waits: [1, 1])
             backend.connect()
