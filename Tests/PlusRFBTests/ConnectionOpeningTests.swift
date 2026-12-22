@@ -123,8 +123,11 @@ final class ConnectionOpeningTests: XCTestCase {
         XCTAssertTrue(delegate.states.contains(.connected), "\(delegate.events)")
         // The piece sent alone is a write of its own; the computed byte
         // comes after the answer; the session's start follows.
-        XCTAssertEqual(Array(stream.writes.prefix(4)), [[1], [2, 2], [3], [14]])
-        XCTAssertGreaterThan(stream.writes.count, 4)
+        // The last two may go in one write, when the first still waits.
+        XCTAssertEqual(Array(stream.writes.prefix(2)), [[1], [2, 2]])
+        let rest = Array(stream.writes.dropFirst(2).joined())
+        XCTAssertEqual(Array(rest.prefix(2)), [3, 14])
+        XCTAssertGreaterThan(rest.count, 2)
         // The event reached the owner before the connection was up.
         let sizeAt = delegate.events.firstIndex { if case .size(9, 9) = $0 { return true } else { return false } }
         let upAt = delegate.events.firstIndex { $0 == .state(.connected) }
