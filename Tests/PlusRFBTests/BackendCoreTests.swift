@@ -255,14 +255,19 @@ final class BackendCoreTests: XCTestCase {
         let last = ScriptedStream([.send(ServerBytes.handshake(width: 4, height: 4)), .quiet])
         let policy = OneRetry()
         let (backend, recorder, queue, _) = plainBackend(
-            [ScriptedStream([Self.closed]), ScriptedStream([Self.reset]), last], waits: [30, 60, 90], policy: policy)
+            [ScriptedStream([Self.closed]), ScriptedStream([Self.reset]),
+             // A busy system can report the reset before it says that the
+             // stream was ready.
+             ScriptedStream([], opening: .ended(.reset("Connection reset by peer"))), last],
+            waits: [30, 60, 90], policy: policy)
         backend.connect()
         wait { recorder.lines.contains("state connected") || recorder.lines.contains { $0.hasPrefix("state disconnected") } }
         // Said while it waits, and taken back before the session is up.
-        XCTAssertEqual(recorder.lines, ["state connecting", tryingAgain, tryingAgain, "mode VNC ", "state connected"])
+        XCTAssertEqual(recorder.lines, ["state connecting", tryingAgain, tryingAgain, tryingAgain, "mode VNC ",
+                                        "state connected"])
         XCTAssertEqual(policy.failures, [], "the policy does not hear of it")
         let asked = queue.asked
-        XCTAssertEqual(asked.count, 3)
+        XCTAssertEqual(asked.count, 4)
         XCTAssertGreaterThanOrEqual(asked[1].timeIntervalSince(asked[0]), 0.030)
         XCTAssertGreaterThanOrEqual(asked[2].timeIntervalSince(asked[1]), 0.060)
         backend.disconnect()

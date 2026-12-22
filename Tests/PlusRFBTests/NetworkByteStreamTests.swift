@@ -492,7 +492,9 @@ final class NetworkByteStreamTests: XCTestCase {
             recorder.start(stream, react: keepReading(stream, maximumLength: 100))
             XCTAssertTrue(recorder.waitForEnd())
             recorder.settle()
-            XCTAssertEqual(recorder.events, [.ready, .ended(.reset("Connection reset by peer"))], "run \(run)")
+            // A busy system can report the reset before the stream was
+            // ready; it is told as a reset all the same.
+            XCTAssertEqual(recorder.events.filter { $0 != .ready }, [.ended(.reset("Connection reset by peer"))], "run \(run)")
         }
     }
 

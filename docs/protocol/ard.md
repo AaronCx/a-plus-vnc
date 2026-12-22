@@ -5950,9 +5950,10 @@ was ended matters: until then our client had only the system's cancel (rfb.md
 **What our client does.** A Mac that closes or resets the connection before
 its first byte has been sent nothing, and nothing of the account is at risk.
 On the loopback address the system reports a host that resets at once as a
-connection that opened and was then reset, in every one of 1,230 tries, so the
-two can be told from a refusal. [scratch check, 2026-12-21, macOS 27.2.1, a
-host of the test's own] The same attempt is made again after 1, 2, 4 and 6
+connection that opened and was then reset. On a busy computer, in 6 of 60,796
+tries, it reports the reset without having said that the connection opened.
+Either way it is a reset, which can be told from a refusal. [scratch check,
+2026-12-21, macOS 27.2.1, a host of the test's own] The same attempt is made again after 1, 2, 4 and 6
 seconds (rfb.md 19, row 37). With a Mac that closes at once that puts the
 tries 0, 1, 3, 7 and 13 seconds after the first. The last wait alone is as
 long as the gap between the last closed door and the first greeting in the
