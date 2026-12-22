@@ -267,10 +267,48 @@ final class ARDFuzzTests: XCTestCase {
         var inputs: [[UInt8]] = []
         for name in ["S7", "S8", "S9", "S10", "S11", "S12"] { inputs.append(update + (try Notes.vector(name))) }
         for name in ["S13", "S14", "S15"] { inputs.append(try Notes.vector(name)) }
+        // A message 28, and what comes with encoding 1010 (20.1, 20.7).
+        inputs.append([28] + [UInt8](repeating: 9, count: 30))
+        inputs.append(update + [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x03, 0xf2] + MediaAnswerTests.answer([], []))
         fuzz("standard") { random, name in
             let original = inputs[Int(random.next() % UInt64(inputs.count))]
             let input = Self.mutate(original, &random)
             XCTAssertEqual(Self.readStandard(input), Self.readStandard(input), name)
+        }
+    }
+
+    /// What a Mac says about media, mutated: nothing crashes, the same bytes
+    /// say the same twice, and whatever is read out of them was in them.
+    func testWhatAMacSaysAboutMedia() throws {
+        fuzz("media-announcement") { random, name in
+            func bytes(_ most: UInt64) -> Data {
+                Data((0..<Int(random.next() % most)).map { _ in UInt8(truncatingIfNeeded: random.next()) })
+            }
+            func list() -> [UInt8] {
+                var items: [String: Any] = [ARDNumbers.MediaExchange.mediaBlobName: bytes(400),
+                                            ARDNumbers.MediaExchange.endpointInfoName: bytes(40)]
+                for index in 0..<Int(random.next() % 20) { items["other \(index)"] = index % 2 == 0 ? bytes(9) : index }
+                return (try? MediaAnswerTests.binary(items)) ?? []
+            }
+            let lists = (list(), list())
+            func read(_ input: [UInt8]) -> MediaAnnouncement {
+                input.withUnsafeBytes { MediaAnnouncement.read($0, limits: .standard) }
+            }
+            let good = MediaAnswerTests.answer(lists.0, lists.1)
+            guard case .answer = read(good) else { return XCTFail("\(name): the good one") }
+            // Most changes leave the front alone, so that the lists are read.
+            var input = Self.mutate(good, &random)
+            if random.next() % 4 != 0 {
+                input = MediaAnswerTests.answer(Self.mutate(lists.0, &random), random.next() % 2 == 0
+                                                    ? lists.1 : Self.mutate(lists.1, &random))
+            }
+            let said = read(input)
+            XCTAssertEqual(said, read(input), name)
+            guard case .answer(let answer) = said else { return }
+            for part in [answer.sound?.mediaBlob, answer.sound?.endpointInfo, answer.picture?.mediaBlob,
+                         answer.picture?.endpointInfo].compactMap({ $0 }) where !part.isEmpty {
+                XCTAssertNotNil(Data(input).range(of: Data(part)), name)
+            }
         }
     }
 
@@ -289,6 +327,8 @@ final class ARDFuzzTests: XCTestCase {
         var inputs: [[UInt8]] = [shapes]
         for name in ["S7", "S9", "S10", "S11", "S12"] { inputs.append(update + (try Notes.vector(name))) }
         for name in ["S13", "S14"] { inputs.append(try Notes.vector(name)) }
+        inputs.append([28] + [UInt8](repeating: 9, count: 30))
+        inputs.append(update + [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x03, 0xf2] + MediaAnswerTests.answer([], []))
         // Unmutated, all three shapes are read: the last two continue the
         // stream the first began.
         let plain = Self.runStandard([shapes], [StandardSession.Timer.brake])

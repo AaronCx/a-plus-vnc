@@ -118,9 +118,22 @@ final class DialectFramerTests: XCTestCase {
         }
     }
 
-    func testAWholeRecordMessageIsSkippedWithItsRecord() throws {
-        XCTAssertEqual(try record([0x51, 1, 2, 3]).get(), [.extra(.skipped(.message(0x51), 4))])
+    func testAMessageThatIsAWholeRecordIsOneUnitWithItsType() throws {
+        XCTAssertEqual(try record([0x51, 1, 2, 3]).get(), [.extra(.unit(.message(0x51), [0x51, 1, 2, 3]))])
+        XCTAssertEqual(try record([0x51]).get(), [.extra(.unit(.message(0x51), [0x51]))])
+        // Far above what an unknown message may have (10.3 rule 1).
+        let long = [0x51] + (0..<5_000).map { UInt8(truncatingIfNeeded: $0) }
+        XCTAssertEqual(try record(long).get(), [.extra(.unit(.message(0x51), long))])
         XCTAssertEqual(framer.skippedMessages, 0)
+        XCTAssertEqual(framer.misalignedMessages, 0)
+        XCTAssertTrue(framer.isBetweenMessages)
+        XCTAssertEqual(try record([2]).get(), [])
+    }
+
+    func testAMessageThatIsAWholeRecordNeverBeginsInsideOne() throws {
+        // The bell before it leaves a rest, which is dropped as any other.
+        XCTAssertEqual(try record([2, 0x51, 1]).get(), [.extra(.note(.misaligned(type: 2, left: 2)))])
+        XCTAssertEqual(framer.assemblingBytes, 0)
     }
 
     func testAUnitThatNamesASizeResizesBeforeItIsHandedOn() throws {

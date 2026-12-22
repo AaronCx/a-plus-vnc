@@ -253,6 +253,10 @@ final class StandardSession: SessionDriver {
                     .fail(ARDFailure(.secondKeyChange(number: number), .hostProved).rfb)]
         case ARDNumbers.Encoding.extraKeysyms, ARDNumbers.Encoding.inputSource, ARDNumbers.Encoding.hostModel:
             return [extras(header.encoding, bytes)]
+        case ARDNumbers.Encoding.mediaAnnouncement:
+            // No offer goes out yet, so what the Mac says is only noted.
+            let said = bytes.withUnsafeBytes { MediaAnnouncement.read($0, limits: limits) }
+            return [Self.note("media.announcement", "\(said)")]
         case ARDNumbers.Encoding.cursorShape:
             return [.decode(unit)]
         case ARDNumbers.Encoding.pointerPlace:
@@ -274,6 +278,8 @@ final class StandardSession: SessionDriver {
         switch type {
         case ARDNumbers.Message.pasteboard where clipboard == .fromMac:
             return [.cancelTimer(Timer.clipboardNotice), .decode(unit)]
+        case ARDNumbers.Message.media:
+            return [Self.note("media.message", "\(unit.bytes.count) bytes")]
         case ARDNumbers.Message.statusNotice:
             let number = unit.bytes.withBytes { raw in raw.count >= 8 ? Int(raw[6]) << 8 | Int(raw[7]) : 0 }
             switch number {

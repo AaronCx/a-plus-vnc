@@ -22,7 +22,7 @@ enum StandardDialect {
         let kept = clipboard == .fromMac ? limits.pasteboardUnitBytes : 0
         dialect.messages[ARDNumbers.Message.pasteboard] = .lengthInHead(head: 16, at: 12, width: 4,
                                                                         maximum: Int(Int32.max), kept: kept)
-        dialect.messages[ARDNumbers.Message.mediaAnswer] = .wholeRecord
+        dialect.messages[ARDNumbers.Message.media] = .wholeRecord
         let extras = RectangleShape.Delivery.unit(maximum: limits.extrasUnitMaximum, setsFramebufferSize: false)
         let layout = RectangleShape.Delivery.unit(maximum: limits.extrasUnitMaximum, setsFramebufferSize: true)
         let tiles = RectangleShape.DataBound.perPixel(factor: limits.adaptiveTilesBytesPerPixel,
@@ -33,10 +33,8 @@ enum StandardDialect {
         let cursor = RectangleShape.Delivery.unit(maximum: limits.cursorUnitMaximum, setsFramebufferSize: false)
         dialect.rectangles[Number.adaptiveTiles] = .lengthPrefixed(width: 4, head: 4, at: 0, bound: tiles,
                                                                    delivery: .skip(fullRequestAfter: true))
-        dialect.rectangles[Number.mediaAnnouncement] = .lengthPrefixed(width: 2, head: 2, at: 0, bound: .field,
-                                                                       delivery: .skip(fullRequestAfter: false))
         dialect.rectangles[Number.layout] = .lengthPrefixed(width: 2, head: 2, at: 0, bound: .field, delivery: layout)
-        for number in [Number.extraKeysyms, Number.inputSource, Number.hostModel] {
+        for number in [Number.extraKeysyms, Number.inputSource, Number.hostModel, Number.mediaAnnouncement] {
             dialect.rectangles[number] = .lengthPrefixed(width: 2, head: 2, at: 0, bound: .field, delivery: extras)
         }
         dialect.rectangles[Number.pointerPlace] = .empty(delivery: .unit(maximum: 0, setsFramebufferSize: false))
