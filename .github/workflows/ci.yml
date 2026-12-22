@@ -16,16 +16,6 @@ permissions:
 
 # The jobs do not depend on each other and run side by side.
 jobs:
-  rules:
-    name: Package rules
-    # The script is written for the bash and the tools macOS ships.
-    runs-on: macos-26
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: No dependencies, allowed imports, API list, nothing personal
-        run: scripts/check-package.sh
-
   test:
     name: Tests on macOS (${{ matrix.configuration }})
     runs-on: macos-26
@@ -39,7 +29,12 @@ jobs:
           - configuration: release
             flags: '-Xswiftc -enable-testing'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      # The script is written for the bash and the tools macOS ships. It takes
+      # seconds, so it shares a Mac with the tests instead of waiting for one.
+      - name: No dependencies, allowed imports, API list, nothing personal
+        if: matrix.configuration == 'debug'
+        run: scripts/check-package.sh
       - name: Show toolchain
         run: swift --version && xcodebuild -version
       - name: Test
@@ -50,7 +45,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Test on the first iPhone installed
         run: |
           set -o pipefail
