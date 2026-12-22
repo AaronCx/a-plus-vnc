@@ -114,7 +114,9 @@ enum RFBFailure: Error, Sendable, Equatable {
             let numbers = offered.map { String($0) }.joined(separator: ", ")
             return "The host offers only sign-in methods this app does not support (numbers \(numbers))."
         case .credentialMissing(.password):
-            return "No password is saved for this host."
+            // An owner may hold an account's password and keep it back: the
+            // sentence must be true then too.
+            return "This host asks for a VNC password, and none was given for it."
         case .credentialMissing(.usernameAndPassword):
             // An owner may hold a password and no name: the sentence must
             // be true then too.

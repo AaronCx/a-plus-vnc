@@ -107,6 +107,8 @@ public type, one list item each, with its members.
   `message` a person can read, which is also its `errorDescription`.
 - `RemoteCredentialRequest`: what the host wants. `init(form:)`; its `form`
   (a `RemoteCredentialRequest.Form`) is `password` or `usernameAndPassword`.
+  Never answer `password` with the password of an account: the answer can be
+  recorded and searched for offline. Answer with nil instead.
 - `RemoteCredential`: `password(_:)` or `usernamePassword(username:password:)`.
   It never shows what it holds: `description` and `debugDescription` give
   the name of the case and nothing else, and `customMirror` has no children,

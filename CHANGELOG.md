@@ -6,6 +6,11 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `RemoteCredentialRequest.Form.password` is documented as a request for a
+  password made for remote access alone; an owner that holds only an account's
+  password answers with nil. The message of a request that got no password is
+  now "This host asks for a VNC password, and none was given
+  for it.".
 - The package has a repository of its own, https://github.com/AaronCx/a-plus-vnc,
   split from a+Terminal's with its history. Package, products and modules
   keep their names. Numbers of pull requests in the older commits belong to

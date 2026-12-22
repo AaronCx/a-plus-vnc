@@ -436,6 +436,13 @@ final class HandshakeMachineTests: XCTestCase {
         XCTAssertEqual(expectedInit(announced: (3, 8), agreed: 8).isAppleHost, false)
     }
 
+    func testNoAnswerToAPasswordRequestSendsNothingMore() {
+        // A Windows host that lists 113, its login by account, beside 2, and
+        // an owner that keeps the account's password back.
+        assertFails(version38 + hex("02 02 71") + challenge, with: .credentialMissing(.password),
+                    client: [version38, [2]], credential: nil)
+    }
+
     func testTheClientsOwnOrderDecides() {
         // None before the VNC password, wherever the server puts them, and
         // numbers the client does not know are passed over, zero included.
@@ -534,7 +541,7 @@ final class HandshakeMachineTests: XCTestCase {
         XCTAssertEqual(thrownFailure { _ = try machine.credentialArrived(nil) }, .credentialMissing(.password))
         XCTAssertEqual(RFBFailure.credentialMissing(.password).category, .authentication)
         XCTAssertEqual(RFBFailure.credentialMissing(.password).message(host: host, port: 5900),
-                       "No password is saved for this host.")
+                       "This host asks for a VNC password, and none was given for it.")
         // The machine has failed for good.
         XCTAssertEqual(thrownFailure { _ = try machine.consume(Data([0])) }, .credentialMissing(.password))
         XCTAssertEqual(machine.streamEnded(), .credentialMissing(.password))
