@@ -125,8 +125,13 @@ struct MediaRules {
 
     /// Never earlier than before.
     private var time: UInt64
-    /// The clock of 29.4's waits. It leaves out what row 93 leaves out.
+    /// The clock of 29.4's waits. It leaves out what row 93 leaves out, and
+    /// goes from pass to pass and not from packet to packet: what waited in
+    /// the sockets during a pause has the times of the pause, and is read in
+    /// a moment.
     private var attended: UInt64 = 0
+    /// The last pass, and what that clock said then.
+    private var lastPass: (time: UInt64, attended: UInt64)
 
     /// The set of keys in use, and behind it a new one of which nothing has
     /// been shown yet (row 59).
@@ -163,8 +168,8 @@ struct MediaRules {
     private var motion: UInt64 = 0
     private var lastPicturePacket: UInt64?
     /// Since when something has been missing and no picture was shown, on that
-    /// clock.
-    private var troubledSince: UInt64?
+    /// clock and on the one of the waits.
+    private var troubledSince: (motion: UInt64, attended: UInt64)?
 
     /// The ends of 29.4's waits, on the clock of `attended`.
     private var answerDue: UInt64?
@@ -184,6 +189,7 @@ struct MediaRules {
         self.name = name
         self.strangers = strangers
         time = now
+        lastPass = (now, 0)
         reportNumbers = PerChannel { _ in ReportNumbers(limits: limits) }
         receptions = PerChannel { Reception(clockRate: $0.clockRate, limits: limits) }
         requests = KeyPictureRequests(limits: limits)
@@ -307,15 +313,20 @@ struct MediaRules {
         }
         // More than row 93's gap would not count in full.
         if let due = waits.map(\.due).min() {
-            first = min(first, MediaOrder.later(time, by: min(due - min(due, attended), limits.unattendedGap)))
+            first = min(first, MediaOrder.later(max(time, lastPass.time),
+                                                by: min(due - min(due, attended), limits.unattendedGap)))
         }
         return first == .max ? nil : first
     }
 
-    /// Does what is due at `now`.
-    mutating func pass(to now: UInt64, _ actions: inout [Action]) {
+    /// Does what is due at `now`, up to which everything that came has been
+    /// read. `clock` is the time it is: later, while packets are left in a
+    /// socket.
+    mutating func pass(to now: UInt64, at clock: UInt64, _ actions: inout [Action]) {
         guard !isOver else { return }
         advance(to: now)
+        attend(to: clock)
+        lastPass = (max(lastPass.time, clock), attended)
         for number in rounds.map(\.number) {
             guard let index = rounds.firstIndex(where: { $0.number == number }) else { continue }
             work(rounds[index].assembler.expire(at: now), of: number, &actions)
@@ -333,9 +344,13 @@ struct MediaRules {
     }
 
     private mutating func advance(to now: UInt64) {
-        guard now > time else { return }
-        attended += min(now - time, limits.unattendedGap)
-        time = now
+        time = max(time, now)
+        attend(to: now)
+    }
+
+    private mutating func attend(to now: UInt64) {
+        guard now > lastPass.time else { return }
+        attended = max(attended, lastPass.attended + min(now - lastPass.time, limits.unattendedGap))
     }
 
     /// What is being waited for, and what it means when it does not come
@@ -596,9 +611,12 @@ struct MediaRules {
     /// for too long. Before the first picture of a size, 29.4's own wait
     /// holds.
     private mutating func lookForTrouble(_ actions: inout [Action]) {
-        if needsKeyPicture { troubledSince = troubledSince ?? motion }
+        if needsKeyPicture { troubledSince = troubledSince ?? (motion, attended) }
         guard let troubledSince, !isDisplayChanging, rounds.last?.isShown == true else { return }
-        if motion - troubledSince >= limits.undecodedWait { fail(.unreadable, &actions) }
+        // What waited during a pause moves on the first clock alone.
+        if min(motion - troubledSince.motion, attended - troubledSince.attended) >= limits.undecodedWait {
+            fail(.unreadable, &actions)
+        }
     }
 
     private mutating func ask(_ actions: inout [Action]) {

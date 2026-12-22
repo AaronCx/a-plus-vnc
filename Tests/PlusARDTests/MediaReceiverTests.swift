@@ -329,7 +329,7 @@ final class MediaReceiverTests: XCTestCase {
     // MARK: A queue that stands still
 
     /// Holds the receiver's queue until the returned call.
-    private static func hold(_ receiver: MediaReceiver) -> () -> Void {
+    static func hold(_ receiver: MediaReceiver) -> () -> Void {
         let (isIn, goOn) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
         receiver.queue.async {
             isIn.signal()

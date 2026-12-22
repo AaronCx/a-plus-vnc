@@ -35,6 +35,8 @@ final class MediaRun {
     var isDecoderGone = false
     /// The client is not run in this time, and its sockets keep what comes.
     var isAsleep: (UInt64) -> Bool = { _ in false }
+    /// So many packets of a flow are read in one go (row 90).
+    var readings = ARDLimits.standard.flowReadings
     var keepsRecords = true
 
     private(set) var shown: [Shown] = []
@@ -92,7 +94,7 @@ final class MediaRun {
     func act(_ work: (MediaRun, inout [MediaRules.Action]) -> Void) {
         var actions: [MediaRules.Action] = []
         work(self, &actions)
-        rules.pass(to: now, &actions)
+        rules.pass(to: now, at: now, &actions)
         carryOut(actions)
     }
 
@@ -161,13 +163,20 @@ final class MediaRun {
     private func receive() {
         // By flows, as two sockets are read, and the time behind both.
         let packets = road.take(until: now)
-        guard !packets.isEmpty else { return }
-        act { run, actions in
+        var waiting = PerChannel { flow in packets.filter { $0.datagram.flow == flow }[...] }
+        while MediaChannel.allCases.contains(where: { !waiting[$0].isEmpty }) {
+            var actions: [MediaRules.Action] = []
+            var readUntil = now
             for flow in MediaChannel.allCases {
-                for (time, datagram) in packets where datagram.flow == flow {
-                    run.rules.receive(FlowPacket(bytes: datagram.bytes, arrival: time), on: flow, &actions)
+                let part = waiting[flow].prefix(readings)
+                waiting[flow] = waiting[flow].dropFirst(readings)
+                for (time, datagram) in part {
+                    rules.receive(FlowPacket(bytes: datagram.bytes, arrival: time), on: flow, &actions)
                 }
+                if !waiting[flow].isEmpty { readUntil = min(readUntil, part.last?.time ?? 0) }
             }
+            rules.pass(to: readUntil, at: now, &actions)
+            carryOut(actions)
         }
     }
 
