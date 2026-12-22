@@ -148,6 +148,7 @@ final class HighPerformanceTests: XCTestCase {
         XCTAssertTrue(session.watcher.stats.notes.contains {
             $0.code == "media.announcement" && $0.detail == "answer, options 1, sound 145 bytes, picture 187 bytes"
         }, "\(session.watcher.stats.notes)")
+        XCTAssertEqual(lists(session.mac), [Self.standardList, Self.videoList])
         // Another size is another offer with the same two proposals (27).
         XCTAssertTrue(session.backend.chooseDisplay(8))
         session.wait { $0.screen.shown == .video(width: 128, height: 192) }
@@ -438,6 +439,28 @@ final class HighPerformanceTests: XCTestCase {
         session.play.fake.change { $0.isSilent = { _ in true } }
         assertTheWayBack(session, .stopped, "High Performance stopped; using Standard")
         XCTAssertEqual(modes(session), ["Standard", "High Performance", "Standard: stopped"])
+        session.finish()
+    }
+
+    /// The picture's flow dies, and the sound's packets and its reports go on
+    /// (row 96).
+    func testAPictureThatStopsAloneGivesWayToo() {
+        let session = VideoSession(limits: Self.limits(\.pictureSilenceWait, seconds: 3))
+        session.connectWithVideo()
+        session.waitUntilTheMacHearsUs()
+        session.play.fake.loses { $0.flow == .picture }
+        assertTheWayBack(session, .stopped, "High Performance stopped; using Standard")
+        session.finish()
+    }
+
+    /// Every picture lacks a strip, and the Mac sends no key picture for it
+    /// (row 97).
+    func testAKeyPictureThatNeverComesGivesWayToo() {
+        let session = VideoSession(limits: Self.limits(\.keyPictureWait, seconds: 3))
+        session.connectWithVideo()
+        session.play.fake.change { $0.answers = { _ in nil } }
+        session.play.fake.loses { if case .strip(_, 1, _, _, _) = $0.label { true } else { false } }
+        assertTheWayBack(session, .stopped, "High Performance stopped; using Standard")
         session.finish()
     }
 

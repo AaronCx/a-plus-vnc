@@ -61,6 +61,7 @@ final class ARDNumbersTests: XCTestCase {
         XCTAssertEqual(limits.keyChangeWait, 10_000_000_000)
         XCTAssertEqual(limits.trustedPrime, ARDNumbers.prime)
         XCTAssertEqual(limits.mediaProposalBytes, 16_384)
+        XCTAssertEqual(limits.sourceDraws, 8)
         XCTAssertEqual(limits.mediaAnswerListBytes, 16_384)
         XCTAssertEqual(limits.mediaAnswerListEntries, 64)
         XCTAssertEqual(limits.mediaPortMinimum, 1_024)
