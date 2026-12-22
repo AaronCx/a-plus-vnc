@@ -665,6 +665,12 @@ package actor RFBLink {
                 append(message)
             case .sendSecret(let message):
                 append(secret: message)
+            case .listEncodings(let list):
+                // Nil while it works.
+                guard let message = ClientMessage.setEncodings(list), framer != nil else { return fail(.internalError) }
+                append(message)
+                encodings = list
+                framer?.listed = ListedExtensions(encodings: list)
             case .timer(let timer, let nanoseconds):
                 lastSessionTimer += 1
                 let armed = lastSessionTimer

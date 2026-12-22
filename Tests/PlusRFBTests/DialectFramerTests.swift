@@ -196,6 +196,29 @@ final class DialectFramerTests: XCTestCase {
         guard case .failure(.protocolError) = record(wide) else { return XCTFail("65 is above 64") }
     }
 
+    /// A number that is read only while it is listed (ard.md 10.3), by the
+    /// newest list: before it, and after one without it, it is unknown. The
+    /// others are read whatever the list.
+    func testANumberThatHasToBeListedIsUnknownUntilThen() throws {
+        var dialect = Self.dialect()
+        dialect.onlyWhenListed = [Self.fixed]
+        let list = [RFBNumbers.Encoding.raw, Self.desktopSize]
+        framer = ServerMessageFramer(format: .bits32, size: RemotePixelSize(width: 8, height: 8),
+                                     listed: ListedExtensions(encodings: list), ledger: ledger, dialect: dialect)
+        let bytes = Self.update(1) + rectHeader(0, 0, 1, 1, Self.fixed) + [1, 2, 3]
+        let header = Self.header(0, 0, 1, 1, Self.fixed)
+        let dropped: [Out] = [.framed(.updateBegin), .extra(.note(.unknownEncoding(header))),
+                              .framed(.updateEnd(byteCount: 16)), .extra(.fullRequest)]
+        XCTAssertEqual(try record(bytes).get(), dropped)
+        framer.listed = ListedExtensions(encodings: [Self.fixed] + list)
+        XCTAssertTrue(try record(bytes).get().contains(.extra(.unit(.rectangle(header), [1, 2, 3]))))
+        framer.listed = ListedExtensions(encodings: list)
+        XCTAssertEqual(try record(bytes).get(), dropped)
+        let empty = Self.header(1, 2, 0, 0, Self.empty)
+        XCTAssertTrue(try record(Self.update(1) + rectHeader(1, 2, 0, 0, Self.empty)).get()
+            .contains(.extra(.unit(.rectangle(empty), []))))
+    }
+
     func testAnUnknownEncodingDropsTheRestOfItsRecordAndOwesAFullRequest() throws {
         let unknown = Self.header(0, 0, 1, 1, 0x7777)
         let bytes = Self.update(2) + rectHeader(0, 0, 1, 1, 0x7777) + [1, 2, 3, 4]

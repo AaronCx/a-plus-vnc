@@ -22,7 +22,12 @@ final class VideoScreenTests: XCTestCase {
     private final class Sink: RemoteFrameSink {
         let log = Log()
         let canShowVideo: Bool
-        init(canShowVideo: Bool = true) { self.canShowVideo = canShowVideo }
+        /// Called on the lane at the end of each update.
+        let atTheEnd: @Sendable () -> Void
+        init(canShowVideo: Bool = true, atTheEnd: @escaping @Sendable () -> Void = {}) {
+            self.canShowVideo = canShowVideo
+            self.atTheEnd = atTheEnd
+        }
 
         func attach(source: AnyObject) { log.add("attach") }
         func framebufferDidChange(_ surface: any RemoteFrameSurface, source: AnyObject) {
@@ -32,7 +37,10 @@ final class VideoScreenTests: XCTestCase {
                                   source: AnyObject) {
             log.add("update \(x),\(y) \(width)x\(height)")
         }
-        func framebufferUpdateDidEnd(source: AnyObject) { log.add("end") }
+        func framebufferUpdateDidEnd(source: AnyObject) {
+            log.add("end")
+            atTheEnd()
+        }
         func detach(source: AnyObject) { log.add("detach") }
         func videoPictureDidArrive(_ picture: RemoteVideoPicture, source: AnyObject) {
             log.add("video \(picture.timeStamp)")
@@ -45,10 +53,15 @@ final class VideoScreenTests: XCTestCase {
         typealias Act = @Sendable (SessionContext) -> [SessionEffect]
         let log: Log
         let start: Act
+        /// The same for each piece of news, and for each item.
+        let hears: Act
+        let frames: Act
 
-        init(log: Log, start: @escaping Act) {
+        init(log: Log, start: @escaping Act, hears: @escaping Act, frames: @escaping Act) {
             self.log = log
             self.start = start
+            self.hears = hears
+            self.frames = frames
         }
 
         func begin(_ context: SessionContext) -> [SessionEffect] {
@@ -56,7 +69,7 @@ final class VideoScreenTests: XCTestCase {
              .post(.established([.updateStatistics], isAppleHost: false)), .connected] + start(context)
         }
 
-        func framed(_ item: SessionItem, _ context: SessionContext) -> [SessionEffect] { [] }
+        func framed(_ item: SessionItem, _ context: SessionContext) -> [SessionEffect] { frames(context) }
 
         func pictureBegan(_ context: SessionContext) -> [SessionEffect] { [] }
         func timerFired(_ timer: Int, _ context: SessionContext) -> [SessionEffect] { [] }
@@ -66,7 +79,7 @@ final class VideoScreenTests: XCTestCase {
         }
         func heard(_ news: any Sendable, _ context: SessionContext) -> [SessionEffect] {
             log.add("heard \(news)")
-            return []
+            return hears(context)
         }
         func ended() { log.add("ended") }
     }
@@ -75,13 +88,16 @@ final class VideoScreenTests: XCTestCase {
     /// length.
     private final class QuickOpening: ConnectionOpening {
         let records: Records?
-        init(_ hasRecords: Bool) { records = hasRecords ? Records() : nil }
+        let listed: [Int32]
+        init(_ hasRecords: Bool, _ listed: [Int32]) {
+            records = hasRecords ? Records() : nil
+            self.listed = listed
+        }
 
         func consume(_ piece: Data) -> Result<[OpeningAction], RFBFailure> {
             let serverInit = ServerInit(width: 4, height: 4, pixelFormat: .bits32, name: "test",
                                         announcedMajor: 3, announcedMinor: 8, agreedMinor: 8)
-            let result = OpeningResult(serverInit: serverInit, records: records,
-                                       listedEncodings: [RFBNumbers.Encoding.raw, RFBNumbers.PseudoEncoding.desktopSize])
+            let result = OpeningResult(serverInit: serverInit, records: records, listedEncodings: listed)
             return .success([.finished(result, used: 1)])
         }
 
@@ -137,27 +153,35 @@ final class VideoScreenTests: XCTestCase {
 
     private final class Video: Sendable {
         private let kept = Mutex<VideoScreen?>(nil)
+        private let teller = Mutex<(@Sendable (any Sendable) -> Void)?>(nil)
         var screen: VideoScreen? {
             get { kept.withLock { $0 } }
             set { kept.withLock { $0 = newValue } }
+        }
+        var tell: (@Sendable (any Sendable) -> Void)? {
+            get { teller.withLock { $0 } }
+            set { teller.withLock { $0 = newValue } }
         }
     }
 
     /// `host`: updates the host sends one by one, each when the test releases
     /// it.
-    private func run(_ host: [[UInt8]] = [], sink: Sink?, records: Bool = false, path: RemoteStreamPath? = nil,
+    private func run(_ host: [[UInt8]] = [], sink: (any RemoteFrameSink)?, records: Bool = false, path: RemoteStreamPath? = nil,
+                     listed: [Int32] = [RFBNumbers.Encoding.raw, RFBNumbers.PseudoEncoding.desktopSize],
+                     hears: @escaping Driver.Act = { _ in [] }, frames: @escaping Driver.Act = { _ in [] },
                      start: @escaping Driver.Act = { _ in [] }) -> Run {
         let stream = ScriptedStream([.send([0])] + host.flatMap { [.held, .send($0)] } + [.quiet])
         let log = Log()
         let video = Video()
         let backend = PlusRFBBackend(configuration: PlusRFBConfiguration(host: "example.invalid", port: 5999),
                                      options: .standard, factory: { PathStream(stream, path) },
-                                     opening: { _ in QuickOpening(records) },
+                                     opening: { _ in QuickOpening(records, listed) },
                                      session: {
-                                         Driver(log: log) { context in
+                                         Driver(log: log, start: { context in
                                              video.screen = context.video
+                                             video.tell = context.tell
                                              return start(context)
-                                         }
+                                         }, hears: hears, frames: frames)
                                      })
         let run = Run(backend: backend, delegate: RecordingDelegate(), stream: stream, log: log, video: video)
         backend.delegate = run.delegate
@@ -290,6 +314,94 @@ final class VideoScreenTests: XCTestCase {
         XCTAssertFalse(sink.log.all.contains("video end"))
     }
 
+    /// Pieces of updates that wait do not hold a picture up: it is shown
+    /// before the next of them is decoded.
+    func testAPictureGoesAheadOfWhatWaitsForTheLane() {
+        let (entered, goesOn) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        let sink = Sink(atTheEnd: {
+            entered.signal()
+            goesOn.wait()
+        })
+        let pixel = Self.update(Self.pixel)
+        let run = run([pixel + pixel], sink: sink)
+        wait { run.delegate.states.contains(.connected) && run.stream.hasOutstandingReceive }
+        run.stream.release()
+        wait { entered.wait(timeout: .now()) == .success }
+        // The link has framed both, because it hears of this behind them.
+        run.video.tell?("both")
+        wait { run.log.all.contains("heard both") }
+        run.video.screen?.show(Self.picture(1))
+        goesOn.signal()
+        wait { run.shown == 2 }
+        wait { sink.log.all.contains("video 1") }
+        XCTAssertEqual(sink.log.all, ["attach", "change 4x4", "update 0,0 1x1", "end", "video 1"])
+        goesOn.signal()
+        end(run)
+    }
+
+    /// When a rectangle cannot be decoded the lane is done, also for video, at
+    /// once: the link hears of it later, here much later.
+    func testNoPictureIsShownBehindAFailure() {
+        let (isBlocked, goesOn) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        let sink = SurfaceSink()
+        let garbage = Self.update(rectHeader(0, 0, 1, 1, RFBNumbers.Encoding.zrle) + [0, 0, 0, 4, 1, 2, 3, 4])
+        let run = run([garbage], sink: sink, listed: [RFBNumbers.Encoding.zrle], hears: { _ in
+            isBlocked.signal()
+            goesOn.wait()
+            return []
+        })
+        wait { run.delegate.states.contains(.connected) && sink.surface != nil }
+        // The lane has the garbage before the link stands still.
+        sink.holds = true
+        run.video.screen?.show(Self.picture(1))
+        wait { sink.entered.wait(timeout: .now()) == .success }
+        // The stream's bytes are on the link's queue before the news is.
+        wait { run.stream.hasOutstandingReceive }
+        run.stream.release()
+        run.video.tell?("stand still")
+        wait { isBlocked.wait(timeout: .now()) == .success }
+        sink.goesOn.signal()
+        wait { sink.surface == nil }
+        XCTAssertNil(sink.surface, "the lane is done")
+        sink.holds = false
+        run.video.screen?.show(Self.picture(2))
+        wait(seconds: 0.2) { false }
+        goesOn.signal()
+        wait { run.delegate.end != nil }
+        XCTAssertEqual(sink.pictures.withLock { $0 }, [1])
+        XCTAssertNotNil(run.delegate.end ?? nil)
+    }
+
+    /// Holds the surface weakly, as every sink does, and can stop in the call
+    /// for a picture.
+    private final class SurfaceSink: RemoteFrameSink, @unchecked Sendable {
+        let pictures = Mutex<[UInt32]>([])
+        let (entered, goesOn) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        private let lock = NSLock()
+        private weak var kept: (any RemoteFrameSurface)?
+        private var isHolding = false
+        var holds: Bool {
+            get { lock.withLock { isHolding } }
+            set { lock.withLock { isHolding = newValue } }
+        }
+        var surface: (any RemoteFrameSurface)? { lock.withLock { kept } }
+
+        let canShowVideo = true
+        func attach(source: AnyObject) {}
+        func framebufferDidChange(_ surface: any RemoteFrameSurface, source: AnyObject) { lock.withLock { kept = surface } }
+        func framebufferDidUpdate(_ surface: any RemoteFrameSurface, x: Int, y: Int, width: Int, height: Int,
+                                  source: AnyObject) {}
+        func framebufferUpdateDidEnd(source: AnyObject) {}
+        func detach(source: AnyObject) {}
+        func videoPictureDidArrive(_ picture: RemoteVideoPicture, source: AnyObject) {
+            pictures.withLock { $0.append(picture.timeStamp) }
+            guard holds else { return }
+            entered.signal()
+            goesOn.wait()
+        }
+        func videoDidEnd(source: AnyObject) {}
+    }
+
     // MARK: What a driver knows and hears
 
     func testADriverKnowsThePathAndWhetherThereIsAScreen() {
@@ -332,9 +444,61 @@ final class VideoScreenTests: XCTestCase {
         XCTAssertEqual(run.log.all, ["ended"])
     }
 
+    // MARK: Another list
+
+    private static let copyRect = rectHeader(0, 0, 1, 1, RFBNumbers.Encoding.copyRect) + [0, 1, 0, 1]
+    private nonisolated static let longer = [RFBNumbers.Encoding.copyRect, RFBNumbers.Encoding.raw]
+
+    /// The list and what a driver sends behind it leave in one write, with
+    /// nothing between them.
+    func testAnotherListAndASecretLeaveTogether() {
+        let run = run(sink: nil, records: true,
+                      hears: { _ in [.listEncodings(Self.longer), .sendSecret(SecretBytes(Self.secret))] })
+        wait { run.video.tell != nil }
+        run.video.tell?("go")
+        let list = ClientMessage.setEncodings(Self.longer)!
+        let both = [0, UInt8(list.count)] + list + [0, 6] + Self.secret
+        wait { run.stream.written.count >= both.count }
+        XCTAssertEqual(run.stream.writes, [both])
+        end(run)
+    }
+
+    /// From then on the reader takes what the new list has, and the driver
+    /// knows it; before, as ever, it does not.
+    func testTheReaderFollowsTheNewestList() {
+        for changes in [true, false] {
+            let known = Log()
+            let run = run([Self.update(Self.copyRect)], sink: nil, hears: { context in
+                known.add("\(context.encodings)")
+                return changes && known.all.count == 1 ? [.listEncodings(Self.longer)] : []
+            })
+            wait { run.delegate.states.contains(.connected) }
+            run.video.tell?(1)
+            run.video.tell?(2)
+            wait { known.all.count == 2 }
+            XCTAssertEqual(known.all.last, "\(changes ? Self.longer : [RFBNumbers.Encoding.raw, RFBNumbers.PseudoEncoding.desktopSize])")
+            run.stream.release()
+            wait { run.shown == 1 || run.delegate.end != nil }
+            XCTAssertEqual(run.shown, changes ? 1 : 0)
+            XCTAssertEqual(run.delegate.end??.category, changes ? nil : .connection)
+            end(run)
+        }
+    }
+
+    /// The reader is at work inside a message: no list changes there.
+    func testAListInTheMiddleOfAMessageEndsTheSession() {
+        // A cut text, of which the driver hears while it is read.
+        let run = run([[3, 0, 0, 0, 0, 0, 0, 1, 0x41]], sink: nil, frames: { _ in [.listEncodings(Self.longer)] })
+        wait { run.delegate.states.contains(.connected) }
+        run.stream.release()
+        wait { run.delegate.end != nil }
+        XCTAssertNotNil(run.delegate.end ?? nil)
+        XCTAssertEqual(run.stream.written, [])
+    }
+
     // MARK: A message with secrets
 
-    private static let secret: [UInt8] = [28, 0, 9, 8, 7, 6]
+    private nonisolated static let secret: [UInt8] = [28, 0, 9, 8, 7, 6]
 
     func testASecretMessageIsSealedInItsTurnAndWiped() {
         let message = SecretBytes(Self.secret)
