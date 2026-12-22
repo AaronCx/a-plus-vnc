@@ -133,6 +133,9 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     var sendsLayouts = true
     /// Answers no host scale.
     var answersHostScale = true
+    /// Answers the choice of all displays with a layout too. Whether a real
+    /// Mac does is not known (17.2).
+    var answersAllDisplays = false
 
     static var primeBytes: [UInt8] {
         // ard.md 5.6, copied here from the notes at run time.
@@ -474,9 +477,10 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             networkBroke = true
             close()
         case 13 where message.count == 8:
-            // The choice of all displays brings no layout by itself (17.2).
+            // The choice of all displays brings no layout by itself (17.2),
+            // unless a test wants one.
             shownDisplay = message[1] != 0 ? nil : UInt32(u32(message, 4))
-            if shownDisplay != nil { sendLayout() }
+            if shownDisplay != nil || answersAllDisplays { sendLayout() }
         case 3 where message.count == 10:
             picture(width: Int(message[6]) << 8 | Int(message[7]), height: Int(message[8]) << 8 | Int(message[9]))
         default:

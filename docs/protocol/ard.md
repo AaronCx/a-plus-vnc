@@ -3615,10 +3615,11 @@ What our client does when a layout arrives:
 1. Checks the size in pixels: each side from 1 to 16,384, and at most
    40,000,000 pixels in all, as for RFB. Beyond that the session cannot go on:
    if several displays are shown together, our client asks for the main one
-   alone (section 17.2), once, and waits for a layout for at most the time of
-   section 32, row 80, and for nothing else meanwhile. A layout of all
-   displays together that comes before the answer is passed over: at the start
-   the Mac answers the SetEncodings of step 14 with the layout once more
+   alone (section 17.2) and waits for a layout for at most the time of
+   section 32, row 80, and for nothing else meanwhile. It does so once, and
+   once more after each choice of all displays the owner makes. A layout of
+   all displays together that comes before the answer is passed over: at the
+   start the Mac answers the SetEncodings of step 14 with the layout once more
    (section 3.1). If the main display alone is too large as well, or no layout
    that fits comes in time, it ends the session.
 2. If the size in pixels differs from the framebuffer's: makes a new surface,
@@ -5264,7 +5265,7 @@ observation]
 
 | # | Value from the Mac | Bound | Beyond it |
 |---|---|---|---|
-| 22 | framebuffer size, from ServerInit and every display layout | each side 1 to 16,384, at most 40,000,000 pixels | ask for the main display alone if there are several, once; else end |
+| 22 | framebuffer size, from ServerInit and every display layout | each side 1 to 16,384, at most 40,000,000 pixels | ask for the main display alone if there are several, once, and once more after each choice of all displays by the owner (section 17.1); else end |
 | 23 | a picture rectangle | inside the framebuffer as it is at that point of the stream | end |
 | 24 | zlib picture, compressed bytes | 8 times the pixels, plus 1,024 | end |
 | 25 | zlib picture, decompressed bytes | exactly 4 times the pixels | end |

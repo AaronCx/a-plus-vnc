@@ -328,6 +328,36 @@ final class StandardSessionTests: XCTestCase {
         XCTAssertTrue(effects.contains("cancel \(StandardSession.Timer.displayAnswer)"), "\(effects)")
     }
 
+    /// The displays were too large together at the start already, and the
+    /// main one came up alone. The owner may choose all of them all the
+    /// same, as often as wished: each time the main one is shown again.
+    func testEachChoiceOfAllDisplaysThatAreTooLargeShowsTheMainOneAgain() throws {
+        var huge = Array(try Notes.vector("S7")[12...])
+        huge.replaceSubrange(8..<10, with: [0x40, 0x01])
+        huge.replaceSubrange(12..<16, with: [0xff, 0xff, 0xff, 0xff])
+        let session = session()
+        _ = session.begin(context())
+        _ = session.framed(unit(1105, huge), context())
+        _ = session.framed(layout(current: 1), context())
+        let main = layout(Self.half, host: 0.5, current: 1)
+        XCTAssertTrue(words(session.framed(main, context(Self.half))).contains("connected"))
+        for choice in 1...3 {
+            let now = context(Self.half, at: UInt64(choice) * 10 * Self.second)
+            XCTAssertEqual(sends(session.ownerRequested(.display(nil), now)), [try Notes.vector("S3", block: 1)])
+            let answer = session.framed(unit(1105, huge), now)
+            XCTAssertEqual(sends(answer), [try Notes.vector("S3")], "choice \(choice)")
+            XCTAssertTrue(words(answer).contains { $0.hasPrefix("mode This Mac's displays together are too large") })
+            // Chosen once more before the main one is there: the answer is
+            // known, and row 80's time is for the main one.
+            XCTAssertEqual(words(session.ownerRequested(.display(nil), now)), ["note display.tooLarge"])
+            let shown = words(session.framed(main, now))
+            XCTAssertTrue(shown.contains("cancel \(StandardSession.Timer.mainAloneAnswer)"), "\(shown)")
+            XCTAssertFalse(shown.contains { $0.hasPrefix("fail") }, "\(shown)")
+        }
+        // Without a choice of the owner's between them, once is enough.
+        XCTAssertTrue(words(session.framed(unit(1105, huge), context(Self.half))).contains { $0.hasPrefix("fail") })
+    }
+
     func testTheMainDisplayAloneWaitsRow80sTimeThenEndsAndALayoutThatFitsAnswersIt() throws {
         var huge = Array(try Notes.vector("S7")[12...])
         huge.replaceSubrange(8..<10, with: [0x40, 0x01])
@@ -612,6 +642,40 @@ final class StandardSessionTests: XCTestCase {
         XCTAssertEqual(watcher.displays.last?.1, 7)
         backend.disconnect()
         watcher.wait { watcher.end != nil }
+    }
+
+    /// The same Mac, if it answers the choice of all displays with a layout,
+    /// which is not known of a real one (17.2): the session stays Standard,
+    /// and shows the main display again after every such choice.
+    func testChoosingAllDisplaysThatAreTooLargeKeepsTheSession() {
+        let mac = FakeMac()
+        mac.displays = 2
+        mac.answersAllDisplays = true
+        var options = RFBOptions.patient
+        options.limits.framebufferPixels = 5_000
+        let configuration = PlusARDConfiguration(host: "example.invalid", quality: .sharp)
+        let backend = PlusARDBackend(configuration: configuration, options: options, limits: .patient) { mac }
+        let watcher = Watcher()
+        backend.delegate = watcher
+        backend.statsSink = watcher.stats
+        backend.connect()
+        watcher.wait { (watcher.isConnected && watcher.stats.updates >= 1) || watcher.end != nil }
+        let main = hex("0d 00 0000 00000007")
+        for choice in 1...2 {
+            let updates = watcher.stats.updates
+            XCTAssertTrue(backend.chooseDisplay(nil))
+            // The notice, the main display asked for, and a picture of it.
+            watcher.wait { (watcher.modes.count == 2 + choice && mac.seen.filter { $0 == main }.count == 1 + choice
+                && watcher.stats.updates > updates) || watcher.end != nil || watcher.modes.last?.name != "Standard" }
+            XCTAssertEqual(mac.seen.filter { $0 == main }.count, 1 + choice)
+        }
+        XCTAssertEqual(watcher.modes.map(\.name), ["Standard", "Standard", "Standard", "Standard"])
+        XCTAssertEqual(watcher.modes.last?.notice, "This Mac's displays together are too large for this phone; showing the main one")
+        XCTAssertEqual(watcher.states, [.connecting, .connected])
+        XCTAssertEqual(watcher.displays.last?.1, 7)
+        backend.disconnect()
+        watcher.wait { watcher.end != nil }
+        XCTAssertEqual(watcher.end, .some(nil))
     }
 
     func testTwoDisplaysShowTheMainOneAlone() {
