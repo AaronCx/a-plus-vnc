@@ -276,6 +276,13 @@ sizes and counts only, in lines that begin `live-ard:`.
 PLUSARD_LIVE_MAC=127.0.0.1:<port> PLUSRFB_LIVE_MAC_LOGIN=<path of the file> swift test --filter MacLiveTests
 ```
 
+High Performance against a real Mac, by its owner or with the owner's leave.
+It is the only live test that leaves this machine: it takes the Mac's own
+address in numbers and refuses a loopback one, because video needs a direct
+path. The README, "Trying it against a real Mac", has its command, its files
+and what it prints. Never put a proposal, an address or its output into the
+repository.
+
 By hand, optimised, before a change to `MediaFlow.swift`: what a flow loses
 while its consumer is away, on the loopback. The lines that begin `bench-row:`
 replace the table of `docs/benchmarks.md`, section "PlusARD's media socket":
