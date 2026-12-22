@@ -2652,8 +2652,10 @@ choice]
 
 **Not while video runs.** In High Performance Apple's viewer armed four times
 and no picture came as a rectangle in 40 seconds (section 19.1). So there the
-rule above and row 81 of section 32 rest: what counts is the video. [own
-capture, 2026-12-22, Apple's viewer in a High Performance session; our choice]
+rule above and row 81 of section 32 rest: what counts is the video. So does
+row 41, which counts rectangles that cannot be read with no picture between
+them. (section 29.5) [own capture, 2026-12-22, Apple's viewer in a High
+Performance session; our choice]
 
 ### 11.4 Two ways to run, and which we take
 
@@ -6598,16 +6600,18 @@ Our client therefore has two ways back: [our choice]
 
 - **Nothing has switched yet.** Standard is running the whole time while media
   is being proposed. The client drops its UDP sockets and stays where it is.
+  If the Mac has accepted the offer, it asks for a full update as well, as
+  below: the Mac may have switched already.
 - **Media was on the screen.** The client first asks for a full update on the
   control stream. If no rectangle comes within two seconds, it connects again
   with the same credential and does not propose media. The last picture stays
   on the screen meanwhile. The person sees a short pause and a changed mode,
-  not an error.
+  not an error. Section 29.5 has the steps.
 
 | What happened | How the client knows | What the mode line says (the app may word it) |
 |---|---|---|
 | The path is an SSH forward | from the start | High Performance needs a direct connection; using Standard |
-| The phone cannot decode the format | the test of section 25.2 says no | This iPhone cannot decode High Performance video; using Standard |
+| The phone cannot decode the format | the test of section 25.2 says no | This device cannot decode High Performance video; using Standard |
 | The phone's decoder is not to be had | the same test says "not now", also when nothing came of it within 2 seconds; or section 25.4, after two more tries | High Performance is not available at the moment; using Standard |
 | The Mac did not answer the media offer | 5 seconds without one | This Mac did not offer High Performance; using Standard |
 | It answered, and no packet came that passes its check | 5 seconds after the answer | High Performance needs UDP ports 5900 and 5901; using Standard |
@@ -6682,6 +6686,136 @@ before its answer (section 21.2), and with it the first two waits are over.
 layout to the first whole picture of the new size row 74; "media worked and
 stopped" does not. [own observation, 2026-12-22, our later High Performance
 sessions; our choice]
+
+### 29.5 Going over, and back: what our client does, step by step
+
+All of it is our choice unless a note says otherwise, and none of it has been
+tried against a real Mac: that a session which has shown rectangles goes over
+to video, and what comes back by itself after video, is still open (section
+19.1, Q50, E43). [our choice]
+
+**Who gets video.** High Performance is off unless the owner of the client
+turns it on. Then the first list of encodings and every later one begin with
+1010, in front of the numbers of section 12.1: every Mac that was seen to take
+an offer had been sent 1010 on its first list (section 20.1). A connection
+that is made after video has failed does not list it any more. [our choice;
+own observation, 2026-12-22, our later High Performance sessions]
+
+**When the offer goes out.** Every session starts as Standard and shows the
+screen. When the frame sink has been told of the first update with pixels and
+has come back from that call, and a display layout is here, the client asks
+these questions, in this order, and the first bad answer ends it for this
+connection:
+
+| # | Question | If not |
+|---|---|---|
+| 1 | Are there proposals to send? | High Performance is not available at the moment; using Standard |
+| 2 | Can the frame sink show video? | nothing is said: the owner knows its own sink |
+| 3 | Is the path direct (section 21.5)? | the first row of the table in section 29.4 |
+| 4 | Does the device decode the format (section 25.2)? | the second or the third row |
+| 5 | Do both UDP sockets open? | High Performance is not available at the moment; using Standard |
+
+Without a layout, or with one that gives the video no size within the
+framebuffer limits (section 24.3), the client waits for the next one.
+
+The Mac's ports are those of its announcement (section 20.1), if it came, else
+5900 for the sound and 5901 for the picture, whatever port was dialled. Then
+the receiver gets the offer's keys and the size of the video, and the offer
+goes into a record of its own. The message holds the four keys, so its bytes
+are wiped as soon as the record is sealed, and so is what the sealing wrote
+down on the way.
+
+**The answer.** The client takes nothing from an answer but the word that
+there is one. Those beyond row 54 of section 32, and one that comes before any
+offer, are ignored. One that it cannot read (rows 51 to 53), or that has no
+block for the picture, is no answer for the wait of section 29.4, but it does
+say that the Mac has done something with the offer, which counts for the way
+back below. One that comes after the client has given up says that the Mac
+begins to send video to ports that are closed: then the client does steps 2 to
+4 of that way back.
+
+**The switch.** Nothing on the screen changes before the first whole picture.
+With it, in one step:
+
+- The frame sink gets the picture, and from then on hears nothing of the
+  surface. Rectangles that still come are decoded into it all the same: ZRLE
+  and the zlib picture are one stream each for the whole session (section
+  12.4), and one rectangle left out would spoil all that follow.
+- The owner is told that the mode is High Performance.
+- The watchdog of section 11.3 is called off, and row 41 of section 32 stops
+  counting: both count rectangles, of which there may be none. What watches the
+  session now is the receiver, for which every valid packet counts (section
+  29.4).
+- Arming goes on, after every layout and under the brake, because the shape of
+  the pointer needs it (section 11.3).
+
+All calls to the frame sink, of both kinds, come from the queue that decodes
+rectangles. So they have one order without a lock, a sink that takes its time
+over an update never holds up the media, and of the pictures that arrive
+meanwhile the newest is shown.
+
+**A layout while video runs.** What counts is the size of the video (section
+24.3).
+
+- *The same size*, as after a host scale: no offer. If a display choice or a
+  display request was out, the receiver is told that the display stays.
+- *Another size:* a new offer with new keys, under row 70 of section 32. While
+  one is without its first picture, the first of the session included, further
+  layouts are only remembered (section 27, point 5). But a layout that follows
+  a display choice or a display request of our own is acted on at once, in
+  whatever size: with the display the Mac has ended the video that the last
+  offer was for, and a picture of it may never come.
+- *No layout* within the time of row 80 after a display choice or a display
+  request: the receiver is told that the display stays. If the Mac has ended
+  its video all the same, it says so after 5 seconds of silence.
+- *A turn that the owner asks for* is a new connection (section 18.5), again
+  with video, and no login that counts towards the most a client makes: a
+  person turns a phone as often as they like. A layout that turns without being
+  asked, because somebody chose or turned a display at the Mac, is another
+  size like any other.
+
+Whether the video follows to another display of the same size without a new
+offer is not known. [needs our own observation]
+
+**The way back, when the Mac has said nothing.** No answer has come, not even
+one that cannot be read, and no packet that passed its check. The sockets are
+closed and the owner is told the mode Standard with the reason. Nothing is sent
+to the Mac.
+
+**The way back, once the Mac may have accepted.** In a High Performance session of
+Apple's viewer no picture came as a rectangle at all (section 19.1). So a Mac
+that has accepted the offer has perhaps stopped its rectangles, also when
+nothing of its video was ever shown here, and a client that only closed its
+sockets would show a screen that stands still for good. So the steps are the
+same whether video was on the screen or not:
+
+1. The sockets are closed, the keys wiped, and the owner is told the mode
+   Standard with the reason. What is on the screen stays there.
+2. A request for everything and the automatic updates message go out at once.
+   They answer no layout, so the brake does not hold them.
+3. The first update that has changed a pixel since then brings the surface
+   back: the sink hears that video has ended, of the surface if it is another
+   one than before, that all of it has changed, and that the update is whole.
+4. If no rectangle with pixels has begun within 2 seconds (section 32, row
+   95), the client connects again, without 1010 and without an offer. The
+   owner is asked for the credential as for every login. The sink is given the new connection in place of the old
+   one and hears of no end between the two, so the last picture stays until the
+   first update of the new one. The display that the person had chosen, if the
+   Mac still has it, and the size that had been asked for are asked for again.
+   This login counts towards the most a client makes; when there is none left,
+   the connection ends.
+
+**The reason** is a value of its own beside the sentence, so that an app can
+use words of its own. It stays with every mode that the owner is told after
+it, and video is not tried again before the app connects anew. The receiver
+knows more than the table of section 29.4 has rows:
+
+| What the receiver says | The row it belongs to |
+|---|---|
+| a size of strips that does not fit (section 32, row 67); no whole picture of a new size (row 74) | could not be read |
+| the system took a socket away or let nothing out (row 91), before a picture | needs UDP ports 5900 and 5901 |
+| the same, after one; more sizes than row 70 allows | stopped |
+| the system refused a cipher | not available at the moment |
 
 ## 30. What the early stages must leave room for
 
@@ -6932,6 +7066,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 90 | packets read from a flow's socket in one go, before everything else on the queue has its turn | 256 readings, and none after 512 KiB. That is all of a flow that is ever in memory and not yet handed on | the rest waits in the socket. If all 256 readings failed, the flow ends: fall back |
 | 91 | sends of a flow that are refused one after the other, while no packet comes | 5 seconds from the first one | the flow ends: fall back |
 | 93 | a gap in which the receiver did not run, as far as it counts for the waits of section 29.4 | 1 second of each | the wait goes on |
+| 95 | after video, from the request for everything to the first rectangle with pixels (section 29.5) | 2 seconds | connect again without media |
 
 Row 65 in figures: key pictures of strips of 3840 by 540, made by Apple's
 encoder from a busy pattern with no rate limit, took about 330 KB; those of
