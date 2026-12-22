@@ -6,6 +6,11 @@ can change in any commit, and each change is listed here.
 
 ## Unreleased
 
+- `PlusARD`: `chooseDisplay(nil)` on a Mac whose displays together are too
+  large shows the main display again, with the notice that says so, every time
+  it is chosen. Before, the session ended and took the way back when the main
+  display had been asked for once already, as it has when the displays were
+  too large at the start.
 - `PlusARD`: a Mac whose displays together are too large comes up with its
   main display alone also when it repeats the layout of all of them before it
   has read the choice, as a Mac does at the start; before, the session took

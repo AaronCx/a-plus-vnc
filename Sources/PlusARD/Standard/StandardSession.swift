@@ -58,6 +58,9 @@ final class StandardSession: SessionDriver {
     private(set) var layout: DisplayLayout?
     private var lastLayoutBytes: [UInt8]?
     private var lastSizeTold: RemotePixelSize?
+    /// The main display alone was asked for because all displays together
+    /// were too large (row 22): once, and once more after each choice of all
+    /// displays the owner makes.
     private var mainAloneAsked = false
     /// The main display alone was asked for after a layout of this size,
     /// too large for row 22, and no layout that fits has come since.
@@ -377,6 +380,12 @@ final class StandardSession: SessionDriver {
         guard id != layout.current else { return [] }
         if let id, !layout.displays.contains(where: { $0.id == id }) {
             return [Self.note("display.unknown", "\(id)")]
+        }
+        if id == nil {
+            // The Mac has just said that all of them are too large, and the
+            // main one is on its way: the notice that says so stands.
+            guard mainAloneWaiting == nil else { return [Self.note("display.tooLarge", "all displays")] }
+            mainAloneAsked = false
         }
         choicePending = true
         let message = id.map { StandardMessages.displayChoice($0) } ?? StandardMessages.allDisplays
