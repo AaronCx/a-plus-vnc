@@ -239,9 +239,11 @@ In the module `PlusRFB`:
   `clipboardSend` and `clipboardReceive` as well while the connection is up),
   `frameSink` and `statsSink`. It never calls
   `backend(_:didMovePointerTo:)`: section 8.5 of `docs/protocol/rfb.md` says
-  why. A host that closes or resets the connection before its first byte is
-  tried again after 1, 2, 4 and 6 seconds, but not later than 20 seconds after
-  the first try; `backend(_:didChangeMode:)` says so with a notice, and comes
+  why. A connection to a Mac begins 1 second after the last session with it at
+  the earliest, because a Mac can hang up on an earlier one. A host that closes
+  or resets the connection before it answers, with nothing sent but its
+  greeting at most, is tried again after 1, 2, 4 and 6 seconds, but not later
+  than 20 seconds after the first try; `backend(_:didChangeMode:)` says so with a notice, and comes
   again without it before `.connected`. That is the only mode it reports.
 - `PlusRFBConfiguration`: where the connection goes and what the host is asked
   for. `init(host:port:quality:)`, with port 5900 and the balanced quality as
@@ -277,7 +279,7 @@ In the module `PlusARD`:
   `backend(_:didChangeMode:)` and with no `.disconnected` between them; an
   end whose `RemoteBackendError.offersUnencryptedRetry` is true may be
   offered to the person as a connection with `mode: .vnc`. A Mac that closes
-  before its greeting, as one did for some seconds after a session, is tried
+  before it answers, as one did for some seconds after a session, is tried
   again as by `PlusRFBBackend`, which counts as no login. Its session is
   Standard mode: the Mac sends pictures by itself where the screen changes,
   at half the pixels of a Retina display unless the quality is `sharp`, and

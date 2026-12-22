@@ -5179,12 +5179,13 @@ What the client itself never exceeds:
 | 34 | time from the transport being ready to ServerInit | 20 seconds, not counting the time the owner takes to supply a credential nor the login's arithmetic |
 | 35 | an idle connection | no limit of the protocol's: an incremental request may rightly go unanswered for ever (section 5.3). TCP keep-alive is on with three figures set, because the system's own would leave a dead path unnoticed for about ten minutes: the first probe after 30 seconds without traffic, then one every 5 seconds, and the connection fails after 3 unanswered probes, about 45 seconds after the path went silent |
 | 36 | our own close | what still waits for an earlier write leaves first, when it is the owner who closes a session; our side is closed behind everything sent, and what the host still sends is read and dropped until it closes its side, 1 second at most; then the connection is cut. The owner hears the end at once |
-| 37 | a host that closes or resets the connection before its first byte | the same connection again after 1, 2, 4 and 6 seconds, but no try begins later than 20 seconds after the first one began; then an error. Nothing has been sent to the host by then, so it counts as no login; the owner is told each time, with a mode notice, and ends the wait by disconnecting. Any byte from the host, a refused connection and a network that breaks in any other way than by a reset end the attempt as before |
+| 37 | a host that closes or resets the connection before it answers: before its first byte, or with its version message sent and not one byte after it | the same connection again after 1, 2, 4 and 6 seconds, but no try begins later than 20 seconds after the first one began; then an error. At most our version message has been sent to the host by then, so it counts as no login; the owner is told each time, with a mode notice, and ends the wait by disconnecting. Part of a version message, any byte after it, a refused connection and a network that breaks in any other way than by a reset end the attempt as before |
+| 38 | a new connection right after a session with a Mac | it begins 1 second after the end of the session at the earliest, whichever backend of the process had that session. A Mac is a host that greeted with 3.889, at the same name and port |
 
-[our choice, every row. For row 37: ard.md 33.10, a Mac that gave no greeting
-for some seconds after a session of ours. Before the greeting a client cannot
-know a Mac from another host, so the row is for every host; whether a plain
-VNC session is followed by the same was not seen. For row 36: scratch check, 2026-12-21, macOS 27.2.1,
+[our choice, every row. For rows 37 and 38: ard.md 33.10, a Mac that hung up on
+a connection made at once after a session of ours, plain VNC or Apple's, and
+gave no greeting for some seconds after that. Before the greeting a client
+cannot know a Mac from another host, so row 37 is for every host. For row 36: scratch check, 2026-12-21, macOS 27.2.1,
 our own client and a host of the test's own on the loopback address: with the
 system's cancel alone the last bytes sent before it never arrived, and a host
 that was sending while the client had stopped reading got "connection reset"

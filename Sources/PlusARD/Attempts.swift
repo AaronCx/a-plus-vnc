@@ -252,7 +252,7 @@ final class ARDAttempts: AttemptPolicy {
     /// counter's limit.
     private static func isConnectionLoss(_ failure: RFBFailure) -> Bool {
         switch failure {
-        case .transport, .closedBeforeGreeting, .closedMidMessage, .notReading: return true
+        case .transport, .closedUnanswered, .closedMidMessage, .notReading: return true
         case .host(let host):
             guard let ard = host.reason as? ARDFailure else { return false }
             switch ard.kind {

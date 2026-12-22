@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import RemoteCore
+import Synchronization
 
 /// What one attempt at a connection is made of besides the stream: its
 /// opening, the framer's dialect and the session driver.
@@ -61,10 +62,13 @@ package enum AttemptDecision {
 /// `.connected` is reported as `.connecting`, then `.connected` again.
 ///
 /// Before the policy, and for a backend without one, comes a host that
-/// closes before its first byte: the same attempt is made again after each
-/// of `RFBLimits.greetingWaits`, within `RFBLimits.greetingTrySeconds`
+/// closes before it answers: the same attempt is made again after each of
+/// `RFBLimits.greetingWaits`, within `RFBLimits.greetingTrySeconds`
 /// (docs/protocol/rfb.md 19, row 37). The policy hears of it only when the
 /// waits or the time are used up.
+///
+/// And no connection to a Mac begins right after a session with it has
+/// ended, whoever had that session (rfb.md 19, row 38).
 @MainActor
 package final class BackendCore {
     private enum Stage {
@@ -115,12 +119,15 @@ package final class BackendCore {
     /// that a host is tried again. Nil while nothing was said.
     private var mode: RemoteSessionMode?
     /// How often the attempt in hand was tried again because the host
-    /// closed before its first byte (rfb.md 19, row 37).
+    /// closed before it answered (rfb.md 19, row 37).
     private var greetingTries = 0
     /// When the first of these tries began, by the options' clock.
     private var greetingTriesBeganAt: UInt64 = 0
-    /// Between two such tries: there is no link.
+    /// Between two such tries, or while a Mac has its rest: there is no
+    /// link.
     private var isWaiting = false
+    /// A session with a Mac is up, and its end has not been noted.
+    private var hasMacSession = false
     /// The owner's last mode says that the host is tried again.
     private var saysTryingAgain = false
     private var input: InputEncoder
@@ -142,6 +149,7 @@ package final class BackendCore {
 
     deinit {
         // Let go without a `disconnect()`: the two lanes must not live on.
+        if hasMacSession { MacSessions.ended(with: configuration, at: options.clock()) }
         delivery?.stop.set()
         link?.post { $0.stop() }
     }
@@ -151,10 +159,45 @@ package final class BackendCore {
     package func connect() {
         guard stage == .new else { return }
         stage = .open
-        let delivery = begin(firstParts)
-        if let firstMode { delivery.post(.mode(firstMode)) }
-        delivery.post(.state(.connecting))
-        link?.post { $0.start() }
+        start(firstParts, mode: firstMode, tellsConnecting: true)
+    }
+
+    /// Begins an attempt and tells the owner what it is, both at once, but
+    /// a Mac has its rest before the connection is made.
+    private func start(_ parts: LinkParts, mode: RemoteSessionMode?, tellsConnecting: Bool) {
+        let rest = MacSessions.rest(before: configuration, at: options.clock(), of: options.limits.macRestMilliseconds)
+        if rest > 0 {
+            link = nil
+            attempt += 1
+        }
+        let delivery = rest > 0 ? makeDelivery() : begin(parts)
+        if let mode { delivery.post(.mode(mode)) }
+        if tellsConnecting { delivery.post(.state(.connecting)) }
+        guard rest > 0 else { return link?.post { $0.start() } ?? () }
+        wait(milliseconds: rest) { core in
+            _ = core.begin(parts)
+            core.link?.post { $0.start() }
+        }
+    }
+
+    /// Calls `body` later, unless the owner has closed or let go by then.
+    private func wait(milliseconds: Int, then body: @escaping @MainActor (BackendCore) -> Void) {
+        isWaiting = true
+        let attempt = self.attempt
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(milliseconds)) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isWaiting, attempt == self.attempt else { return }
+                self.isWaiting = false
+                body(self)
+            }
+        }
+    }
+
+    /// The session in hand is over, by whichever side.
+    private func noteTheEnd() {
+        guard hasMacSession else { return }
+        hasMacSession = false
+        MacSessions.ended(with: configuration, at: options.clock())
     }
 
     /// A new delivery and a new link for one attempt, the frame sink
@@ -190,6 +233,7 @@ package final class BackendCore {
             delivery.post(.state(.disconnected(nil)))
         case .open:
             stage = .closing
+            noteTheEnd()
             // The flag first: from here the decoding thread starts no call,
             // so at most the one under way can still reach the sink.
             delivery?.stop.set()
@@ -306,6 +350,7 @@ package final class BackendCore {
             resized(to: size, owner: owner)
         case .established(let granted, let isAppleHost):
             input.isAppleHost = isAppleHost
+            hasMacSession = isAppleHost
             capabilities = granted.intersection(allowed)
         case .cursorWaiting:
             switch delivery?.cursor.take() {
@@ -341,7 +386,8 @@ package final class BackendCore {
     /// The link of the attempt in hand has ended: the same again, another
     /// attempt, or the end of the connection.
     private func ended(_ failure: RFBFailure?) {
-        if failure == .closedBeforeGreeting, stage == .open, let wait = nextGreetingWait {
+        noteTheEnd()
+        if failure == .closedUnanswered, stage == .open, let wait = nextGreetingWait {
             return tryAgain(after: wait)
         }
         if let failure, stage == .open, let policy {
@@ -355,9 +401,9 @@ package final class BackendCore {
         move(to: .disconnected(failure?.backendError(host: configuration.host, port: configuration.port)))
     }
 
-    /// The wait before the next try of a host that closed before its first
-    /// byte, in milliseconds. Nil when there is none: every wait was used, or
-    /// the try would begin too late.
+    /// The wait before the next try of a host that closed before it
+    /// answered, in milliseconds. Nil when there is none: every wait was
+    /// used, or the try would begin too late.
     private var nextGreetingWait: Int? {
         let limits = options.limits
         guard greetingTries < limits.greetingWaits.count else { return nil }
@@ -376,22 +422,16 @@ package final class BackendCore {
 
     /// The attempt in hand once more, `wait` milliseconds from now. Not an
     /// attempt of the policy's, which does not hear of it: the host has
-    /// said nothing, and was sent nothing (rfb.md 19, row 37).
+    /// greeted at most, and was sent our version at most (rfb.md 19, row 37).
     private func tryAgain(after wait: Int) {
         letGoOfTheAttempt()
         link = nil
         greetingTries += 1
-        isWaiting = true
-        let attempt = self.attempt
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(wait)) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.isWaiting, attempt == self.attempt else { return }
-                self.isWaiting = false
-                // An app that slept meanwhile wakes long after the wait.
-                guard self.mayTryAgain(in: 0) else { return self.ended(.closedBeforeGreeting) }
-                _ = self.begin(self.parts)
-                self.link?.post { $0.start() }
-            }
+        self.wait(milliseconds: wait) { core in
+            // An app that slept meanwhile wakes long after the wait.
+            guard core.mayTryAgain(in: 0) else { return core.ended(.closedUnanswered) }
+            _ = core.begin(core.parts)
+            core.link?.post { $0.start() }
         }
         // Last: the owner may disconnect inside the call.
         saysTryingAgain = true
@@ -407,10 +447,7 @@ package final class BackendCore {
     private func retry(_ parts: LinkParts, mode: RemoteSessionMode?) {
         letGoOfTheAttempt()
         greetingTries = 0
-        let delivery = begin(parts)
-        if let mode { delivery.post(.mode(mode)) }
-        if hasConnected { delivery.post(.state(.connecting)) }
-        link?.post { $0.start() }
+        start(parts, mode: mode, tellsConnecting: hasConnected)
     }
 
     /// The attempt that ended lets go of the sink before the next one takes
@@ -484,5 +521,28 @@ package final class BackendCore {
             let bytes = credential.map { CredentialBytes(composes ? Self.composed($0) : $0) }
             link.post { $0.credentialArrived(bytes, ticket: ticket) }
         }
+    }
+}
+
+/// When the last session with each Mac ended, for the whole process: the
+/// next connection may be another backend's (rfb.md 19, row 38). One time
+/// for each address that a session was held with.
+private enum MacSessions {
+    private static let ends = Mutex<[String: UInt64]>([:])
+
+    private static func key(_ configuration: PlusRFBConfiguration) -> String {
+        "\(configuration.port) \(configuration.host.lowercased())"
+    }
+
+    static func ended(with configuration: PlusRFBConfiguration, at time: UInt64) {
+        ends.withLock { $0[key(configuration)] = time }
+    }
+
+    /// What is left of the rest, in milliseconds. A clock that went back
+    /// leaves nothing.
+    static func rest(before configuration: PlusRFBConfiguration, at now: UInt64, of milliseconds: Int) -> Int {
+        guard let end = ends.withLock({ $0[key(configuration)] }), now >= end else { return 0 }
+        let passed = (now - end) / 1_000_000
+        return passed < UInt64(max(0, milliseconds)) ? milliseconds - Int(passed) : 0
     }
 }

@@ -5941,21 +5941,50 @@ again at once, as after a change of quality or for the way back of section
 **What it does not show.** The forward takes every connection itself and
 closes it when the Mac's port cannot be had, so this does not tell apart a Mac
 that takes the connection and closes it, one that takes it and resets it, and
-one that refuses it. It does not show
-whether a connection made meanwhile makes the time longer, whether a session
-of plain VNC is followed by the same, or whether the way the last connection
-was ended matters: until then our client had only the system's cancel (rfb.md
-19, row 36). [needs our own observation]
+one that refuses it. The next observation does.
 
-**What our client does.** A Mac that closes or resets the connection before
-its first byte has been sent nothing, and nothing of the account is at risk.
+**Without the forward, and after plain VNC.** On 2026-12-21, the same Mac, and
+sessions of our own plain VNC client that lasted a few seconds and were closed
+in order (rfb.md 19, row 36). Afterwards a probe connected to the Mac's port
+directly, at the times given, read the greeting, sent the same version back,
+read the list of login types and closed. It never signed in.
+
+| First probe after the end | Runs | What the first probe met | The probes after it |
+|---|---|---|---|
+| 0.0 s | 2 | the greeting; then the Mac closed in place of its list | the connection was taken and closed without a byte, up to 7.1 s; the greeting and the list again at 8.2 s in one run and at 13.1 s, the next probe, in the other |
+| 0.3 s to 3.0 s | 7 | the greeting and the list | the same, every time |
+| 0.0 s, after a session of 25 s | 1 | the greeting and the list | the same |
+| 2.1 s, after a session of 25 s | 1 | the greeting and the list | the same |
+
+Our client itself, through a forward and right after a session of its own: made
+at once, the new connection met the greeting and then the close. With the tries
+of row 37 and no rest, the fifth, 13.6 seconds after the first, got in, and the
+session was up 15.1 seconds after the end of the one before. With the rest of
+row 38 three new sessions in a row were up 2.3 to 2.4 seconds after the end of
+the one before, each at its first try. [own observation, 2026-12-21, macOS 27.3]
+
+**What that shows.** The Mac takes the connection and closes it; it neither
+refuses nor resets it. The time without a greeting follows a connection made
+within 0.3 seconds of the session's end, and such a connection can still get
+the greeting. A Mac left alone for that long was never shut. It is not
+Apple's session alone that is followed by this. [inferred]
+
+**What it does not show.** Why the session of 25 seconds was not followed by
+it: that is one run. How long a busy or an older Mac has to be left alone.
+[needs our own observation]
+
+**What our client does.** It leaves a Mac alone for 1 second after a session
+before it connects again (rfb.md 19, row 38): three times the shortest time
+that was enough. Should the Mac hang up all the same, before its first byte or
+after its greeting alone, it has been sent our version at most, and nothing of
+the account is at risk.
 On the loopback address the system reports a host that resets at once as a
 connection that opened and was then reset. On a busy computer, in 6 of 60,796
 tries, it reports the reset without having said that the connection opened.
 Either way it is a reset, which can be told from a refusal. [scratch check,
-2026-12-21, macOS 27.2.1, a host of the test's own] The same attempt is made again after 1, 2, 4 and 6
-seconds (rfb.md 19, row 37). With a Mac that closes at once that puts the
-tries 0, 1, 3, 7 and 13 seconds after the first. The last wait alone is as
+2026-12-21, macOS 27.2.1, a host of the test's own] The same attempt is made
+again after 1, 2, 4 and 6 seconds (rfb.md 19, row 37). With a Mac that closes
+at once that puts the tries 0, 1, 3, 7 and 13 seconds after the first. The last wait alone is as
 long as the gap between the last closed door and the first greeting in the
 table. The table does not say how long the Mac took to close, and a host may
 take its time: the greeting has no limit of its own, only the 20 seconds of

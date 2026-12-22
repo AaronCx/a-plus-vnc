@@ -273,23 +273,28 @@ final class PlusARDBackendTests: XCTestCase {
         XCTAssertEqual(watcher.end, .some(nil))
     }
 
-    // MARK: A Mac that closes before its greeting (ard.md 33.10)
+    // MARK: A Mac that closes before it answers (ard.md 33.10)
 
     private func unheard(_ name: String) -> String {
         "\(name): the host closed the connection before it answered; trying again"
     }
 
     func testAMacThatClosesBeforeItsGreetingIsTriedAgainAndNothingIsSpent() {
-        // Two closed doors, then every step that has a retry of its own: a
+        // Two closed doors, one of them after the greeting as right after a
+        // session, then every step that has a retry of its own: a
         // close after the key request once, and what cannot be read after it.
         // Both still have their attempt, and three logins are made.
         let connectedTwice: (Watcher) -> Bool = { $0.states.filter { $0 == .connected }.count >= 2 }
-        let (macs, watcher, _, _) = run([.closesUnheard, .closesUnheard, .closeAfterKeyRequest, .closesUnheard,
-                                         .garbageAfterPicture, .closesUnheard, .closesUnheard, .none],
+        let (macs, watcher, _, _) = run([.closesAfterGreeting, .closesUnheard, .closeAfterKeyRequest, .closesUnheard,
+                                         .garbageAfterPicture, .closesAfterGreeting, .closesUnheard, .none],
                                         until: connectedTwice)
         XCTAssertTrue(connectedTwice(watcher), "\(watcher.states)")
         XCTAssertEqual(macs.all.count, 8)
         for mac in macs.all where mac.fault == .closesUnheard { XCTAssertEqual(mac.writes, [], "nothing was sent") }
+        for mac in macs.all where mac.fault == .closesAfterGreeting {
+            // Our version, unless the end came first.
+            XCTAssertTrue(mac.writes.isEmpty || mac.writes == [Array("RFB 003.889\n".utf8)], "\(mac.writes)")
+        }
         XCTAssertEqual(watcher.modes.map(\.notice), [
             nil, unheard("Standard"), unheard("Standard"),
             "Standard: connecting again, the first try did not start", unheard("Standard"),
@@ -304,8 +309,11 @@ final class PlusARDBackendTests: XCTestCase {
     /// Five closed doors end the backend: no other login, plain VNC least of
     /// all, and no offer of it.
     func testAMacThatOnlyClosesEndsWithoutAFallback() {
-        for (proved, mode) in [(false, PlusARDConfiguration.Mode.automatic), (true, .automatic), (false, .standard), (false, .vnc)] {
-            let (macs, watcher, _, _) = run([.closesUnheard], proved: proved, mode: mode)
+        for (proved, mode, door) in [(false, PlusARDConfiguration.Mode.automatic, FakeMac.Fault.closesUnheard),
+                                     (true, .automatic, .closesUnheard), (false, .standard, .closesUnheard),
+                                     (false, .vnc, .closesUnheard), (false, .automatic, .closesAfterGreeting),
+                                     (true, .automatic, .closesAfterGreeting), (false, .vnc, .closesAfterGreeting)] {
+            let (macs, watcher, _, _) = run([door], proved: proved, mode: mode)
             XCTAssertEqual(macs.all.count, 5)
             XCTAssertEqual(watcher.modes.count, 5)
             XCTAssertEqual(Set(watcher.modes.map(\.name)), [mode == .vnc ? "VNC" : "Standard"])

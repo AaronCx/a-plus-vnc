@@ -24,11 +24,15 @@ import RemoteCore
 ///   are copied into a buffer of the client's own, used once and wiped. The
 ///   strings of the answer stay the owner's.
 ///
-/// - A host that closes, or resets, the connection before its first byte is
-///   tried again for a few seconds, with a mode notice that says so (docs/protocol/rfb.md 19, row
-///   37): a Mac does this for a while after a session has ended. Nothing
-///   was sent to it by then. It is the only case in which this client
-///   reports a mode.
+/// - A host that closes, or resets, the connection before it answers, with
+///   nothing sent but its greeting at most, is tried again for a few
+///   seconds, with a mode notice that says so (docs/protocol/rfb.md 19, row
+///   37): a Mac can do this for a while after a session has ended. At most
+///   our version was sent to it by then. It is the only case in which this
+///   client reports a mode.
+/// - A connection to a Mac that had a session with this process less than a
+///   second ago begins when that second is over (row 38). The owner hears
+///   `.connecting` at once.
 ///
 /// Its machinery is a `BackendCore` with RFB's parts, no other attempt and
 /// every capability allowed.
