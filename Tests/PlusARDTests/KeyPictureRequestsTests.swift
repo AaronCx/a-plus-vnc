@@ -98,6 +98,11 @@ final class KeyPictureRequestsTests: XCTestCase {
         tail.take(report, highest.map { Reception.Numbers(lowest: lowest, highest: $0) }, at: time * Self.ms)
     }
 
+    /// The next packet of the source.
+    private func hear(_ tail: inout TailLoss, lowest: UInt32 = 100, highest: UInt32) {
+        tail.heard(source, Reception.Numbers(lowest: lowest, highest: highest))
+    }
+
     func testNothingIsMissing() {
         var tail = TailLoss(limits: .standard)
         take(&tail, packets: 10, highest: 109, at: 0)
@@ -140,18 +145,50 @@ final class KeyPictureRequestsTests: XCTestCase {
         XCTAssertNil(tail.deadline)
     }
 
-    /// The first packets of all were lost: two reports with packets between
-    /// them say the same, so nothing is missing at the end.
+    /// The first packets of all were lost. That looks like a loss at the end,
+    /// until the very next packet shows that there was none.
     func testPacketsFromBeforeTheFirstOneHeard() {
         var tail = TailLoss(limits: .standard)
         take(&tail, packets: 13, highest: 109, at: 1_000)
         XCTAssertTrue(tail.expire(at: 1_200 * Self.ms), "at first nobody can tell")
+        // The next one is lost as well, so nobody can tell yet.
+        hear(&tail, highest: 111)
         take(&tail, packets: 23, highest: 119, at: 2_000)
-        XCTAssertNil(tail.deadline)
+        XCTAssertTrue(tail.expire(at: 2_200 * Self.ms))
+        tail.heard(source &+ 1, Reception.Numbers(lowest: 100, highest: 121))
+        hear(&tail, highest: 120)
+        hear(&tail, highest: 121)
         take(&tail, packets: 33, highest: 129, at: 3_000)
         XCTAssertNil(tail.deadline)
         take(&tail, packets: 34, highest: 129, at: 4_000)
         XCTAssertTrue(tail.expire(at: 4_200 * Self.ms))
+    }
+
+    /// A report that comes in front of packets it has counted says too much,
+    /// and the next packet proves nothing about it: nobody has waited yet.
+    func testAReportThatOvertookPackets() {
+        var tail = TailLoss(limits: .standard)
+        take(&tail, packets: 13, highest: 109, at: 1_000)
+        hear(&tail, highest: 110)
+        XCTAssertNil(tail.deadline)
+        take(&tail, packets: 23, highest: 119, at: 2_000)
+        XCTAssertTrue(tail.expire(at: 2_200 * Self.ms))
+    }
+
+    /// Two reports in a row that lack as many packets at the end say the same
+    /// as each other. That is no rule: each loss is told.
+    func testTheSameLossTwiceInARow() {
+        for lost in 1...3 as ClosedRange<UInt32> {
+            var tail = TailLoss(limits: .standard)
+            take(&tail, packets: 10, highest: 109, at: 1_000)
+            XCTAssertNil(tail.deadline)
+            take(&tail, packets: 14 + lost, highest: 113, at: 2_000)
+            XCTAssertTrue(tail.expire(at: 2_200 * Self.ms), "\(lost)")
+            hear(&tail, highest: 114 + lost)
+            // The answer came, and then the last ones were lost again.
+            take(&tail, packets: 24 + lost, highest: 123, at: 3_000)
+            XCTAssertTrue(tail.expire(at: 3_200 * Self.ms), "\(lost)")
+        }
     }
 
     /// Only the report knows of the source.

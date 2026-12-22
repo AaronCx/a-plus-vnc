@@ -109,9 +109,8 @@ struct TailLoss {
     private var usual: UInt32?
     /// Packets that were counted before the first one came.
     private var missed: UInt32 = 0
-    private var last: Sample?
     /// The loss that was told last.
-    private var told: Sample?
+    private var told: Doubt?
     private var doubt: Doubt?
 
     init(limits: ARDLimits) { self.limits = limits }
@@ -128,24 +127,28 @@ struct TailLoss {
             return
         }
         let sample = Sample(difference: report.packets &- numbers.highest, highest: numbers.highest)
-        // One report can be overtaken by packets, or overtake them. Two in a
-        // row, with packets between them, are right.
-        if let last, last.difference == sample.difference, last.highest != sample.highest { usual = sample.difference }
-        last = sample
         // As if the lowest number that came was the first one sent. It cannot
         // be less than that.
         let least = 1 &- numbers.lowest &+ missed
         let expected = usual.map { Self.isMore($0, least) ? $0 : least } ?? least
         guard Self.isMore(sample.difference, expected) else { return }
         // Told, and nothing new since.
-        if let told, told.highest == sample.highest, !Self.isMore(sample.difference, told.difference) { return }
+        if let told = told?.sample, told.highest == sample.highest, !Self.isMore(sample.difference, told.difference) {
+            return
+        }
         doubt = Doubt(source: report.source, packets: report.packets, sample: sample, due: due)
     }
 
     /// A packet of the picture has come. `numbers` has it already.
     mutating func heard(_ source: UInt32, _ numbers: Reception.Numbers?) {
-        guard let doubt, doubt.source == source, let numbers, numbers.highest != doubt.sample?.highest else { return }
-        self.doubt = nil
+        guard let numbers else { return }
+        if let doubt, doubt.source == source, numbers.highest != doubt.sample?.highest { self.doubt = nil }
+        // The very next one: nothing had been missing in front of it. That
+        // two reports in a row say the same is no such proof, because each
+        // can lack as many.
+        if let told, told.source == source, let sample = told.sample, numbers.highest == sample.highest &+ 1 {
+            usual = sample.difference
+        }
     }
 
     /// Whether the wait is over, and the last packets are lost. Each loss is
@@ -153,7 +156,7 @@ struct TailLoss {
     mutating func expire(at now: UInt64) -> Bool {
         guard let doubt, now >= doubt.due else { return false }
         self.doubt = nil
-        told = doubt.sample
+        told = doubt
         if doubt.sample == nil { missed = doubt.packets }
         return true
     }

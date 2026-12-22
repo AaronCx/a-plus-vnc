@@ -462,9 +462,7 @@ struct MediaRules {
         lastPicturePacket = max(lastPicturePacket ?? 0, arrival)
         if index == rounds.count - 1 {
             let source = packet.header.source
-            if rounds[index].tail.deadline != nil {
-                rounds[index].tail.heard(source, receptions.picture.numbers(of: source))
-            }
+            rounds[index].tail.heard(source, receptions.picture.numbers(of: source))
             let isAnswer = packet.bytes.withUnsafeBytes {
                 VideoUnitReader.isOfKeyPicture(UnsafeRawBufferPointer(rebasing: $0[packet.content]))
             }
