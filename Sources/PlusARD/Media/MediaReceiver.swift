@@ -275,7 +275,8 @@ actor MediaReceiver {
     /// What is due by now, what follows from it, and the next alarm.
     private func goOn(_ actions: inout [MediaRules.Action]) {
         guard !isOver else { return }
-        rules.pass(to: readUntilNow(&actions), &actions)
+        let now = readUntilNow(&actions)
+        rules.pass(to: now, at: clock(), &actions)
         let counts = rules.counts
         shared.withLock { $0 = counts }
         carryOut(actions)

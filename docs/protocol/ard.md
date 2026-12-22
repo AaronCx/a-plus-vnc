@@ -7086,12 +7086,17 @@ comes and comes damaged is not meant here: its packets count for row 68, which
 ends after eight in vain. [our choice; own observation, 2026-12-22, our first
 High Performance sessions, for the answer]
 
-**Time in which the client did not run does not count.** An app that the system
-stops for a while, or a device that sleeps, finds its waits over when it goes
-on, and the Mac's packets waiting. So of a gap between two moments in which the
-receiver did something at most 1 second counts for the waits of the table
-(section 32, row 93), and as long as it waits for something it looks at the
-clock that often. [our choice]
+**Time in which the client did not run does not count.** An app that the
+system stops for a while, or a device that sleeps, finds its waits over when
+it goes on, and the Mac's packets waiting. So of a gap between two moments in
+which the receiver did something at most 1 second counts for the waits of the
+table (section 32, row 93), and as long as it waits for something it looks at
+the clock that often. The moments are those of the client's own clock and not
+the times at which packets came: what the sockets kept during a pause has the
+times of the pause, and is read in a moment, one flow before the other. A wait
+that went by those times would be over for the picture while the sound of ten
+seconds is being read. [our choice; scratch check, 2026-12-22, with our own
+receiver]
 
 **After such a pause video goes on.** The packets of its beginning wait in the
 sockets, as many as find room there (row 89), and behind them comes a jump to
@@ -7104,7 +7109,8 @@ session back to Standard. [our choice; inferred]
 given. But strips behind a loss do not go there any more (section 26.3, item
 5), so the receiver counts as well: 2 seconds of time in which packets of the
 picture come, a key picture is needed, and nothing can be shown. Of a gap
-between two packets at most 250 milliseconds count there too. [our choice]
+between two packets at most 250 milliseconds count there too, and of packets
+that waited during a pause no more than row 93 leaves of it. [our choice]
 
 **A valid packet stands for the answer.** The Mac's first packet can be here
 before its answer (section 21.2), and with it the first two waits are over.

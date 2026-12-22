@@ -441,6 +441,24 @@ final class HighPerformanceTests: XCTestCase {
         session.finish()
     }
 
+    /// The system stops the app for longer than video waits for anything.
+    /// That time does not count (row 93), so nothing connects again.
+    func testAPauseOfTheClientIsNoEndOfVideo() throws {
+        var limits = Self.limits(\.mediaSilenceWait, seconds: 3)
+        (limits.pictureSilenceWait, limits.keyPictureWait) = (limits.mediaSilenceWait, limits.mediaSilenceWait)
+        let session = VideoSession(limits: limits)
+        session.connectWithVideo()
+        session.waitUntilTheMacHearsUs()
+        let goOn = MediaReceiverTests.hold(try XCTUnwrap(session.shared.receivers.first))
+        session.watcher.wait(seconds: 5) { session.watcher.end != nil }
+        goOn()
+        session.watch(60)
+        XCTAssertEqual(modes(session), ["Standard", "High Performance"])
+        XCTAssertEqual(session.shared.connections, 1)
+        XCTAssertEqual(offers(session.mac), 1)
+        session.finish()
+    }
+
     /// Row "decoding fails again and again" (row 68).
     func testStripsThatCannotBeDecodedAnyMoreCannotBeRead() {
         let session = VideoSession(limits: Self.limits(\.undecodedWait, seconds: 1))

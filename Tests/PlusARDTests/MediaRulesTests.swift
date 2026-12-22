@@ -515,6 +515,43 @@ final class MediaRulesTests: XCTestCase {
         XCTAssertLessThan(run.requests.count, 3)
     }
 
+    /// The sockets keep what comes in a pause, the sound's small packets for
+    /// much longer than the picture's, and all of it is read in a moment, one
+    /// part after the other. It came at the times of the pause, and no wait
+    /// goes by those.
+    func testWhatWaitedDuringAPauseIsNoTime() {
+        for isStill in [false, true] {
+            let run = session { mac in
+                if isStill { mac.standsStill = { $0 > MediaRun.begin + 16 * Self.second } }
+            }
+            run.readings = 64
+            run.isAsleep = { $0 > MediaRun.begin + 3 * Self.second && $0 < MediaRun.begin + 18 * Self.second }
+            run.road = Road { datagram, time in
+                datagram.flow == .picture && time > MediaRun.begin + 4 * Self.second
+                    && time < MediaRun.begin + 18 * Self.second ? .lost : .arrives
+            }
+            run.run(until: 23 * Self.second)
+            check(run)
+            XCTAssertTrue(run.isUpToDate, "still \(isStill)")
+        }
+    }
+
+    /// The same with a loss at the beginning of the pause: the key picture
+    /// that is asked for cannot be among what waited, so row 68 does not go by
+    /// those times either.
+    func testALossBeforeWhatWaitedDuringAPauseIsMadeGood() {
+        let run = session()
+        run.readings = 64
+        run.isAsleep = { $0 > MediaRun.begin + 3 * Self.second && $0 < MediaRun.begin + 9 * Self.second }
+        run.road = Self.losing { if case .strip(180, 1, _, _, _) = $0 { true } else { false } }
+        run.run(until: 12 * Self.second)
+        check(run)
+        XCTAssertTrue(run.isUpToDate)
+        // They do go by the times of what waited, all in one moment.
+        XCTAssertGreaterThanOrEqual(run.requests.count, 1)
+        XCTAssertLessThanOrEqual(run.requests.count, 6)
+    }
+
     /// 29.4: the sound goes on, and it says nothing about the picture, whose own
     /// flow has died. On that one a report came every second, also from a
     /// still screen.
@@ -746,7 +783,7 @@ final class MediaRulesTests: XCTestCase {
         for (_, datagram) in run.mac.send(until: run.now + Self.second) {
             run.rules.receive(FlowPacket(bytes: datagram.bytes, arrival: run.now), on: datagram.flow, &actions)
         }
-        run.rules.pass(to: run.now + 60 * Self.second, &actions)
+        run.rules.pass(to: run.now + 60 * Self.second, at: run.now + 60 * Self.second, &actions)
         run.rules.fail(.stopped, &actions)
         XCTAssertEqual(actions.count, 0)
         XCTAssertNil(run.rules.deadline)
