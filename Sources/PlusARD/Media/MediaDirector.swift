@@ -11,6 +11,9 @@ struct MediaTools: Sendable {
     /// Our ports. The Mac sends to these and to no others (docs/protocol/
     /// ard.md 21.2).
     var wantedPorts = ARDNumbers.MediaExchange.ports
+    /// The Mac's, from which it sends and on which it listens. One that a
+    /// test plays has others, because these belong to somebody else here.
+    var macPorts: @Sendable () -> PerChannel<UInt16> = { ARDNumbers.MediaExchange.ports }
     var probe: @Sendable (@escaping @Sendable (DecoderProbe.Answer) -> Void) -> Void = { DecoderProbe.shared.ask($0) }
     var makeDecoder: DecoderMaker = VideoToolboxSession.hardware
     /// Is told of each receiver, before its first offer leaves.
@@ -27,8 +30,11 @@ final class SessionMemory: Sendable {
     }
 
     struct Content: Sendable {
-        /// Why there is no more video, once that is so.
+        /// Why there is no video, once that is so and until it is on the
+        /// screen again.
         var videoFailure: RemoteSessionMode.VideoFailure?
+        /// Whether a session may still offer it.
+        var offersVideo = true
         /// The display the owner chose last.
         var choice = Choice.none
         /// The size the owner asked for last, in pixels.
@@ -48,15 +54,18 @@ final class SessionMemory: Sendable {
 /// offers, and owns the receiver. The session tells it what happens and does
 /// what it answers; whatever concerns rectangles stays with the session.
 ///
+/// The way back depends on one thing, whether an offer has left. Before that
+/// the session simply stays Standard. After it a Mac sends no rectangles any
+/// more in this connection, so every end of video ends the session, for a new
+/// one without video.
+///
 /// Confined to the link's queue. The receiver and the probe report from
 /// queues of their own, through `SessionContext.tell`; pictures go straight to
 /// the frame sink's lane.
 final class MediaDirector {
     enum Timer {
-        /// Row 95.
-        static let rectangle = 21
-        /// Row 70: a new size that came too soon after the last.
-        static let nextRound = 22
+        /// Row 70: another display that came too soon after the last.
+        static let nextRound = 21
     }
 
     enum News: Sendable {
@@ -75,8 +84,6 @@ final class MediaDirector {
         case offered
         /// Video is on the screen.
         case showing
-        /// No more video. Rectangles have been asked for, and none has come.
-        case returning(RemoteSessionMode.VideoFailure)
         /// No video in this connection, or no more.
         case over
     }
@@ -91,19 +98,17 @@ final class MediaDirector {
     /// The newest one the session has read.
     var layout: DisplayLayout?
     private var hasPicture = false
-    /// The Mac's: those it names, else the usual ones (20.1).
-    private var ports = ARDNumbers.MediaExchange.ports
     private var receiver: MediaReceiver?
-    /// The size of the video that the last offer was for.
+    /// What the last offer was for: the size of the video, and the display it
+    /// shows, nil for all of them.
     private var size = RemotePixelSize(width: 0, height: 0)
+    private var display: UInt32?
     private var offers = 0
     private var answers = 0
-    /// The Mac has said something to an offer, readable or not, or one of its
-    /// packets has passed its check: from here on it may have stopped its
-    /// rectangles.
-    private var isAccepted = false
-    /// An offer for another size is out, and no picture has come.
+    /// An offer for another display is out, and no picture has come.
     private var isChanging = false
+    /// When the first picture of the first offer came.
+    private var showingSince: UInt64 = 0
     /// A layout came meanwhile.
     private var hasLayoutWaiting = false
     /// The receiver was told that the display changes, and since then neither
@@ -121,8 +126,11 @@ final class MediaDirector {
         self.rfbLimits = rfbLimits
     }
 
-    /// Video has the screen, so rectangles say nothing about the session.
+    /// Video has the screen.
     var isShowing: Bool { stage == .showing }
+    /// An offer has left, and with it the list that stops the rectangles: they
+    /// say nothing about the session any more.
+    var hasOffered: Bool { offers > 0 }
 
     private static func note(_ code: String, _ detail: String) -> SessionEffect {
         .note(RemoteDiagnostic(code: code, detail: detail))
@@ -183,19 +191,9 @@ final class MediaDirector {
         }
         let tell = context.tell
         do {
-            let receiver = try MediaReceiver(path: path, ports: ports, wantedPorts: tools.wantedPorts, limits: limits,
-                                             make: tools.makeDecoder) { event in
-                switch event {
-                case .firstPacket:
-                    tell(News.firstPacket)
-                case .picture(let picture, let isFirst):
-                    // Before the news, so that the end of video, which
-                    // follows from later news, finds it shown.
-                    screen.show(picture)
-                    if isFirst { tell(News.firstPicture) }
-                case .failed(let failure):
-                    tell(News.failed(failure))
-                }
+            let receiver = try MediaReceiver(path: path, ports: tools.macPorts(), wantedPorts: tools.wantedPorts,
+                                             limits: limits, make: tools.makeDecoder) { event in
+                Self.pass(event, to: screen, tell)
             }
             self.receiver = receiver
             stage = .offered
@@ -207,8 +205,24 @@ final class MediaDirector {
         }
     }
 
-    /// A media offer with keys of its own. The bytes that leave are wiped
-    /// by the link, and the keys by the receiver.
+    /// What the receiver says, on its queue.
+    static func pass(_ event: MediaReceiver.Event, to screen: VideoScreen, _ tell: @Sendable (any Sendable) -> Void) {
+        switch event {
+        case .firstPacket:
+            tell(News.firstPacket)
+        case .picture(let picture, let isFirst):
+            // Before the news, so that the owner who hears of video finds it
+            // on its way to the screen.
+            screen.show(picture)
+            if isFirst { tell(News.firstPicture) }
+        case .failed(let failure):
+            tell(News.failed(failure))
+        }
+    }
+
+    /// A media offer with keys of its own, the first one right behind the
+    /// list that has 1010 (20.1). The bytes that leave are wiped by the link,
+    /// and the keys by the receiver.
     private func offer(_ size: RemotePixelSize, _ context: SessionContext) -> [SessionEffect] {
         guard let receiver, let proposals, context.video?.canShow() == true,
               let offer = MediaOffer(soundProposal: proposals.sound, pictureProposal: proposals.picture,
@@ -219,41 +233,40 @@ final class MediaDirector {
         let message = SecretBytes(offer.message())
         let names = proposals.names.map { names in PerChannel { $0 == .picture ? names.picture : names.sound } }
         receiver.begin(MediaReceiver.Round(keys: offer.keys, size: size, names: names))
+        let list: [SessionEffect] = hasOffered ? [] : [.listEncodings(ARDNumbers.videoEncodings)]
         offers += 1
         self.size = size
+        display = shownDisplay
         isNewDisplayExpected = false
-        return [Self.note("media.offer", "\(offer), for \(size.width)x\(size.height)"), .sendSecret(message)]
+        return [Self.note("media.offer", "\(offer), for \(size.width)x\(size.height)")] + list + [.sendSecret(message)]
+    }
+
+    /// The display that the newest layout shows, nil for all of them. The only
+    /// one there is counts as the one, named or not (27).
+    private var shownDisplay: UInt32? {
+        layout.flatMap { $0.current ?? ($0.displays.count == 1 ? $0.displays[0].id : nil) }
     }
 
     // MARK: What the Mac says
 
-    /// Encoding 1010: the Mac's ports, or its answer.
-    func announced(_ said: MediaAnnouncement) -> [SessionEffect] {
-        let isAnswer: Bool
-        switch said {
-        case .ports(let sound, let picture):
-            // Never from below row 55, which leaves them out.
-            if let sound { ports.sound = sound }
-            if let picture { ports.picture = picture }
-            return []
-        case .answer(let answer):
-            // Without a picture it is no answer to what was asked.
-            isAnswer = answer.picture != nil
-        case .unreadable:
-            // Rows 51 to 53: nothing is taken from it.
-            isAnswer = false
-        }
-        guard offers > 0 else { return [] }
+    /// Encoding 1010: the Mac's answer to an offer. The session has noted it.
+    func announced(_ said: MediaAnnouncement, _ context: SessionContext) -> [SessionEffect] {
+        // The ports are too late for the sockets, which are open (20.1).
+        if case .ports = said { return [] }
+        guard let receiver else { return [] }
         answers += 1
         // Row 54.
         guard answers <= offers + limits.mediaAnswersBeyond else { return [] }
-        if let receiver {
-            isAccepted = true
-            if isAnswer { receiver.answered() }
-        } else if stage == .over, let reason = memory.now.videoFailure {
-            // Too late: the Mac sends video to ports that are closed, and
-            // most likely nothing else.
-            return [Self.note("media.late", "an answer after video was given up")] + awaitRectangles(reason)
+        switch said {
+        case .answer(let answer) where answer.picture != nil:
+            receiver.answered()
+        case .refusal where isWithoutPicture:
+            return giveUp(.notOffered, "refused", context)
+        case .ports, .answer, .refusal, .unreadable:
+            // Rows 51 to 53: nothing is taken from it. Without a picture an
+            // answer is none to what was asked, and what has its picture
+            // cannot be refused any more.
+            break
         }
         return []
     }
@@ -270,7 +283,7 @@ final class MediaDirector {
             guard isWithoutPicture, !isNewDisplayExpected else { return follow(context) }
             hasLayoutWaiting = true
             return []
-        case .probing, .returning, .over:
+        case .probing, .over:
             return []
         }
     }
@@ -278,18 +291,19 @@ final class MediaDirector {
     /// The last offer has brought no picture yet.
     private var isWithoutPicture: Bool { stage == .offered || isChanging }
 
-    /// Video in the size of the newest layout (27).
+    /// Video of the display in the newest layout (27).
     private func follow(_ context: SessionContext) -> [SessionEffect] {
         hasLayoutWaiting = false
         guard let wanted = videoSize else {
             displayStays()
             return []
         }
-        guard wanted != size || isWithoutPicture && isNewDisplayExpected else {
+        // The same size says nothing: with its display the Mac ends its video.
+        guard wanted != size || shownDisplay != display || isWithoutPicture && isNewDisplayExpected else {
             displayStays()
             return [.cancelTimer(Timer.nextRound)]
         }
-        // From here to the picture of the new size nothing has to come.
+        // From here to the picture of the new display nothing has to come.
         displayWillChange()
         // Row 70.
         let now = context.now
@@ -333,13 +347,14 @@ final class MediaDirector {
             }
         case .firstPacket:
             guard receiver != nil else { return [] }
-            isAccepted = true
             return [Self.note("media.firstPacket", "a packet passed its check")]
         case .firstPicture:
             guard receiver != nil else { return [] }
             var effects = [Self.note("media.picture", "\(size.width)x\(size.height)")]
             if stage == .offered {
                 stage = .showing
+                showingSince = context.now
+                memory.change { $0.videoFailure = nil }
                 effects.append(.post(.mode(RemoteSessionMode(name: Self.modeName, isEncrypted: true, notice: nil))))
             }
             isChanging = false
@@ -355,43 +370,20 @@ final class MediaDirector {
         stage == .offered || stage == .showing ? follow(context) : []
     }
 
-    /// No more video in this connection. A Mac that has accepted an offer may
-    /// have stopped its rectangles, so the session asks for them, whether
-    /// video had the screen or not.
+    /// No more video in this connection. After an offer that is the end of the
+    /// session (29.5): the attempt policy makes the next one, and tells the
+    /// owner. The frame sink hears nothing, so that the last picture stays.
     private func giveUp(_ reason: RemoteSessionMode.VideoFailure, _ detail: String,
                         _ context: SessionContext) -> [SessionEffect] {
-        memory.change { $0.videoFailure = reason }
+        // Row 99.
+        let hasWorked = reason == .stopped && isShowing && context.now &- showingSince >= limits.videoThatWorked
+        memory.change { ($0.videoFailure, $0.offersVideo) = (reason, hasWorked) }
         stage = .over
         ended()
-        context.video?.end()
-        let mode = RemoteSessionMode(name: "Standard", isEncrypted: true, notice: reason.notice, videoFailure: reason)
-        let effects: [SessionEffect] = [Self.note("media.over", "\(reason.rawValue): \(detail)"), .post(.mode(mode)),
-                                        .cancelTimer(Timer.nextRound)]
-        return isAccepted ? effects + awaitRectangles(reason) : effects
-    }
-
-    /// Row 95. The session sends the request when it sees the stage.
-    private func awaitRectangles(_ reason: RemoteSessionMode.VideoFailure) -> [SessionEffect] {
-        stage = .returning(reason)
-        return [.timer(Timer.rectangle, afterNanoseconds: limits.rectangleAfterVideoWait)]
-    }
-
-    /// The session has to ask for rectangles.
-    var isReturning: Bool {
-        if case .returning = stage { true } else { false }
-    }
-
-    /// A rectangle with pixels has begun.
-    func rectangleBegan() -> [SessionEffect] {
-        guard case .returning = stage else { return [] }
-        stage = .over
-        return [.cancelTimer(Timer.rectangle), Self.note("media.rectangles", "they came back")]
-    }
-
-    /// Row 95: the way back is a connection without video.
-    func noRectangleCame() -> [SessionEffect] {
-        guard case .returning(let reason) = stage else { return [] }
-        return [.fail(ARDFailure(.videoEnded(reason), .hostProved).rfb)]
+        let note = Self.note("media.over", "\(reason.rawValue): \(detail)")
+        guard !hasOffered else { return [note, .fail(ARDFailure(.videoEnded(reason), .hostProved).rfb)] }
+        return [note, .post(.mode(RemoteSessionMode(name: "Standard", isEncrypted: true, notice: reason.notice,
+                                                    videoFailure: reason)))]
     }
 
     /// The link closes, or video is given up: the sockets and the keys go.

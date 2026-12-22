@@ -68,11 +68,12 @@ final class ARDNumbersTests: XCTestCase {
         XCTAssertEqual(limits.mediaAnswersBeyond, 4)
         XCTAssertEqual(limits.mediaRoundSpacing, 1_000_000_000)
         XCTAssertEqual(limits.mediaRoundsPerMinute, 10)
-        XCTAssertEqual(limits.rectangleAfterVideoWait, 2_000_000_000)
+        XCTAssertEqual(limits.videoReturnPause, 2_000_000_000)
+        XCTAssertEqual(limits.videoThatWorked, 60_000_000_000)
     }
 
-    /// 20.1, 21.1 and 29.5: what a session that is to have video sends in
-    /// front of its list, and where the Mac's packets come from.
+    /// 20.1, 21.1 and 29.5: what stands in front of the list that goes out with
+    /// the first offer, and where the Mac's packets come from.
     func testVideoAddsOneNumberInFrontOfTheList() {
         XCTAssertEqual(ARDNumbers.videoEncodings, [1_010] + ARDNumbers.standardEncodings)
         XCTAssertFalse(ARDNumbers.standardEncodings.contains(1_010))

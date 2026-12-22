@@ -403,10 +403,10 @@ final class StandardSessionTests: XCTestCase {
     /// The session and the dialect of an attempt check a layout against the
     /// options' limits, as the opening, the framer and the decoder do.
     func testAnAttemptsLayoutIsCheckedAgainstTheOptionsLimits() throws {
-        var rfbLimits = RFBLimits.standard
-        rfbLimits.framebufferSide = 2_000
+        var options = RFBOptions.standard
+        options.limits.framebufferSide = 2_000
         let configuration = PlusARDConfiguration(host: "example.invalid")
-        let parts = ARDAttempts(configuration: configuration, limits: .standard, rfbLimits: rfbLimits).first().0
+        let parts = ARDAttempts(configuration: configuration, limits: .standard, options: options).first().0
         // 2880 by 1800: within the standard limits, not within these.
         guard case .dialect(.extensionUnit(let unit)) = layout() else { return XCTFail("no layout") }
         let size = unit.bytes.withBytes { raw in parts.dialect.framebufferSize(raw) }

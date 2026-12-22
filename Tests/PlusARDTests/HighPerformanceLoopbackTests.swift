@@ -37,13 +37,17 @@ final class HighPerformanceLoopbackTests: XCTestCase {
         let fake = FakeMac()
         fake.points = (64, 64)
         fake.media = play
-        let mac = try XCTUnwrap(LoopbackMac(mac: fake))
+        // For the way back: it has no video to show.
+        let second = FakeMac()
+        second.points = (64, 64)
+        let mac = try XCTUnwrap(LoopbackMac(mac: fake, then: second))
         let lookout = Lookout()
         lookout.play.withLock { $0 = play }
         var configuration = PlusARDConfiguration(host: "127.0.0.1", port: mac.port, highPerformance: true)
         configuration.mediaProposals = MediaPlay.proposals
-        let tools = MediaTools(loopbackCounts: true, wantedPorts: PerChannel { _ in 0 }, probe: { $0(.yes) },
-                               makeDecoder: StripDecoderVideoTests.software, opened: { lookout.opened($0) })
+        let tools = MediaTools(loopbackCounts: true, wantedPorts: PerChannel { _ in 0 }, macPorts: { play.ports },
+                               probe: { $0(.yes) }, makeDecoder: StripDecoderVideoTests.software,
+                               opened: { lookout.opened($0) })
         let backend = PlusARDBackend(configuration: configuration, options: .patient, limits: limits,
                                      mediaTools: tools) { NetworkByteStream(host: "127.0.0.1", port: mac.port)! }
         let watcher = Watcher()
@@ -58,6 +62,9 @@ final class HighPerformanceLoopbackTests: XCTestCase {
     private func end(_ loop: Loop) {
         loop.backend.disconnect()
         loop.watcher.wait { loop.watcher.end != nil }
+        // It has stopped by itself, because 1010 was on our list.
+        loop.watcher.wait(seconds: 20) { !loop.play.isSending }
+        XCTAssertFalse(loop.play.isSending)
         loop.play.stop()
         loop.mac.stop()
         XCTAssertEqual(loop.screen.problems, [])
@@ -65,7 +72,8 @@ final class HighPerformanceLoopbackTests: XCTestCase {
         XCTAssertEqual(loop.screen.recorded.last, .detach)
     }
 
-    /// Login, Standard, video, a still screen, back, and on in Standard.
+    /// Login, Standard, video, nothing more by UDP, and on in Standard over a
+    /// new connection.
     func testFromTheLoginToVideoAndBackOverRealSockets() throws {
         try VideoMachine.needAnyDecoder()
         var limits = ARDLimits.patient
@@ -82,15 +90,17 @@ final class HighPerformanceLoopbackTests: XCTestCase {
                        Array(CarriedStrips.smallSums[(4 * sent.picture)...].prefix(4)))
         XCTAssertEqual([picture.pixelWidth, picture.pixelHeight], [128, 128])
 
-        // Then nothing at all comes by UDP, and the rectangles come back.
         loop.play.fake.change { $0.isSilent = { _ in true } }
-        loop.watcher.wait { loop.screen.isShowingSurface && loop.watcher.modes.last?.videoFailure != nil }
+        loop.watcher.wait { loop.screen.isShowingSurface || loop.watcher.end != nil }
         XCTAssertEqual(loop.watcher.modes.last?.videoFailure, .stopped)
-        XCTAssertEqual(loop.screen.recorded.filter { $0 == .videoEnd }.count, 1)
+        XCTAssertFalse(loop.screen.recorded.contains(.videoEnd) || loop.screen.recorded.contains(.detach))
+        XCTAssertFalse(loop.play.isSending)
+        loop.watcher.wait { loop.watcher.states.last == .connected }
         let updates = loop.watcher.stats.updates
-        loop.mac.mac.paint()
+        loop.mac.macs[1].paint()
         loop.watcher.wait { loop.watcher.stats.updates > updates }
-        XCTAssertTrue(loop.watcher.end == nil)
+        XCTAssertEqual(loop.watcher.states, [.connecting, .connected, .connecting, .connected])
+        XCTAssertFalse(loop.mac.macs[1].seen.contains { $0.first == 28 })
         end(loop)
     }
 

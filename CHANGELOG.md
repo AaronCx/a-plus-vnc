@@ -26,6 +26,15 @@ listed here.
 - `RemoteCore`: a backend that connects again by itself after video calls
   `attach(source:)` for the new connection without a `detach` of the old one,
   so that the last picture stays. A sink that shows no video never sees it.
+- `PlusARD`: how a session with `highPerformance` goes over and comes back, as
+  one real Mac wants it. The client says that it takes video only together
+  with its first offer, because a Mac sends no rectangle to a client that says
+  so from the start. After an offer every end of video is a new connection
+  without it, at once, because the Mac sends no lasting rectangles in the old
+  one. While the Mac cannot be reached the client goes on trying for about 45
+  seconds. Video that had been on the screen for a minute and stopped is
+  offered again. Another display gets a new offer also when it has the size of
+  the last one (`docs/protocol/ard.md` 29.5 and 33.15).
 - `PlusRFB` and `PlusARD`: a `disconnect()` that meets a failure on its way ends
   with `.disconnected(nil)`, as `RemoteConnectionState` says, and not with that
   failure's error.

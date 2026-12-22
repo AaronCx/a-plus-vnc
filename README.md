@@ -345,12 +345,16 @@ video, and the first whole picture of it takes the screen's place
 (`videoPictureDidArrive(_:source:)`, mode "High Performance"). When video
 does not start, stops or cannot be read, the session goes back to Standard
 mode, with the last picture on the screen until the Mac draws again, and
-`RemoteSessionMode.videoFailure` says why. If the Mac sends nothing within 2
-seconds after that, the client connects again by itself, without video: the
+`RemoteSessionMode.videoFailure` says why. Once video was offered, the way
+back is a new connection without it, which the client makes by itself: the
 delegate is asked for the credential again and hears `.connecting` and
-`.connected`, and the login counts as one of the three of a `connect()`.
-Video is tried once in a connection. `docs/protocol/ard.md` 29.4 and 29.5
-have every step, wait and reason.
+`.connected`, and the login counts as one of the three of a `connect()`. While
+the Mac cannot be reached it goes on trying, for about 45 seconds after the
+end of video, as long as Standard mode outlives a gap in the network. Video is
+not offered again, with one exception: when it had been on the screen for a
+minute or more and then stopped, the new connection offers it once more, and
+its login does not count. `docs/protocol/ard.md` 29.4 and 29.5 have every
+step, wait and reason.
 
 What it needs and does not do:
 
@@ -367,10 +371,10 @@ What it needs and does not do:
 
 **Not proved against a real Mac.** The waits, the rules for lost packets, the
 media's keys and the way back rest on `docs/protocol/ard.md` and were tested
-against a Mac that the tests play, over the loopback. Open above all:
-whether a Mac that has already sent rectangles takes the offer, whether it
-sends them again after video by itself, on request or only after a new
-connection, and how a real network treats the ports.
+against a Mac that the tests play, over the loopback. That the offer goes out
+only after the first picture, and that rectangles come back only in a new
+connection, was seen on one Mac (`docs/protocol/ard.md` 33.15). Open above
+all: a Mac with several displays, and how a real network treats the ports.
 
 ### Trying it against a real Mac
 

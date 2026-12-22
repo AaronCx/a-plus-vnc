@@ -61,8 +61,8 @@ struct ARDFailure: HostFailureReason, Equatable {
         /// The Standard session ended for a reason of ard.md 10 to 18: a
         /// limit, rectangles it cannot read, the watchdog (design 4.12).
         case session(String)
-        /// Video was on the screen, ended for this reason, and no rectangle
-        /// came in its place (29.5, row 95).
+        /// Video was offered, and there is none, or none any more: Standard
+        /// needs a new connection (29.5).
         case videoEnded(RemoteSessionMode.VideoFailure)
         /// The owner asked for a display that is upright where the one there
         /// is lies, or the other way round: a new connection (18.5).

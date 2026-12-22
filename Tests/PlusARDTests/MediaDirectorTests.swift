@@ -56,7 +56,7 @@ final class MediaDirectorTests: XCTestCase {
             let serverInit = ServerInit(width: 2_880, height: 1_800, pixelFormat: .bits32, name: "", announcedMajor: 3,
                                         announcedMinor: 889, agreedMinor: 8)
             return SessionContext(serverInit: serverInit, framebufferSize: size, format: .bits32,
-                                  encodings: ARDNumbers.videoEncodings, now: now, path: LoopbackKind.ipv4.path,
+                                  encodings: ARDNumbers.standardEncodings, now: now, path: LoopbackKind.ipv4.path,
                                   video: lane.screen)
         }
 
@@ -66,21 +66,21 @@ final class MediaDirectorTests: XCTestCase {
                                                          bytes: Chunk(Data(bytes), ledger: ledger).whole)))
         }
 
-        /// Displays of this many points, numbered from 1, the pixels at the
-        /// host scale one half.
-        func layout(_ points: (Int, Int)..., current: UInt32? = nil) -> [SessionEffect] {
+        /// Displays of this many points, numbered from `first`, the pixels at
+        /// the host scale one half.
+        func layout(_ points: (Int, Int)..., current: UInt32? = nil, first: UInt32 = 1) -> [SessionEffect] {
             func be16(_ value: Int) -> [UInt8] { [UInt8(value >> 8 & 0xff), UInt8(value & 0xff)] }
             func be32(_ value: UInt32) -> [UInt8] { [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: value >> $0) } }
             func f64(_ value: Double) -> [UInt8] {
                 (0..<8).map { UInt8(truncatingIfNeeded: value.bitPattern >> (56 - 8 * $0)) }
             }
-            let shown = current.map { [points[Int($0) - 1]] } ?? points
+            let shown = current.map { [points[Int($0 - first)]] } ?? points
             let (across, down) = (shown.reduce(0) { $0 + $1.0 }, shown.map(\.1).max()!)
             size = RemotePixelSize(width: across, height: down)
             var body = be16(5) + be16(across) + be16(down) + be16(across) + be16(down)
             body += be32(current ?? 0xffff_ffff) + be32(4) + be16(1)
             for (index, (width, height)) in points.enumerated() {
-                body += f64(2) + f64(0.5) + be32(UInt32(index + 1)) + be16(0) + be16(0) + be16(height) + be16(width)
+                body += f64(2) + f64(0.5) + be32(first + UInt32(index)) + be16(0) + be16(0) + be16(height) + be16(width)
                 body += be16(0) + be16(0) + be16(height) + be16(width) + be32(index == 0 ? 1 : 0)
                 body += [UInt8](repeating: 0, count: 16)
             }
@@ -155,8 +155,9 @@ final class MediaDirectorTests: XCTestCase {
         XCTAssertEqual(bench.director.stage, .probing)
         XCTAssertEqual(words(bench.session.pictureShown(bench.context)), [])
         let offer = bench.hear(.probed(.yes))
-        // 36 bytes, four keys of 46, and the proposals.
-        XCTAssertEqual(words(offer), ["offer \(36 + 4 * 46 + 90 + 170)"])
+        // The list with 1010, and right behind it the offer: 36 bytes, four
+        // keys of 46, and the proposals.
+        XCTAssertEqual(words(offer), ["list 14 from 1010", "offer \(36 + 4 * 46 + 90 + 170)"])
         XCTAssertEqual(bench.director.stage, .offered)
         XCTAssertEqual(words(bench.hear(.probed(.yes))), [], "a second word of the probe says nothing")
         XCTAssertEqual(words(bench.hear(.firstPacket)), [])
@@ -225,69 +226,143 @@ final class MediaDirectorTests: XCTestCase {
         XCTAssertEqual(Set(Reason.allCases.map(\.notice)).count, Reason.allCases.count, "a sentence for each")
     }
 
-    /// The end of video, the request and the timer of row 95 in one step, and
-    /// the end of video first of all.
-    func testTheWayBackAsksForRectanglesAtOnceAndGivesThemTwoSeconds() {
-        let bench = Bench()
-        bench.show()
-        let back = words(bench.hear(.failed(.stopped)))
-        XCTAssertEqual(back, ["mode Standard stopped", "cancel \(MediaDirector.Timer.nextRound)",
-                              "timer \(MediaDirector.Timer.rectangle) 2000", "send 3", "send 9",
-                              "timer \(StandardSession.Timer.watchdog) 10000"])
-        XCTAssertEqual(bench.lane.said, ["end"])
-        XCTAssertEqual(words(bench.hear(.failed(.stopped))), [], "once")
-        // A rectangle ends the wait.
-        let began = words(bench.session.pictureBegan(bench.context))
-        XCTAssertTrue(began.contains("cancel \(MediaDirector.Timer.rectangle)"))
-        XCTAssertEqual(words(bench.fire(MediaDirector.Timer.rectangle)), [])
-        XCTAssertEqual(bench.director.stage, .over)
-        // And no other offer is made, whatever comes.
-        XCTAssertEqual(offers(bench.layout((1_000, 600)) + bench.session.pictureShown(bench.context)), 0)
-        XCTAssertEqual(bench.memory.now.videoFailure, .stopped)
-    }
-
-    func testWithoutARectangleTheSessionEndsForAnotherOne() {
-        let bench = Bench()
-        bench.show()
-        _ = bench.hear(.failed(.unreadable))
-        XCTAssertEqual(words(bench.fire(MediaDirector.Timer.rectangle)),
-                       ["fail \(ARDFailure.Kind.videoEnded(.unreadable))"])
-    }
-
-    /// Before video was here: nothing is sent to a Mac that has said nothing,
-    /// and one that has said anything at all is asked for its rectangles.
-    func testAMacIsAskedForRectanglesOnlyWhenItHasSaidSomething() {
-        for (said, isAsked) in [([UInt8]?.none, false), (Self.answer, true), (MediaPlay.data(.nonsense), true),
-                                (MediaPlay.data(.withoutPicture), true),
-                                (MediaPlay(MediaPlay.Habits()).announcement, false)] {
+    /// 29.5: once an offer has left, every end is the end of the session, at
+    /// once and with nothing sent, whether the Mac has said something or not
+    /// and whether video was here or not. The sink hears nothing of it.
+    func testBehindAnOfferEveryEndEndsTheSessionAtOnce() {
+        for (failure, reason) in [(MediaReceiver.Failure.noAnswer, Reason.notOffered), (.stopped, .stopped),
+                                  (.unreadable, .unreadable)] {
+            for said in [[UInt8]?.none, Self.answer, MediaPlay.data(.nonsense), MediaPlay.data(.withoutPicture)] {
+                let bench = Bench()
+                bench.offer()
+                if let said { XCTAssertEqual(words(bench.announce(said)), []) }
+                XCTAssertEqual(words(bench.hear(.failed(failure))), ["fail \(ARDFailure.Kind.videoEnded(reason))"])
+                XCTAssertEqual(bench.memory.now.videoFailure, reason)
+                XCTAssertFalse(bench.memory.now.offersVideo)
+            }
             let bench = Bench()
-            bench.offer()
-            if let said { XCTAssertEqual(words(bench.announce(said)), []) }
-            let back = words(bench.hear(.failed(.noAnswer)))
-            XCTAssertEqual(back.contains("send 3"), isAsked, "\(said?.count ?? 0)")
-            XCTAssertEqual(back.contains("timer \(MediaDirector.Timer.rectangle) 2000"), isAsked)
+            bench.show()
+            XCTAssertNil(bench.memory.now.videoFailure)
+            XCTAssertEqual(words(bench.hear(.failed(failure))), ["fail \(ARDFailure.Kind.videoEnded(reason))"])
+            XCTAssertEqual(words(bench.hear(.failed(failure))), [], "once")
+            XCTAssertEqual(bench.lane.said, [])
+            // And no other offer is made, whatever comes before the link has
+            // closed.
+            XCTAssertEqual(offers(bench.layout((1_000, 600)) + bench.session.pictureShown(bench.context)), 0)
+            XCTAssertEqual(words(bench.announce(Self.answer)), [])
         }
-        let bench = Bench()
-        bench.offer()
-        _ = bench.hear(.firstPacket)
-        XCTAssertTrue(words(bench.hear(.failed(.noPicture))).contains("send 3"), "a valid packet is an answer")
     }
 
-    /// Row 54: one answer for the offer and four more. Behind that a Mac can
-    /// say it as often as it likes.
-    func testLateAnswersCountAndTheirNumberHasAnEnd() {
-        let bench = Bench()
-        XCTAssertEqual(words(bench.announce(Self.answer)), [], "before any offer")
-        bench.offer()
-        _ = bench.hear(.failed(.noAnswer))
-        XCTAssertEqual(bench.director.stage, .over)
-        for _ in 0..<5 {
-            XCTAssertTrue(words(bench.announce(Self.answer)).contains("send 3"))
-            // Another one while rectangles are waited for changes nothing.
-            _ = bench.session.pictureBegan(bench.context)
+    /// A picture is on its way to the sink before anybody hears of the first.
+    func testAPictureGoesAheadOfItsNews() throws {
+        let lane = Lane()
+        let tell: @Sendable (any Sendable) -> Void = { news in
+            lane.words.withLock { $0.append((news as? News).map { "\($0)" } ?? "?") }
+        }
+        guard case .pixels(let pixels) = ScriptedDecoder.pixels(width: 16, height: 16) else { return XCTFail("no pixels") }
+        let strips = [RemoteVideoPicture.Strip(pixels: pixels, firstRow: 0, rowCount: 16)]
+        let picture = try XCTUnwrap(RemoteVideoPicture(pixelWidth: 16, pixelHeight: 16, strips: strips, matrix: .itu709,
+                                                       timeStamp: 1, arrivalTime: 0))
+        for event in [.firstPacket, .picture(picture, isFirst: true), .picture(picture, isFirst: false),
+                      .failed(.stopped)] as [MediaReceiver.Event] {
+            MediaDirector.pass(event, to: lane.screen, tell)
+        }
+        XCTAssertEqual(lane.said, ["firstPacket", "picture", "firstPicture", "picture",
+                                   "\(News.failed(.stopped))"])
+    }
+
+    /// Before the offer there is no 1010 on any list, and the session goes on.
+    func testBeforeAnOfferTheSessionStaysStandard() {
+        for answer in [DecoderProbe.Answer.no(-1), .notNow(-2)] {
+            let bench = Bench()
+            bench.start()
+            _ = bench.session.pictureShown(bench.context)
+            let reason = answer == .no(-1) ? Reason.cannotDecode : .unavailable
+            XCTAssertEqual(words(bench.hear(.probed(answer))), ["mode Standard \(reason.rawValue)"])
+            XCTAssertFalse(bench.memory.now.offersVideo)
             XCTAssertEqual(bench.director.stage, .over)
         }
-        XCTAssertEqual(words(bench.announce(Self.answer)), [])
+    }
+
+    /// Row 99: only video that was on the screen for a minute, and stopped, may
+    /// be offered again in the next session.
+    func testOnlyVideoThatWorkedForAMinuteAndStoppedMayComeBack() {
+        for (failure, seconds, mayComeBack) in [
+            (MediaReceiver.Failure.stopped, 60, true), (.stopped, 59, false), (.stopped, 6_000, true),
+            (.flowEnded(.picture, .refused(65)), 60, true), (.unreadable, 6_000, false), (.newSizeNotShown, 6_000, false),
+            (.decoderUnavailable, 6_000, false), (.noCipher, 6_000, false),
+        ] as [(MediaReceiver.Failure, UInt64, Bool)] {
+            let bench = Bench()
+            bench.now = 1_000 * Self.second
+            bench.offer()
+            // Time in which there was no picture does not count.
+            bench.now += 4 * Self.second
+            _ = bench.hear(.firstPacket)
+            _ = bench.hear(.firstPicture)
+            bench.now += seconds * Self.second
+            _ = bench.hear(.failed(failure))
+            XCTAssertEqual(bench.memory.now.offersVideo, mayComeBack, "\(failure) after \(seconds) s")
+        }
+        // Another display does not begin the minute anew.
+        let bench = Bench()
+        bench.show()
+        bench.now += 55 * Self.second
+        XCTAssertEqual(offers(bench.layout((1_000, 600))), 1)
+        _ = bench.hear(.firstPicture)
+        bench.now += 5 * Self.second
+        _ = bench.hear(.failed(.stopped))
+        XCTAssertTrue(bench.memory.now.offersVideo)
+        // Without a picture there was nothing that worked.
+        let never = Bench()
+        never.offer()
+        never.now += 600 * Self.second
+        _ = never.hear(.failed(.stopped))
+        XCTAssertFalse(never.memory.now.offersVideo)
+    }
+
+    /// What ended the video of the connection before is told until video is here
+    /// again, and not after.
+    func testTheReasonIsForgottenWithTheFirstPicture() {
+        let bench = Bench()
+        bench.memory.change { $0.videoFailure = .stopped }
+        bench.offer()
+        XCTAssertEqual(bench.memory.now.videoFailure, .stopped)
+        _ = bench.hear(.firstPicture)
+        XCTAssertNil(bench.memory.now.videoFailure)
+    }
+
+    /// 20.7: a refusal ends the wait, for the first offer and for a later one,
+    /// and nothing else.
+    func testARefusalCountsWhileAnOfferIsWithoutItsPicture() {
+        let refusal = MediaPlay.data(.refusal)
+        let ended = ["fail \(ARDFailure.Kind.videoEnded(.notOffered))"]
+        let bench = Bench()
+        bench.start()
+        XCTAssertEqual(words(bench.announce(refusal)), [], "before any offer")
+        _ = bench.session.pictureShown(bench.context)
+        _ = bench.hear(.probed(.yes))
+        XCTAssertEqual(words(bench.announce(refusal)), ended)
+        let running = Bench()
+        running.show()
+        XCTAssertEqual(words(running.announce(refusal)), [])
+        XCTAssertEqual(running.director.stage, .showing)
+        XCTAssertEqual(offers(running.layout((1_000, 600))), 1)
+        XCTAssertEqual(words(running.announce(refusal)), ended)
+        // Row 54: behind one word for the offer and four more nothing is read.
+        let chatty = Bench()
+        chatty.offer()
+        for _ in 0..<5 { XCTAssertEqual(words(chatty.announce(MediaPlay.data(.nonsense))), []) }
+        XCTAssertEqual(words(chatty.announce(refusal)), [])
+        XCTAssertEqual(chatty.director.stage, .offered)
+    }
+
+    /// The Mac's ports in its first words come too late for the sockets, and
+    /// are no answer (20.1).
+    func testThePortsAreNoAnswer() {
+        let bench = Bench()
+        bench.offer()
+        for _ in 0..<20 { XCTAssertEqual(words(bench.announce(MediaPlay().announcement)), []) }
+        XCTAssertEqual(words(bench.announce(MediaPlay.data(.refusal))), ["fail \(ARDFailure.Kind.videoEnded(.notOffered))"])
     }
 
     func testAnOfferThatCannotBeMadeIsToldAsNotAvailable() {
@@ -296,7 +371,7 @@ final class MediaDirectorTests: XCTestCase {
         bench.start()
         _ = bench.session.pictureShown(bench.context)
         bench.lane.takesVideo.withLock { $0 = false }
-        XCTAssertEqual(words(bench.hear(.probed(.yes))).first, "mode Standard unavailable")
+        XCTAssertEqual(words(bench.hear(.probed(.yes))), ["mode Standard unavailable"], "and no list")
         // A proposal that is too long for the message.
         var limits = ARDLimits.standard
         limits.mediaProposalBytes = 100
@@ -305,34 +380,49 @@ final class MediaDirectorTests: XCTestCase {
         XCTAssertEqual(small.memory.now.videoFailure, .unavailable)
     }
 
-    // MARK: What rests during video
+    // MARK: What rests once video is offered
 
-    /// Row 41 and the watchdog count rectangles, of which video needs none;
-    /// both are back with the surface.
-    func testTheWatchdogAndRow41RestWhileVideoHasTheScreen() {
+    private static let unknown = SessionItem.dialect(.recordNote(.unknownEncoding(
+        RectHeader(x: 0, y: 0, width: 1, height: 1, encoding: 1_011))))
+
+    /// Row 41 and the watchdog count rectangles, and with 1010 on the list none
+    /// come: both rest from the first offer on, not only from its picture on.
+    func testTheWatchdogAndRow41RestFromTheFirstOfferOn() {
         let bench = Bench()
-        bench.offer()
-        // A layout before the first picture of video sets the watchdog going,
-        // and that picture calls it off.
-        bench.now += 5 * Self.second
         let watchdog = StandardSession.Timer.watchdog
-        XCTAssertTrue(words(bench.layout((1_440, 900))).contains("timer \(watchdog) 10000"))
-        XCTAssertTrue(words(bench.hear(.firstPicture)).contains("cancel \(watchdog)"))
-        XCTAssertEqual(words(bench.fire(watchdog)), [])
-        // A layout is still answered, and no picture is waited for.
+        bench.start()
+        _ = bench.session.pictureShown(bench.context)
+        // Something at the Mac brings a layout while the decoder is asked for,
+        // and the picture that would call the watchdog off comes too late.
         bench.now += 5 * Self.second
-        let armed = words(bench.layout((1_440, 900)))
-        XCTAssertTrue(armed.contains("send 3") && armed.contains("send 9"))
-        XCTAssertFalse(armed.contains { $0.hasPrefix("timer \(watchdog)") })
-        let unknown = SessionItem.dialect(.recordNote(.unknownEncoding(RectHeader(x: 0, y: 0, width: 1, height: 1,
-                                                                                  encoding: 1_011))))
-        for _ in 0..<10 { XCTAssertEqual(words(bench.session.framed(unknown, bench.context)), []) }
-        _ = bench.hear(.failed(.stopped))
-        for _ in 0..<2 { XCTAssertEqual(words(bench.session.framed(unknown, bench.context)), []) }
-        XCTAssertTrue(words(bench.session.framed(unknown, bench.context)).first?.hasPrefix("fail") == true)
+        XCTAssertTrue(words(bench.layout((1_440, 900))).contains("timer \(watchdog) 10000"))
+        for _ in 0..<2 { XCTAssertEqual(words(bench.session.framed(Self.unknown, bench.context)), []) }
+        XCTAssertEqual(words(bench.hear(.probed(.yes))).last, "cancel \(watchdog)")
+        for picture in [false, true] {
+            if picture { _ = bench.hear(.firstPicture) }
+            XCTAssertEqual(words(bench.fire(watchdog)), [])
+            // A layout is still answered, and no picture is waited for.
+            bench.now += 5 * Self.second
+            let armed = words(bench.layout((1_440, 900)))
+            XCTAssertTrue(armed.contains("send 3") && armed.contains("send 9"), "\(picture)")
+            XCTAssertFalse(armed.contains { $0.hasPrefix("timer \(watchdog)") }, "\(picture)")
+            for _ in 0..<10 { XCTAssertEqual(words(bench.session.framed(Self.unknown, bench.context)), [], "\(picture)") }
+        }
     }
 
-    // MARK: Another size
+    /// Where there will be no offer both count on.
+    func testTheyCountOnWhenVideoIsGivenUpBeforeTheOffer() {
+        let bench = Bench()
+        bench.start()
+        _ = bench.session.pictureShown(bench.context)
+        _ = bench.hear(.probed(.no(-1)))
+        bench.now += 5 * Self.second
+        XCTAssertTrue(words(bench.layout((1_440, 900))).contains("timer \(StandardSession.Timer.watchdog) 10000"))
+        for _ in 0..<2 { XCTAssertEqual(words(bench.session.framed(Self.unknown, bench.context)), []) }
+        XCTAssertTrue(words(bench.session.framed(Self.unknown, bench.context)).first?.hasPrefix("fail") == true)
+    }
+
+    // MARK: Another display
 
     /// Row 70: one offer at a time, one a second, and ten in a minute.
     func testNewSizesHaveTheirPace() {
@@ -357,9 +447,7 @@ final class MediaDirectorTests: XCTestCase {
             _ = bench.hear(.firstPicture)
         }
         bench.now += Self.second
-        XCTAssertEqual(words(bench.layout((700, 400))).filter { $0.hasPrefix("mode") || $0.hasPrefix("offer") },
-                       ["mode Standard stopped"])
-        XCTAssertEqual(bench.lane.said, ["end"])
+        XCTAssertEqual(words(bench.layout((700, 400))).last, "fail \(ARDFailure.Kind.videoEnded(.stopped))")
     }
 
     func testAMinuteLaterThereIsRoomForNewSizesAgain() {
@@ -384,11 +472,42 @@ final class MediaDirectorTests: XCTestCase {
         XCTAssertEqual(offers(bench.layout((1_440, 900), (1_000, 600), current: 2)), 1)
         _ = bench.hear(.firstPicture)
         XCTAssertEqual(bench.director.stage, .showing)
-        // On a display of the same size there is no second offer once video
-        // runs.
+    }
+
+    /// 27: whose video it is counts as much as its size.
+    func testAnotherDisplayOfTheSameSizeIsAnotherDisplay() {
+        let size = (1_440, 900)
+        let bench = Bench()
+        bench.show(size, size)
+        // The layout that answers the list with 1010, one after a change of
+        // user, one after another host scale: the same display.
+        for _ in 0..<3 {
+            bench.now += 5 * Self.second
+            XCTAssertEqual(offers(bench.layout(size, size, current: 1)), 0)
+        }
+        _ = bench.session.ownerRequested(.display(2), bench.context)
+        XCTAssertEqual(offers(bench.layout(size, size, current: 2)), 1, "chosen by us")
+        _ = bench.hear(.firstPicture)
         bench.now += 5 * Self.second
-        _ = bench.session.ownerRequested(.display(1), bench.context)
-        XCTAssertEqual(offers(bench.layout((1_000, 600), (1_000, 600), current: 1)), 0)
+        XCTAssertEqual(offers(bench.layout(size, size, current: 1)), 1, "chosen by somebody at the Mac")
+        _ = bench.hear(.firstPicture)
+        // A choice that brings the same display again needs none.
+        bench.now += 5 * Self.second
+        _ = bench.session.ownerRequested(.display(2), bench.context)
+        XCTAssertEqual(offers(bench.layout(size, size, current: 1)), 0)
+    }
+
+    /// The only display there is needs no name, and one that takes its place
+    /// has another number (33.11).
+    func testTheOnlyDisplayIsTheOneThatIsShown() {
+        let bench = Bench()
+        bench.show()
+        for (current, number, wanted) in [(1, 1, 0), (nil, 1, 0), (nil, 2, 1), (2, 2, 0)] as [(UInt32?, UInt32, Int)] {
+            bench.now += 5 * Self.second
+            XCTAssertEqual(offers(bench.layout((1_440, 900), current: current, first: number)), wanted,
+                           "\(number), named \(current != nil)")
+            _ = bench.hear(.firstPicture)
+        }
     }
 
     // MARK: A display of the owner's size

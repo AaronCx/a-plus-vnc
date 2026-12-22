@@ -23,10 +23,11 @@ final class StandardDialectTests: XCTestCase {
     private var units: [[UInt8]] = []
 
     private func framer(_ clipboard: PlusARDConfiguration.Clipboard = .off,
-                        size: RemotePixelSize = RemotePixelSize(width: 64, height: 48)) -> ServerMessageFramer {
+                        size: RemotePixelSize = RemotePixelSize(width: 64, height: 48),
+                        listed: [Int32] = ARDNumbers.standardEncodings) -> ServerMessageFramer {
         let dialect = StandardDialect.make(limits: .standard, rfbLimits: .standard, clipboard: clipboard)
         return ServerMessageFramer(format: .bits32, size: size,
-                                   listed: ListedExtensions(encodings: ARDNumbers.standardEncodings),
+                                   listed: ListedExtensions(encodings: listed),
                                    ledger: ledger, dialect: dialect)
     }
 
@@ -150,9 +151,24 @@ final class StandardDialectTests: XCTestCase {
 
     // MARK: In the framer
 
-    func testAMediaAnnouncementIsAUnitWhateverTheList() throws {
-        XCTAssertFalse(ARDNumbers.standardEncodings.contains(1010))
+    /// 10.3 and 29.5: until 1010 is on the list it is an encoding like any
+    /// other that nobody asked for, and from the list with it on it is read.
+    func testAMediaAnnouncementIsUnknownUntilItIsListed() throws {
         var framer = framer()
+        let header = Self.header(0, 0, 0, 0, 1010)
+        let update = Self.update(header + [0, 2, 7, 7])
+        XCTAssertEqual(try record(&framer, update).get(), [.note(.unknownEncoding(Self.rect(1010))), .fullRequest])
+        XCTAssertEqual(units, [])
+        framer.listed = ListedExtensions(encodings: ARDNumbers.videoEncodings)
+        XCTAssertEqual(try record(&framer, update).get(), [.unit(.rectangle(Self.rect(1010)), 4)])
+        XCTAssertEqual(units, [[0, 2, 7, 7]])
+        framer.listed = ListedExtensions(encodings: ARDNumbers.standardEncodings)
+        XCTAssertEqual(try record(&framer, update).get(), [.note(.unknownEncoding(Self.rect(1010))), .fullRequest])
+    }
+
+    func testAMediaAnnouncementIsAUnitBetweenRectangles() throws {
+        XCTAssertFalse(ARDNumbers.standardEncodings.contains(1010))
+        var framer = framer(listed: ARDNumbers.videoEncodings)
         let data: [UInt8] = [0, 5, 1, 2, 3, 4, 5]
         let out = try record(&framer, Self.update(Self.header(0, 0, 0, 0, 1010) + data)).get()
         // It owes no request, and the rectangle after it is found.
@@ -165,7 +181,7 @@ final class StandardDialectTests: XCTestCase {
     }
 
     func testAMediaAnnouncementOfTheLargestLengthRunsOverTwoRecords() throws {
-        var framer = framer()
+        var framer = framer(listed: ARDNumbers.videoEncodings)
         let whole = Self.update(Self.header(0, 0, 0, 0, 1010) + [0xff, 0xff] + [UInt8](repeating: 7, count: 65_535))
         XCTAssertEqual(try record(&framer, Array(whole[..<40_000])).get(), [])
         XCTAssertEqual(try record(&framer, Array(whole[40_000...])).get(), [.unit(.rectangle(Self.rect(1010)), 65_537)])

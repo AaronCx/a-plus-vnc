@@ -14,6 +14,8 @@ final class MediaPlay: @unchecked Sendable {
         case nonsense
         /// An answer without a block for the picture.
         case withoutPicture
+        /// It will not: two numbers in the place of an answer's (20.7).
+        case refusal
     }
 
     /// Set before the connection.
@@ -23,8 +25,6 @@ final class MediaPlay: @unchecked Sendable {
         var sendsVideo = true
         /// Protects its packets with keys that nobody has offered.
         var hasWrongKeys = false
-        /// Sends no rectangles any more once it has an offer.
-        var stopsRectangles = false
         /// How many offers it takes; the others get no answer and no video.
         var offersTaken = Int.max
         /// Where the client's identifiers come from: its proposals name them.
@@ -63,7 +63,6 @@ final class MediaPlay: @unchecked Sendable {
     static let films = [128: film, 192: Film.made(pictures: 600, groups: 8, bytes: 60, keyBytes: 200,
                                                   sets: CarriedStrips.tall.sets)]
 
-    var stopsRectangles: Bool { habits.stopsRectangles }
     /// How many offers have come, and whether two of them held the same keys.
     var offers: Int { locked { offered.count } }
     var hasSeenAKeyTwice: Bool {
@@ -88,10 +87,13 @@ final class MediaPlay: @unchecked Sendable {
         locked { clientPorts = ports }
     }
 
+    /// Where it sends from and listens. A real one has 5900 and 5901.
+    var ports: PerChannel<UInt16> { PerChannel { $0 == .picture ? fake.picture.port : fake.sound.port } }
+
     /// The data of 1010 that names the ports, 38 bytes (20.1).
     var announcement: [UInt8] {
         func port(_ port: UInt16) -> [UInt8] { [UInt8(port >> 8), UInt8(port & 0xff), 0, 0, 0, 1] }
-        return [0, 36, 0, 1, 0, 1, 0, 0, 0, 0] + port(fake.sound.port) + port(fake.picture.port)
+        return [0, 36, 0, 1, 0, 1, 0, 0, 0, 0] + port(ports.sound) + port(ports.picture)
             + [UInt8](repeating: 0, count: 16)
     }
 
@@ -146,6 +148,13 @@ final class MediaPlay: @unchecked Sendable {
         }
     }
 
+    /// The Mac stops at once when a client goes that had encoding 1010 on its
+    /// list (20.1).
+    func connectionEnded() { fake.end() }
+
+    /// Its packets are on their way to the client.
+    var isSending: Bool { fake.isSending }
+
     func stop() { fake.stop() }
 
     static func data(_ reply: Reply) -> [UInt8] {
@@ -156,6 +165,9 @@ final class MediaPlay: @unchecked Sendable {
         switch reply {
         case .answer: return MediaAnswerTests.answer(list(142), list(289))
         case .withoutPicture: return MediaAnswerTests.answer(list(142), [])
+        case .refusal:
+            // What stood behind the two numbers was not written down.
+            return [0, 18, 0, 3, 0, 1] + [UInt8](repeating: 0, count: 14)
         case .nonsense:
             var data = MediaAnswerTests.answer(list(142), list(289))
             // The sound's block says that it is longer than it is.

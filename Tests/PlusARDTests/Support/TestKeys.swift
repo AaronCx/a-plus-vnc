@@ -45,4 +45,6 @@ final class TestKey: @unchecked Sendable {
 
     /// One key of 2,048 bits for the whole run: making one takes a while.
     static let shared: TestKey = TestKey(bits: 2_048)!
+    /// For a Mac whose key has changed.
+    static let other: TestKey = TestKey(bits: 2_048)!
 }

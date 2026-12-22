@@ -8,9 +8,11 @@ import RemoteCore
 /// which is its length field.
 ///
 /// A number with a shape here is read whether it was listed or not: a Mac
-/// sends 1103, 1010 and 1011 unasked (12.1). 1101 is listed and has no
-/// shape: its layout is unknown (10.3, 33.9), so it meets the framer's rule
-/// for an unknown encoding, and the session driver counts it.
+/// sends 1103 and 1011 unasked (12.1). 1010 alone has to be on the list, on
+/// which it comes with the media offer (29.5). 1101 is listed and has no
+/// shape: its layout is unknown (10.3, 33.9). It, and 1010 before it is
+/// listed, meet the framer's rule for an unknown encoding, and the session
+/// driver counts them.
 enum StandardDialect {
     static func make(limits: ARDLimits, rfbLimits: RFBLimits, clipboard: PlusARDConfiguration.Clipboard) -> FramerDialect {
         // The basic session's: the status notice, the zlib picture, the
@@ -37,6 +39,7 @@ enum StandardDialect {
         for number in [Number.extraKeysyms, Number.inputSource, Number.hostModel, Number.mediaAnnouncement] {
             dialect.rectangles[number] = .lengthPrefixed(width: 2, head: 2, at: 0, bound: .field, delivery: extras)
         }
+        dialect.onlyWhenListed = [Number.mediaAnnouncement]
         dialect.rectangles[Number.pointerPlace] = .empty(delivery: .unit(maximum: 0, setsFramebufferSize: false))
         dialect.rectangles[Number.cursorShape] = .lengthPrefixed(width: 4, head: 8, at: 4, bound: shape,
                                                                  delivery: cursor)

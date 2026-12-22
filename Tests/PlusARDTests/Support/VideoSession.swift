@@ -5,9 +5,10 @@ import XCTest
 @testable import PlusRFB
 
 /// A whole client with High Performance on, against fake Macs with media: a
-/// new one for each connection it makes. The control stream runs in memory,
-/// or over TCP on the loopback behind a `LoopbackMac`; the media always runs
-/// over real UDP sockets on the loopback.
+/// new one for each connection it makes, or none where a test says that the
+/// network has no way to it. The control stream runs in memory, or over TCP on
+/// the loopback behind a `LoopbackMac`; the media always runs over real UDP
+/// sockets on the loopback.
 ///
 /// The waits are ten minutes long unless a test says otherwise, and the
 /// decoder is a scripted one, so that a machine without one can run it.
@@ -19,6 +20,7 @@ final class VideoSession {
         private var made: [FakeMac] = []
         private var opened: [MediaReceiver] = []
         private var probes = 0
+        private var tries = 0
 
         private func locked<R>(_ body: () -> R) -> R {
             lock.lock()
@@ -30,6 +32,16 @@ final class VideoSession {
         var receivers: [MediaReceiver] { locked { opened } }
         /// How often the decoder was asked for.
         var questions: Int { locked { probes } }
+        /// The connections that were begun, to a Mac or to nowhere.
+        var connections: Int { locked { tries } }
+
+        /// The number of the next one, from 0.
+        func next() -> Int {
+            locked {
+                defer { tries += 1 }
+                return tries
+            }
+        }
 
         func add(_ mac: FakeMac) { locked { made.append(mac) } }
 
@@ -51,13 +63,17 @@ final class VideoSession {
 
     /// `habits`: what the Mac of each connection does with offers, the last
     /// one again when they run out. `prepare`: anything else about that Mac,
-    /// with the number of the connection from 0.
+    /// with its number from 0. `makeMac`: the Mac itself, for one that is not
+    /// as it should be. `noWay`: how the connection of this number, counted
+    /// from 0 with those that reach no Mac, ends before it has begun.
     init(_ habits: MediaPlay.Habits..., limits: ARDLimits = .patient, screen: ScreenRecorder = ScreenRecorder(),
          path: RemoteStreamPath? = LoopbackKind.ipv4.path, proposals: MediaProposals? = MediaPlay.proposals,
          isOn: Bool = true, displaySize: RemotePixelSize? = nil, films: [Int: Film] = MediaPlay.films,
          answer: DecoderProbe.Answer = .yes, make: DecoderMaker? = nil,
          mode: PlusARDConfiguration.Mode = .automatic, options: RFBOptions = .patient,
-         prepare: @escaping @Sendable (FakeMac, Int) -> Void = { _, _ in }) {
+         prepare: @escaping @Sendable (FakeMac, Int) -> Void = { _, _ in },
+         makeMac: @escaping @Sendable (Int) -> FakeMac = { _ in FakeMac() },
+         noWay: @escaping @Sendable (Int) -> RemoteByteStreamEnd? = { _ in nil }) {
         self.screen = screen
         // A host of its own: the rest behind a session counts for each.
         Self.made += 1
@@ -67,14 +83,15 @@ final class VideoSession {
         decoder.answer { ScriptedDecoder.pixels($0) }
         let shared = self.shared
         let tools = MediaTools(loopbackCounts: true, wantedPorts: PerChannel { _ in 0 },
-                               probe: { told in
+                               macPorts: { shared.macs.last!.media!.ports }, probe: { told in
                                    shared.asked()
                                    told(answer)
                                }, makeDecoder: make ?? decoder.maker, opened: { shared.add($0) })
         let all = habits.isEmpty ? [MediaPlay.Habits()] : habits
         backend = PlusARDBackend(configuration: configuration, options: options, limits: limits, mediaTools: tools) {
+            if let end = noWay(shared.next()) { return DeadEnd(end) }
             let number = shared.macs.count
-            let mac = FakeMac()
+            let mac = makeMac(number)
             // 128 by 128 pixels.
             mac.points = (64, 64)
             mac.path = path
@@ -130,17 +147,21 @@ final class VideoSession {
     }
 
     /// Ends the session, and checks what holds for every one: the sink's
-    /// contract, that the Mac has no complaint, and that no socket and no
-    /// thread is left.
-    func finish(file: StaticString = #filePath, line: UInt = #line) {
+    /// contract, that the Mac has no complaint and has stopped its video by
+    /// itself, and that no socket and no thread is left. `detaches`: more than
+    /// one only where the connection that follows shows nothing of the last.
+    func finish(detaches: Int = 1, file: StaticString = #filePath, line: UInt = #line) {
         backend.disconnect()
         watcher.wait { watcher.end != nil }
         let count = screen.recorded.count
+        // As a real one does only when 1010 was on the client's list.
+        watcher.wait(seconds: 20) { !macs.contains { $0.media?.isSending == true } }
+        XCTAssertFalse(macs.contains { $0.media?.isSending == true }, "a Mac goes on sending", file: file, line: line)
         for mac in macs { mac.media?.stop() }
         XCTAssertEqual(screen.problems, [], file: file, line: line)
         XCTAssertEqual(macs.flatMap { $0.media?.problems ?? [] }, [], file: file, line: line)
         XCTAssertFalse(macs.contains { $0.media?.hasSeenAKeyTwice == true }, file: file, line: line)
-        XCTAssertEqual(screen.recorded.filter { $0 == .detach }.count, screen.recorded.contains(.attach) ? 1 : 0,
+        XCTAssertEqual(screen.recorded.filter { $0 == .detach }.count, screen.recorded.contains(.attach) ? detaches : 0,
                        file: file, line: line)
         XCTAssertEqual(screen.recorded.last, .detach, file: file, line: line)
         let ports = shared.receivers.flatMap { receiver in MediaChannel.allCases.map { receiver.localPort($0) } }
@@ -153,4 +174,22 @@ final class VideoSession {
             XCTAssertFalse(text.contains("127.0.0.1"), "an address: \(text)", file: file, line: line)
         }
     }
+}
+
+/// A connection that ends before it has begun: the network has no way to the
+/// Mac, or nothing listens there.
+final class DeadEnd: RemoteByteStream, Sendable {
+    let path: RemoteStreamPath? = nil
+    private let end: RemoteByteStreamEnd
+
+    init(_ end: RemoteByteStreamEnd) { self.end = end }
+
+    func start(queue: DispatchSerialQueue, handler: @escaping @Sendable (RemoteByteStreamEvent) -> Void) {
+        let end = self.end
+        queue.async { handler(.ended(end)) }
+    }
+
+    func receive(maximumLength: Int) {}
+    func send(_ bytes: Data) {}
+    func cancel() {}
 }

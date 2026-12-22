@@ -39,6 +39,43 @@ final class HighPerformanceTests: XCTestCase {
     /// The offers a Mac got.
     private func offers(_ mac: FakeMac) -> Int { mac.seen.filter { $0.first == 28 }.count }
     private func requests(_ mac: FakeMac) -> Int { mac.seen.filter { $0.first == 3 }.count }
+    /// The first eight bytes of every list it got in a record: how many
+    /// numbers, and the first of them.
+    private func lists(_ mac: FakeMac) -> [[UInt8]] { mac.seen.filter { $0.first == 2 }.map { Array($0.prefix(8)) } }
+    private static let standardList: [UInt8] = [2, 0, 0, 13, 0, 0, 0, 16]
+    private static let videoList: [UInt8] = [2, 0, 0, 14, 0, 0, 0x03, 0xf2]
+
+    /// The way back as it is after every offer (29.5): one more connection, in
+    /// which there is no word of video; the owner knows why, and hears of no
+    /// end; and what was on the screen stays until the new connection has a
+    /// picture.
+    private func assertTheWayBack(_ session: VideoSession, _ reason: Reason, _ sentence: String, _ name: String = "",
+                                  file: StaticString = #filePath, line: UInt = #line) {
+        session.wait(name, file: file, line: line) { session in
+            let calls = session.screen.recorded
+            return session.macs.count == 2 && calls[(calls.lastIndex(of: .attach) ?? 0)...].contains(.end)
+                && session.watcher.states == [.connecting, .connected, .connecting, .connected]
+        }
+        guard session.macs.count == 2 else { return }
+        XCTAssertEqual(session.watcher.modes.last, RemoteSessionMode(name: "Standard", isEncrypted: true, notice: sentence,
+                                                                     videoFailure: reason), name, file: file, line: line)
+        let calls = session.screen.recorded
+        XCTAssertEqual(calls.filter { $0 == .attach }.count, 2, name, file: file, line: line)
+        XCTAssertFalse(calls.contains(.detach) || calls.contains(.videoEnd), name, file: file, line: line)
+        // Between the last picture of the one and the first of the other the
+        // sink has heard nothing but whose it is.
+        if let last = calls.lastIndex(of: .video(128, 128)) {
+            XCTAssertEqual(calls[last + 1], .attach, name, file: file, line: line)
+        }
+        XCTAssertEqual(session.watcher.requests, 2, "\(name): asked once for each login", file: file, line: line)
+        XCTAssertEqual(lists(session.macs[1]), [Self.standardList], name, file: file, line: line)
+        // And it goes on, without another offer.
+        let updates = session.watcher.stats.updates
+        session.macs[1].paint()
+        session.wait(name, file: file, line: line) { $0.watcher.stats.updates > updates && $0.screen.isShowingSurface }
+        XCTAssertEqual(offers(session.macs[1]), 0, name, file: file, line: line)
+        XCTAssertEqual(session.macs.count, 2, name, file: file, line: line)
+    }
 
     // MARK: Over
 
@@ -56,14 +93,17 @@ final class HighPerformanceTests: XCTestCase {
         let first = try XCTUnwrap(calls.firstIndex(of: .video(128, 128)))
         XCTAssertTrue(calls[..<first].contains(.end))
         XCTAssertTrue(calls[first...].allSatisfy { $0 == .video(128, 128) })
-        // 1010 leads both lists; one offer, with the proposals that were
-        // handed in, behind the first request for a picture.
+        // The first list is Standard's. The one that 1010 leads comes behind
+        // the first request for a picture, and right behind it the one offer.
         let seen = session.mac.seen
-        let list = try XCTUnwrap(seen.first { $0.first == 2 })
-        XCTAssertEqual(Array(list[..<8]), [2, 0, 0, 14, 0, 0, 0x03, 0xf2])
+        XCTAssertEqual(lists(session.mac), [Self.standardList, Self.videoList])
         XCTAssertEqual(offers(session.mac), 1)
         let firstRequest = try XCTUnwrap(seen.firstIndex { $0.first == 3 })
-        XCTAssertGreaterThan(try XCTUnwrap(seen.firstIndex { $0.first == 28 }), firstRequest)
+        let secondList = try XCTUnwrap(seen.lastIndex { $0.first == 2 })
+        XCTAssertGreaterThan(secondList, firstRequest)
+        XCTAssertEqual(seen[secondList + 1].first, 28)
+        // The rest of the list is the same.
+        XCTAssertEqual(seen[secondList][8...], try XCTUnwrap(seen.first { $0.first == 2 })[4...])
         XCTAssertEqual(session.shared.questions, 1)
         XCTAssertEqual(session.macs.count, 1)
         session.finish()
@@ -135,7 +175,7 @@ final class HighPerformanceTests: XCTestCase {
         session.connect { $0.watcher.stats.updates > 0 && $0.watcher.isConnected }
         session.mac.paint()
         session.wait { $0.watcher.stats.updates > 1 }
-        XCTAssertEqual(session.mac.seen.first { $0.first == 2 }?.prefix(8), [2, 0, 0, 13, 0, 0, 0, 16])
+        XCTAssertEqual(lists(session.mac), [Self.standardList])
         XCTAssertEqual(offers(session.mac), 0)
         XCTAssertEqual(modes(session), ["Standard"])
         XCTAssertEqual(session.shared.receivers.count + session.shared.questions + session.screen.questions, 0)
@@ -154,7 +194,8 @@ final class HighPerformanceTests: XCTestCase {
     }
 
     /// Everything that says no before an offer: the reason, the sentence of
-    /// 29.4, no offer, no socket, and a session that goes on as it was.
+    /// 29.4, no offer, no 1010 on any list, no socket, and a session that goes
+    /// on as it was.
     func testEveryNoBeforeTheOfferIsToldAndChangesNothing() {
         let relay = RemoteStreamPath(address: LoopbackKind.ipv4.address, ownAddress: LoopbackKind.ipv4.address,
                                      usesProxy: true)
@@ -179,6 +220,7 @@ final class HighPerformanceTests: XCTestCase {
             session.mac.paint()
             session.wait(name) { $0.watcher.stats.updates > 1 && $0.screen.isShowingSurface }
             XCTAssertEqual(offers(session.mac), 0, name)
+            XCTAssertEqual(lists(session.mac), [Self.standardList], name)
             XCTAssertEqual(self.requests(session.mac), requests, "\(name): nothing is asked for again")
             XCTAssertEqual(session.shared.receivers.count, 0, name)
             XCTAssertEqual(session.macs.count, 1, name)
@@ -205,36 +247,54 @@ final class HighPerformanceTests: XCTestCase {
 
     // MARK: Back, before anything was shown
 
-    /// Row "did not answer": 5 seconds without an answer or a packet. The Mac
-    /// has said nothing, so it is not asked for anything either.
-    func testAMacThatDoesNotAnswerIsLeftAlone() {
-        let session = VideoSession(Self.habits { ($0.replies, $0.sendsVideo) = ([], false) },
-                                   limits: .impatient(\.mediaAnswerWait))
+    private let didNotOffer = "This Mac did not offer High Performance; using Standard"
+
+    /// Row "did not answer": 5 seconds without an answer that can be read and
+    /// has a picture in it, and without a packet. The Mac has 1010 on its list
+    /// and sends no rectangles any more, whether it has said anything or not.
+    func testAMacThatDoesNotAnswerIsConnectedToAgainWithoutVideo() {
+        for replies in [[], [MediaPlay.Reply.nonsense], [.withoutPicture]] {
+            let session = VideoSession(Self.habits { ($0.replies, $0.sendsVideo) = (replies, false) },
+                                       limits: .impatient(\.mediaAnswerWait))
+            session.connect("\(replies)") { $0.failure != nil }
+            assertTheWayBack(session, .notOffered, didNotOffer, "\(replies)")
+            XCTAssertEqual(offers(session.macs[0]), 1, "\(replies)")
+            XCTAssertFalse(session.screen.recorded.contains(.video(128, 128)), "\(replies)")
+            session.finish()
+        }
+    }
+
+    /// The Mac says that it will not (20.7). Nobody waits for the ten minutes
+    /// that this test gives it for an answer.
+    func testARefusalEndsTheWaitAtOnce() {
+        let session = VideoSession(Self.habits { ($0.replies, $0.sendsVideo) = ([.refusal], false) })
         session.connect { $0.failure != nil }
-        XCTAssertEqual(session.watcher.modes.last?.notice, "This Mac did not offer High Performance; using Standard")
-        XCTAssertEqual(session.failure, .notOffered)
-        let requests = requests(session.mac)
-        session.mac.paint()
-        session.wait { $0.watcher.stats.updates > 1 }
-        XCTAssertEqual(self.requests(session.mac), requests)
-        XCTAssertEqual(offers(session.mac), 1, "and it is not tried twice")
-        XCTAssertEqual(session.macs.count, 1)
-        XCTAssertFalse(session.screen.recorded.contains(.video(128, 128)))
+        assertTheWayBack(session, .notOffered, didNotOffer)
+        XCTAssertTrue(session.watcher.stats.notes.contains { $0.code == "media.over" && $0.detail == "notOffered: refused" })
         session.finish()
     }
 
-    /// An answer that cannot be read, or has no picture in it, is none for
-    /// the wait. But the Mac has done something, so it is asked for its
-    /// rectangles, which come.
-    func testAnAnswerThatIsNoneRunsIntoTheSameWait() {
-        for reply in [MediaPlay.Reply.nonsense, .withoutPicture] {
-            let session = VideoSession(Self.habits { ($0.replies, $0.sendsVideo) = ([reply], false) },
-                                       limits: .impatient(\.mediaAnswerWait))
-            session.connect("\(reply)") { $0.failure != nil && $0.codes.contains("media.rectangles") }
-            XCTAssertEqual(session.failure, .notOffered, "\(reply)")
-            XCTAssertEqual(session.macs.count, 1, "\(reply)")
-            session.finish()
-        }
+    /// The second offer is refused: the first picture of its display cannot
+    /// come any more.
+    func testARefusalOfAnotherDisplayEndsVideo() {
+        let session = VideoSession(Self.habits { $0.offersTaken = 1 })
+        session.connectWithVideo()
+        session.mac.sendLayoutAgain(points: (64, 96))
+        session.wait { $0.play.offers == 2 }
+        session.mac.announce(MediaPlay.data(.refusal))
+        assertTheWayBack(session, .notOffered, didNotOffer)
+        session.finish()
+    }
+
+    /// One that comes when nothing is waited for refuses nothing.
+    func testARefusalWhileVideoRunsIsPassedOver() {
+        let session = VideoSession()
+        session.connectWithVideo()
+        session.mac.announce(MediaPlay.data(.refusal))
+        session.wait { $0.watcher.stats.notes.contains { $0.detail.hasPrefix("refused") } }
+        session.watch()
+        XCTAssertTrue(session.isVideoOn)
+        session.finish()
     }
 
     /// Packets under our keys count for more than an answer that cannot be
@@ -251,12 +311,8 @@ final class HighPerformanceTests: XCTestCase {
     /// Row "answered, and no packet came".
     func testAnAnswerWithoutPacketsSaysThatThePortsAreClosed() {
         let session = VideoSession(Self.habits { $0.sendsVideo = false }, limits: .impatient(\.firstMediaPacketWait))
-        session.connect { $0.failure != nil && $0.codes.contains("media.rectangles") }
-        XCTAssertEqual(session.failure, .portsClosed)
-        XCTAssertEqual(session.watcher.modes.last?.notice,
-                       "High Performance needs UDP ports 5900 and 5901; using Standard")
-        XCTAssertEqual(session.macs.count, 1)
-        XCTAssertFalse(session.screen.recorded.contains(.videoEnd))
+        session.connect { $0.failure != nil }
+        assertTheWayBack(session, .portsClosed, "High Performance needs UDP ports 5900 and 5901; using Standard")
         session.finish()
     }
 
@@ -265,12 +321,10 @@ final class HighPerformanceTests: XCTestCase {
         // Long enough that some have come when it is over.
         let session = VideoSession(Self.habits { $0.hasWrongKeys = true },
                                    limits: Self.limits(\.firstMediaPacketWait, seconds: 2))
-        session.connect { $0.failure != nil && $0.codes.contains("media.rectangles") }
-        XCTAssertEqual(session.failure, .protocolChanged)
-        XCTAssertEqual(session.watcher.modes.last?.notice,
-                       "High Performance did not start (protocol change); using Standard")
+        session.connect { $0.failure != nil }
+        assertTheWayBack(session, .protocolChanged, "High Performance did not start (protocol change); using Standard")
         // It hears us no better than we it: that is what was arranged.
-        session.play.stop()
+        for mac in session.macs { mac.media?.stop() }
         session.backend.disconnect()
         session.watcher.wait { session.watcher.end != nil }
         XCTAssertEqual(session.screen.problems, [])
@@ -280,9 +334,8 @@ final class HighPerformanceTests: XCTestCase {
     func testPacketsWithoutAPictureCannotBeRead() {
         let session = VideoSession(limits: .impatient(\.firstVideoPictureWait))
         session.decoder.answer(nil)
-        session.connect { $0.failure != nil && $0.codes.contains("media.rectangles") }
-        XCTAssertEqual(session.failure, .unreadable)
-        XCTAssertEqual(session.watcher.modes.last?.notice, "High Performance video could not be read; using Standard")
+        session.connect { $0.failure != nil }
+        assertTheWayBack(session, .unreadable, "High Performance video could not be read; using Standard")
         XCTAssertFalse(session.screen.recorded.contains(.video(128, 128)))
         session.decoder.finishAll()
         session.finish()
@@ -290,46 +343,33 @@ final class HighPerformanceTests: XCTestCase {
 
     /// The two rows about this device, found out only when video is here.
     func testADecoderThatIsMissingAfterAllIsToldAsWhatItIs() {
-        for (status, reason) in [(kVTCouldNotFindVideoDecoderErr, Reason.cannotDecode),
-                                 (kVTVideoDecoderNotAvailableNowErr, .unavailable)] {
+        for (status, reason, sentence) in [
+            (kVTCouldNotFindVideoDecoderErr, Reason.cannotDecode,
+             "This device cannot decode High Performance video; using Standard"),
+            (kVTVideoDecoderNotAvailableNowErr, .unavailable,
+             "High Performance is not available at the moment; using Standard"),
+        ] {
             let session = VideoSession()
             session.decoder.refuse(status, status, status, status, status, status, status, status)
-            session.connect("\(status)") { $0.failure != nil && $0.codes.contains("media.rectangles") }
-            XCTAssertEqual(session.failure, reason, "\(status)")
+            session.connect("\(status)") { $0.failure != nil }
+            assertTheWayBack(session, reason, sentence, "\(status)")
             session.finish()
         }
     }
 
     // MARK: Back from video
 
-    /// Row "worked and stopped", with a Mac that sends rectangles when it is
-    /// asked: the surface comes back whole, in one step, and the session goes
-    /// on.
-    func testVideoThatStopsGivesWayToTheRectangles() throws {
+    /// Row "worked and stopped". The old surface has a picture in it that came
+    /// during video; nobody sees that one, nor the old one behind the video,
+    /// when the last picture of video goes.
+    func testVideoThatStopsGivesWayToAConnectionWithoutIt() {
         let session = VideoSession(limits: Self.limits(\.mediaSilenceWait, seconds: 3))
         session.connectWithVideo()
-        // What the surface holds by then is not what it held before video.
         session.mac.paint()
         session.watch()
-        let requests = requests(session.mac)
-        let automatic = session.mac.automaticUpdates
         session.play.fake.change { $0.isSilent = { _ in true } }
-        session.wait { $0.failure != nil && $0.screen.isShowingSurface }
-        XCTAssertEqual(session.failure, .stopped)
-        XCTAssertEqual(session.watcher.modes.last?.notice, "High Performance stopped; using Standard")
+        assertTheWayBack(session, .stopped, "High Performance stopped; using Standard")
         XCTAssertEqual(modes(session), ["Standard", "High Performance", "Standard: stopped"])
-        // A request for everything and automatic updates, once.
-        XCTAssertEqual(self.requests(session.mac), requests + 1)
-        XCTAssertEqual(session.mac.automaticUpdates, automatic + 1)
-        let calls = session.screen.recorded
-        let end = try XCTUnwrap(calls.firstIndex(of: .videoEnd))
-        XCTAssertEqual(calls[end - 1], .video(128, 128))
-        XCTAssertEqual(Array(calls[end...].prefix(3)), [.videoEnd, .update(0, 0, 64, 64), .end])
-        // And on, with no second try.
-        session.mac.paint()
-        session.wait { $0.screen.recorded.filter { $0 == .end }.count > calls.filter { $0 == .end }.count }
-        XCTAssertEqual(offers(session.mac), 1)
-        XCTAssertEqual(session.macs.count, 1)
         session.finish()
     }
 
@@ -338,81 +378,20 @@ final class HighPerformanceTests: XCTestCase {
         let session = VideoSession(limits: Self.limits(\.undecodedWait, seconds: 1))
         session.connectWithVideo()
         session.decoder.answer { _ in .failed(-12_909) }
-        session.wait { $0.failure != nil && $0.screen.isShowingSurface }
-        XCTAssertEqual(session.failure, .unreadable)
-        XCTAssertEqual(session.watcher.modes.last?.notice, "High Performance video could not be read; using Standard")
+        assertTheWayBack(session, .unreadable, "High Performance video could not be read; using Standard")
         session.finish()
     }
 
-    /// The same with a Mac that sends none any more: a new connection in
-    /// which there is no word of video, and the last picture on the screen
-    /// until the new one is whole.
-    func testWithoutRectanglesTheClientConnectsAgainAndKeepsThePicture() throws {
-        var limits = Self.limits(\.mediaSilenceWait, seconds: 3)
-        limits.rectangleAfterVideoWait = 100_000_000
-        let session = VideoSession(Self.habits { $0.stopsRectangles = true }, limits: limits)
-        session.connectWithVideo()
-        session.play.fake.change { $0.isSilent = { _ in true } }
-        session.wait { $0.macs.count == 2 && $0.screen.isShowingSurface }
-        XCTAssertEqual(session.failure, .stopped)
-        XCTAssertEqual(session.watcher.modes.last?.notice, "High Performance stopped; using Standard")
-        // From the last picture of video to the first update of the new
-        // connection the sink has heard nothing but whose it is.
-        let calls = session.screen.recorded
-        let last = try XCTUnwrap(calls.lastIndex(of: .video(128, 128)))
-        XCTAssertEqual(calls[last + 1], .attach)
-        XCTAssertFalse(calls.contains(.videoEnd))
-        XCTAssertFalse(calls.contains(.detach))
-        session.wait { $0.watcher.states.filter { $0 == .connected }.count == 2 }
-        XCTAssertEqual(session.watcher.requests, 2, "the owner is asked once for each login")
-        // Neither 1010 nor an offer.
-        let second = session.macs[1]
-        XCTAssertEqual(second.seen.first { $0.first == 2 }?.prefix(8), [2, 0, 0, 13, 0, 0, 0, 16])
-        second.paint()
-        session.wait { $0.watcher.stats.updates > 2 }
-        XCTAssertEqual(offers(second), 0)
-        session.finish()
-    }
-
-    /// A Mac that has agreed and stopped its rectangles, and whose video
-    /// never came: nobody would see that the screen stands still for good.
-    func testAMacThatHasSwitchedWithoutUsIsConnectedToAgain() {
-        var limits = ARDLimits.impatient(\.firstMediaPacketWait)
-        limits.rectangleAfterVideoWait = 100_000_000
-        let session = VideoSession(Self.habits { ($0.stopsRectangles, $0.sendsVideo) = (true, false) }, limits: limits)
-        session.connect { $0.macs.count == 2 && $0.watcher.states.last == .connected && $0.screen.shown != .nothing }
-        XCTAssertEqual(session.failure, .portsClosed)
-        XCTAssertEqual(offers(session.macs[1]), 0)
-        session.finish()
-    }
-
-    /// The Mac's answer comes when the client has given up. Its rectangles
-    /// may have stopped with it.
-    func testALateAnswerIsFollowedByAQuestionForRectangles() {
-        let session = VideoSession(Self.habits { ($0.replies, $0.sendsVideo) = ([], false) },
-                                   limits: .impatient(\.mediaAnswerWait))
-        session.connect { $0.failure == .notOffered }
-        let requests = requests(session.mac)
-        session.mac.announce(MediaPlay.data(.answer))
-        session.wait { $0.codes.contains("media.rectangles") }
-        XCTAssertEqual(self.requests(session.mac), requests + 1)
-        XCTAssertEqual(session.macs.count, 1)
-        XCTAssertEqual(session.shared.receivers.count, 1)
-        session.finish()
-    }
-
-    /// The logins a client makes have an end: three, those behind video
+    /// The logins a client makes have an end: three, the one behind video
     /// included.
     func testTheEndOfVideoIsALoginLikeAnyOther() {
-        var limits = ARDLimits.impatient(\.firstMediaPacketWait)
-        limits.rectangleAfterVideoWait = 100_000_000
-        limits.firstPictureWait = 100_000_000
-        let session = VideoSession(Self.habits { ($0.stopsRectangles, $0.sendsVideo) = (true, false) }, limits: limits,
-                                   prepare: { mac, number in if number > 0 { mac.sendsRectangles(false) } })
+        let session = VideoSession(Self.habits { $0.sendsVideo = false }, limits: .impatient(\.firstMediaPacketWait),
+                                   makeMac: { FakeMac(fault: $0 > 0 ? .garbageAfterPicture : .none) })
         session.connect { $0.watcher.end != nil }
         XCTAssertEqual(session.macs.count, 3, "Standard, Standard without video, and the basic session")
         XCTAssertNotNil(session.watcher.end ?? nil)
-        for mac in session.macs { mac.media?.stop() }
+        // The basic session follows a broken one, as ever, not video.
+        session.finish(detaches: 2)
     }
 
     // MARK: The brake, the watchdog and row 41 during video
@@ -422,9 +401,9 @@ final class HighPerformanceTests: XCTestCase {
     func testLayoutsWithoutRectanglesDoNotEndAGoodVideoSession() {
         var limits = ARDLimits.patient
         limits.armWatchdog = 50_000_000
-        let session = VideoSession(Self.habits { $0.stopsRectangles = true }, limits: limits)
-        // Until video is there the watchdog runs, with a Mac that has stopped
-        // its rectangles; nothing is owed one then.
+        // The Mac answers the list that comes with the offer with a layout, so
+        // the watchdog would have its first chance before video is there.
+        let session = VideoSession(limits: limits)
         session.connectWithVideo()
         let armed = session.mac.automaticUpdates
         for _ in 0..<4 { session.mac.sendLayoutAgain() }
@@ -467,6 +446,24 @@ final class HighPerformanceTests: XCTestCase {
         XCTAssertTrue(session.backend.chooseDisplay(7))
         session.wait { $0.screen.shown == .video(width: 128, height: 128) }
         XCTAssertEqual(session.play.offers, 3)
+        // Only the first offer of a connection brings a list.
+        XCTAssertEqual(lists(session.mac), [Self.standardList, Self.videoList])
+        session.finish()
+    }
+
+    /// 27: the size of the video says nothing about whose it is, and this Mac
+    /// has ended its video with the display it was of.
+    func testAnotherDisplayOfTheSameSizeGetsAnOfferOfItsOwnToo() {
+        let session = VideoSession(prepare: { mac, _ in mac.displays = 2 })
+        session.connectWithVideo()
+        for (number, display) in [8, 7].enumerated() as EnumeratedSequence<[UInt32]> {
+            XCTAssertTrue(session.backend.chooseDisplay(display))
+            session.wait("\(display)") { $0.play.offers == number + 2 }
+            session.wait("\(display)") { $0.codes.filter { $0 == "media.picture" }.count == number + 2 }
+            session.watch()
+        }
+        XCTAssertEqual(session.macs.count, 1)
+        XCTAssertEqual(modes(session), ["Standard", "High Performance"])
         session.finish()
     }
 
@@ -487,12 +484,8 @@ final class HighPerformanceTests: XCTestCase {
         session.connectWithVideo()
         session.waitUntilTheMacHearsUs()
         session.mac.sendLayoutAgain(points: (64, 96))
-        session.wait { $0.failure != nil && $0.screen.isShowingSurface }
-        XCTAssertEqual(session.failure, .unreadable)
-        XCTAssertEqual(session.play.offers, 2)
-        // The surface has had its new size for a while; the sink hears of it
-        // now.
-        XCTAssertEqual(session.screen.shown, .surface(width: 64, height: 96, shade: 0x42))
+        assertTheWayBack(session, .unreadable, "High Performance video could not be read; using Standard")
+        XCTAssertEqual(session.macs[0].media?.offers, 2)
         session.finish()
     }
 
@@ -506,6 +499,19 @@ final class HighPerformanceTests: XCTestCase {
         XCTAssertTrue(session.backend.chooseDisplay(nil))
         session.wait { $0.watcher.modes.last?.notice == "The Mac did not switch displays" }
         XCTAssertEqual(session.watcher.modes.last?.name, "High Performance")
+        session.finish()
+    }
+
+    /// The same Mac, which has ended its video all the same: from the end of
+    /// row 80's time on its silence counts again.
+    func testAfterAChoiceTheMacIgnoresVideoThatStopsIsNoticed() {
+        var limits = Self.limits(\.mediaSilenceWait, seconds: 3)
+        limits.displayAnswerWait = 100_000_000
+        let session = VideoSession(limits: limits, prepare: { mac, _ in mac.displays = 2 })
+        session.connectWithVideo()
+        XCTAssertTrue(session.backend.chooseDisplay(nil))
+        session.wait { $0.watcher.modes.last?.notice == "The Mac did not switch displays" }
+        assertTheWayBack(session, .stopped, "High Performance stopped; using Standard")
         session.finish()
     }
 
@@ -578,15 +584,45 @@ final class HighPerformanceTests: XCTestCase {
         session.finish()
     }
 
+    /// The same once more, and video stops behind it: its silence counts.
+    func testAfterARequestTheMacIgnoresVideoThatStopsIsNoticed() {
+        var limits = Self.limits(\.mediaSilenceWait, seconds: 3)
+        limits.displayRequestWait = 100_000_000
+        let session = VideoSession(limits: limits, prepare: { mac, _ in mac.makesDisplays = false })
+        session.connectWithVideo()
+        XCTAssertTrue(session.backend.askForDisplay(Self.tall))
+        session.wait { $0.watcher.modes.last?.notice == "The Mac did not change its display" }
+        session.play.fake.change { $0.isSilent = { _ in true } }
+        session.wait { $0.failure == .stopped }
+        session.finish()
+    }
+
+    /// 29.5 and row 81: a session with a display of its own whose video ends
+    /// asks for that display once more, in the one connection that follows,
+    /// and stays there.
+    func testADisplayOfItsOwnAndNoVideoMakeNoLoop() {
+        let session = VideoSession(Self.habits { $0.sendsVideo = false }, limits: .impatient(\.firstMediaPacketWait),
+                                   displaySize: Self.tall)
+        session.connect { $0.failure != nil }
+        assertTheWayBack(session, .portsClosed, "High Performance needs UDP ports 5900 and 5901; using Standard")
+        XCTAssertEqual(session.macs.map { $0.seen.filter { $0.first == 29 }.count }, [1, 1])
+        guard case .surface(width: 64, height: 96, _) = session.screen.shown else {
+            return XCTFail("\(session.screen.shown)")
+        }
+        session.finish()
+    }
+
     /// What the person had chosen is asked for again behind a reconnect.
     func testTheChosenDisplayIsAskedForAgain() {
-        var limits = Self.limits(\.mediaSilenceWait, seconds: 3)
-        limits.rectangleAfterVideoWait = 100_000_000
-        let session = VideoSession(Self.habits { $0.stopsRectangles = true }, limits: limits,
+        let session = VideoSession(limits: Self.limits(\.mediaSilenceWait, seconds: 3),
                                    prepare: { mac, _ in mac.displays = 2 })
         session.connectWithVideo()
         XCTAssertTrue(session.backend.chooseDisplay(8))
+        // Video of that display is here: before, another wait would run.
+        session.wait { $0.codes.filter { $0 == "media.picture" }.count == 2 }
+        session.play.fake.change { $0.isSilent = { _ in true } }
         session.wait { $0.macs.count == 2 && $0.watcher.states.filter { $0 == .connected }.count == 2 }
+        guard session.macs.count == 2 else { return session.finish() }
         session.wait { $0.watcher.displays.last?.1 == 8 }
         XCTAssertEqual(session.macs[1].seen.filter { $0.first == 13 }.last, [13, 0, 0, 0, 0, 0, 0, 8])
         session.finish()
@@ -620,21 +656,4 @@ final class HighPerformanceTests: XCTestCase {
         }
     }
 
-    /// Between the end of video and the first rectangle, and while it
-    /// connects again: the old source is let go of all the same.
-    func testClosingOnTheWayBackDetachesThePictureThatWasKept() {
-        for rest in [0, 60_000] {
-            var limits = Self.limits(\.mediaSilenceWait, seconds: 3)
-            limits.rectangleAfterVideoWait = rest == 0 ? 600_000_000_000 : 100_000_000
-            var options = RFBOptions.patient
-            options.limits.macRestMilliseconds = rest
-            let session = VideoSession(Self.habits { $0.stopsRectangles = true }, limits: limits, options: options)
-            session.connectWithVideo()
-            session.play.fake.change { $0.isSilent = { _ in true } }
-            session.wait { $0.failure != nil && (rest == 0 || $0.watcher.states.last == .connecting) }
-            XCTAssertEqual(session.macs.count, 1)
-            XCTAssertTrue(session.screen.isShowingVideo, "the last picture is still there")
-            session.finish()
-        }
-    }
 }
