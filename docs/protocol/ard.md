@@ -111,6 +111,9 @@ sentence that introduces a list or a table covers the whole of it too.
   version was not read on 2026-12-13; on 2026-12-16 it ran macOS 27.3. Where
   one of them stands beside the write-up, both say the same. Where they
   differ, the text says so, and these notes follow the bytes.
+- `[RFC 3711, section N]` and `[RFC 3550, section N]`: allowed on 2026-12-13
+  too, read for section 22 on 2026-12-22. `[RFC 7798, section N]`: the same,
+  read so far only where a recording is set beside it, in section 23.
 - "rfb.md, section 15.3" is a section of that file. A bare "section 4.2" is a
   section of this one.
 - "E5" is an experiment of section 35.2 and "Q5" a question of section 35.1. A
@@ -4916,17 +4919,37 @@ called a label:
 | 0 | encryption of RTP packets | 32 |
 | 1 | tag of RTP packets | 20 |
 | 2 | salt of RTP packets | 14 |
-| 3, 4, 5 | the same three for RTCP packets. The write-up says only that these labels belong to RTCP; that they follow the same order is [inferred] | 32, 20, 14 [inferred] |
+| 3, 4, 5 | the same three for RTCP packets, in the same order. The write-up says only that these labels belong to RTCP | 32, 20, 14 |
+
+[write-up, section 10.5, for the first three; RFC 3711, sections 4.3.1, 4.3.2
+and 5.2, for the order of the others and the 20 and 14 bytes; own capture,
+2026-12-22, Apple's viewer in a High Performance session, for all six (section
+22.8), the 32 of label 3 among them, which the RFC says only by giving both
+kinds of packet one cipher (section 3.4)]
 
 The derivation runs AES in counter mode under the master key, with the label
 combined by exclusive-or into the counter block. (seen) [write-up, section
 10.5]
 
-**Waits for RFC 3711**, and for whichever document adds 256-bit keys to it: at
-which byte the label goes in, and whether anything else goes in with it. The
-write-up leaves this out. The derivation has no test vector here for the same
-reason. A wrong guess shows itself at once: no packet passes its check.
-(section 36) [write-up, section 10.5]
+| Bytes of the block | Content |
+|---|---|
+| 0 to 6 | master salt bytes 0 to 6 |
+| 7 | master salt byte 7, exclusive-or the label |
+| 8 to 13 | master salt bytes 8 to 13 |
+| 14 and 15 | zero at the start, one more for every further 16 bytes of the key |
+
+The derived key is the first 32, 20 or 14 bytes that come out when zeros are
+encrypted. The rule is the same for master keys of 128, 192 and 256 bits.
+[RFC 3711, sections 4.3.1 and 4.3.3; inferred for the table; scratch check,
+2026-12-22: the same rule with a 128-bit key gives the derived keys of that
+RFC's appendix B.3]
+
+The RFC can also mix the packet's number into bytes 8 to 13, so that the keys
+change every so many packets. That needs a rate both ends agree on. The
+default is none, and a Mac's packets opened with it: six keys, derived once
+(section 22.8). [RFC 3711, sections 4.3.1 and 5.3, for the rate and its
+default; own capture, 2026-12-22, Apple's viewer in a High Performance
+session]
 
 ### 22.3 The counter block of one packet
 
@@ -4943,18 +4966,33 @@ zero. (seen) [write-up, section 10.5]
 | 12 and 13 | salt bytes 12 and 13, exclusive-or the sequence number |
 | 14 and 15 | zero at the start, one more for every further 16 bytes of the packet |
 
-[write-up, section 10.5, for the formula; inferred for the table; scratch
-check, 2026-12-13: formula and table give the same block]
+[write-up, section 10.5, for the formula; RFC 3711, section 4.1.1, which has
+the same one; inferred for the table; scratch check, 2026-12-13: formula and
+table give the same block]
 
-Only the part after the RTP header is encrypted. Where the header ends when it
-has optional parts waits for the RTP standard. (section 36) [write-up, section
-10.5]
+Only the part after the RTP header is encrypted, padding at its end included.
+The header is 12 bytes long, and longer by two optional parts, which stay
+readable: [write-up, section 10.5; RFC 3711, section 3.1; RFC 3550, sections
+5.1 and 5.3.1]
+
+| Part | Present when | Bytes |
+|---|---|---|
+| contributing sources | the low 4 bits of byte 0 are not 0 | 4 for each one these bits count |
+| header extension, behind them | bit `10` of byte 0 is set | 4, and 4 more for each one counted by the big-endian number in the last 2 of those 4 |
+
+The sequence number stands at bytes 2 and 3 and the source identifier at bytes
+8 to 11, both big-endian. The two high bits of byte 0 hold the version, which
+is 2; a packet with another one is no packet we know how to read, and is
+dropped before its tag is computed. RTCP packets have the same two bits in the
+same place, and the same rule. [RFC 3550, sections 5.1 and 6.4.1; our choice
+for dropping]
 
 CommonCrypto does this with mode CTR, its big-endian option, no padding, and
-the block as the initialisation vector. CryptoKit's interface has no counter
-mode. [Apple SDK header, `CommonCryptor.h`, lines 654, 685 and 691 to 753;
-Apple SDK header, the CryptoKit Swift interface; scratch check, 2026-12-13:
-CTR mode and block-by-block ECB give the same bytes]
+the block as the initialisation vector. In this mode it may write the result
+over its input, so a packet is opened where it lies. CryptoKit's interface has
+no counter mode. [Apple SDK header, `CommonCryptor.h`, lines 383 to 388, 654,
+685 and 691 to 753; Apple SDK header, the CryptoKit Swift interface; scratch
+check, 2026-12-13: CTR mode and block-by-block ECB give the same bytes]
 
 `CCCryptorReset` gives a cryptor a new counter block and keeps its key, so one
 cryptor per flow and direction could serve all packets. Apple's header is of
@@ -4968,11 +5006,14 @@ tried. [Apple SDK header, `CommonCryptor.h`, lines 528 to 552; scratch check,
 
 The last 10 bytes of a protected RTP packet are the tag: the first 10 bytes of
 HMAC-SHA1, under the derived tag key, over the packet without its tag,
-followed by the rollover count as 4 bytes. (seen) [write-up, section 10.5 and
-appendix C.6]
+followed by the rollover count as 4 bytes, big-endian. (seen) [write-up,
+section 10.5 and appendix C.6; RFC 3711, sections 4.2 and 5.2, which has the
+same]
 
 The client checks the tag first and decrypts only what passed. It compares all
-10 bytes whatever the first ones are. A packet that fails is dropped without a
+10 bytes whatever the first ones are, with `timingsafe_bcmp`, as Apple's
+header for the HMAC asks. [RFC 3711, section 3.3; Apple SDK header,
+`CommonHMAC.h`, lines 116 to 119] A packet that fails is dropped without a
 word; one failure, or many, never closes the control stream. [our choice;
 write-up, section 12, for dropping without closing]
 
@@ -4982,39 +5023,113 @@ The rollover count is not in the packet. The receiver keeps one for each
 source identifier, beside the highest sequence number it has accepted from
 that source. (stated) [write-up, sections 10.4 and 10.5]
 
-For each packet the client takes the count that brings the 48-bit number
-(count, then sequence number) nearest to the highest one accepted, checks the
-tag with it, and only then moves its own state. Repeated packets, and packets
-older than the window of section 32, row 61, are dropped. The exact rule of
-the standard waits. (section 36) [our choice; write-up, section 10.5, for
-dropping repeats]
+The two together are the packet's place, a number of 48 bits: the count, then
+the sequence number. For each packet the client takes the count that brings
+the place nearest to the newest one accepted, checks the tag with it, and only
+then moves its own state. An older place never moves the newest one back.
+[RFC 3711, sections 3.3 and 3.3.1; write-up, section 10.5]
 
-The first count of a new source is 0. (E39) [inferred: the client is there
-from the first packet]
+Dropped without a check of the tag: a place that has been accepted before, and
+one further behind the newest than the window of section 32, row 61. The RFC
+asks for a window of 64 or more; how much more is ours to choose. A packet
+exactly as far behind as the window is long is still looked at. [RFC 3711,
+section 3.3.2; write-up, section 10.5, for dropping repeats; our choice for
+the size]
+
+The first count of a new source is 0, because a sender begins with 0 and the
+client is there from the first packet. (E39) [RFC 3711, section 3.3.1;
+inferred for the second half]
+
+**One more try, with the count one higher.** A sender may begin anywhere, so
+also just before the restart from zero (RFC 3550, section 5.1, asks for a
+random beginning). If its first packets are lost, because the way through a
+router was not open yet, say, the first one to arrive has the count 1, and a
+client that only ever tried 0 would refuse that source for good. The same
+happens to a source that was silent for more than 32,768 packets: at 60 large
+pictures a second that is about a quarter of a minute without network. So when
+the nearest place is behind the window, would lie before the first one, or
+does not pass, the client checks the tag once more with the next count. It
+believes that count only if the tag passes. A repeated place gets no second
+try. That is at most two checks for a packet (section 32, row 60). [our
+choice; RFC 3711, section 3.3.1, which leaves the way of guessing open and
+names both cases; inferred for the time, from about 9,000 packets a second in
+four sources]
+
+The second try has two limits: a source that comes back 98,304 packets or more
+after its newest one is refused from then on, and one that comes back 64,512
+to 65,536 packets after it looks like repeats until that round is full, for
+1,025 packets at the most; but either takes more than 28 seconds of lost
+packets at the rate above, and the way back of section 29.4 comes long before.
+[scratch check, 2026-12-22, with our own opener; inferred for the time]
 
 ### 22.6 RTCP packets
 
 The write-up says that a protected RTCP packet ends with one extra 32-bit
 word: the top bit says whether the packet is encrypted, the other 31 bits
-count the packets. [write-up, section 10.5]
+count the packets. It leaves out where that word stands, how long the tag is,
+which first bytes stay readable and how the counter block is made. [write-up,
+section 10.5] The standard has it:
 
-It does not say whether that word stands before or after the tag, how long the
-tag is, which first bytes stay readable, or how the counter block is made.
-**All of it waits for RFC 3711**, and so do our own reports. (section 36)
-[write-up, section 10.5, for what it leaves out]
+| Bytes | Content | Encrypted | Under the tag |
+|---|---|---|---|
+| 0 to 7 | the first RTCP packet's head: its first 4 bytes, then the source identifier of who sends it | no | yes |
+| 8 on | everything else, the further RTCP packets of the same UDP packet included | yes, when the top bit of the word is set | yes |
+| 4 behind that | the word, big-endian | no | yes |
+| the last 10 | the tag | no | |
+
+[RFC 3711, sections 3.4 and 5.2; own capture, 2026-12-22, Apple's viewer in a
+High Performance session, for a Mac's reports, which have this form and these
+10 bytes (section 22.8)]
+
+- The tag is the first 10 bytes of HMAC-SHA1 under key 4 over all that stands
+  before it. No rollover count is added: the packet carries its whole number.
+  [RFC 3711, sections 3.4 and 4.2]
+- The counter block is the one of section 22.3 with key 5 for the salt, the
+  source identifier of bytes 4 to 7, and the 31-bit number in the place of
+  rollover count and sequence number: its 4 bytes are combined into bytes 10
+  to
+  13. [RFC 3711, section 4.1.1; inferred for the bytes]
+- A packet whose top bit is clear is checked in the same way and read as it
+  stands. [RFC 3711, section 3.4]
+- Each source counts its own packets from 0 on, one more for each; the Mac's
+  first number was 1 (section 22.8). New keys change nothing in that: the
+  number goes on and does not return to 0. The receiver drops repeats and
+  packets behind the window as in section 22.5, with a list of its own for
+  each source, apart from the list for RTP. There is nothing to guess, so
+  there is one check for a packet. [RFC 3711, sections 3.2.1 and 3.4; our
+  choice for the same window]
+- The shortest one holds a head and nothing else, which is an empty receiver
+  report: 8 bytes, 22 when protected. [inferred from the table]
 
 What the client sends on a flow is protected with that flow's key for the way
-up. [inferred from section 20.5]
+up. [inferred from section 20.5] It always encrypts, and its first number is
+0. The numbers belong to the flow and not to the key: they go on when a size
+change brings new keys (section 27), because we keep our source identifier. A
+Mac that keeps the rule above would take reports that begin again at 0 for
+repeats, and our requests for a key picture with them, until they had passed
+the old number. What a Mac really does is not known: our scratch program began
+again with each new offer, and nobody looked at what became of its reports
+(section 33.13). Its first number was 1, and a Mac took reports that began so;
+a 0 has not been tried, and if a Mac should drop it, one report is lost. (E45)
+[our choice; RFC 3711, section 3.4, for the 0 and for going on; own
+observation, 2026-12-22, our first High Performance sessions, for the 1;
+inferred for the repeats]
 
 ### 22.7 Never the same key twice
 
 Two packets with the same key, source identifier, rollover count and sequence
 number are encrypted with the same stream of bytes, and then each gives away
-the other. After a size change the Mac starts new sources with new sequence
-numbers (section 27). The authors' client sends its old keys again and the Mac
-takes them. Ours makes fresh keys in every round, as Apple's viewer does.
-(Q56) [write-up, section 10.9, for what both clients do; inferred from section
-22.3; our choice]
+the other. The same holds for two reports with the same key, source and
+number. So our client never begins again at 0, whatever the key, and sends no
+report after the number 2,147,483,647; at the rate of section 32, rows 84 and
+85, that would take more than ten years. After a size change the Mac starts
+new sources with new sequence numbers (section 27). The authors' client sends
+its old keys again and the Mac takes them. Ours makes fresh keys in every
+round, as Apple's viewer does, and the Mac takes those too. (Q56) [write-up,
+section 10.9, for what both clients do; RFC 3711, sections 9.1 and 9.2, for
+the danger and the end of the numbers; own observation, 2026-12-22, our later
+High Performance sessions, for fresh keys; inferred from section 22.3; our
+choice]
 
 ### 22.8 Checked with a Mac's packets
 
@@ -5717,6 +5832,14 @@ sessions; our choice]
 Performance sessions, for the form, the times and the end of the old video;
 our choice for new keys, see section 22.7]
 
+New keys do not begin the counting again. The numbers of our own reports go on
+under them (section 22.6). For a source of the Mac's that went on under new
+keys the standard says the same about its rollover count. We expect none,
+because step 4 brings new sources, and so every set of keys begins with empty
+state: a source that did go on, and had been round twice or more, would be
+refused, and point 4 below would end the change. [RFC 3711, sections 3.3.1 and
+3.4; inferred; our choice]
+
 Points that matter: [write-up, section 10.9, unless a note says otherwise]
 
 - Without step 3 the Mac sends the layout and then no more media. A client
@@ -6239,13 +6362,13 @@ Every number here can change when a real session has been seen. [our choice]
 | 53 | a property list in the answer, and the packed part in it | the list: at most 16 KiB and 64 entries, one flat dictionary; the packed part, unpacked: 64 KiB of output, at most 8 levels deep, at most 256 fields | log, take nothing from it |
 | 54 | media answers | one for each offer we sent, and 4 more in a session | ignore the rest |
 | 55 | ports named by the Mac | used only with the Mac's own address, and only from 1,024 up | ignore |
-| 56 | UDP packet | at least the header, 1 byte of content and the 10 of the tag (the header's smallest size waits for the RTP standard); at most 9,216 bytes | drop |
+| 56 | UDP packet | at least the 12 bytes of the header, 1 byte of content and the 10 of the tag; at most 9,216 bytes; every part of the header inside the packet | drop |
 | 57 | payload type | 100 and 101 on their own flow, and the RTCP types of section 21.1 | drop |
-| 58 | sources | state is made only after a packet has passed its check; 8 for the picture and 2 for sound in one set of keys | drop |
+| 58 | sources | state is made only after a packet has passed its check; 8 for the picture and 2 for sound in one set of keys, and as many again that send RTCP packets | drop |
 | 59 | sets of keys in use | 2, the old and the new one | a third round waits |
-| 60 | work for packets that fail | 2 checks per packet. Failures are counted and do nothing else | drop |
-| 61 | age of a packet | not more than 1,024 sequence numbers behind the newest of its source | drop |
-| 62 | jump ahead | any. More than 1,024 ahead throws away what was waiting and asks for a key picture |  |
+| 60 | work for packets that fail | 2 checks per packet in one set of keys (section 22.5), 1 for an RTCP packet. Failures are counted and do nothing else | drop |
+| 61 | age of a packet | not more than 1,024 sequence numbers behind the newest of its source, RTP and RTCP each on its own | drop |
+| 62 | jump ahead | less than 98,304 in one source (section 22.5). More than 1,024 ahead throws away what was waiting and asks for a key picture | drop |
 | 63 | waiting for a late packet | 50 milliseconds. Together 4,096 packets or 8 MiB, whichever comes first. When no packet of the picture comes any more: 200 milliseconds before an unfinished picture is given up (section 24.2) | treat as lost |
 | 64 | one unit put together from pieces | 4 MiB | drop the unit, ask for a key picture |
 | 65 | one picture of one strip | 64 units, 4 MiB | the same |
@@ -6393,6 +6516,15 @@ and keys we made up. No connection was made to any host.
 | Public frameworks (section 20.6) | List the framework folder of the iOS 27.2 SDK |
 
 [scratch check, 2026-12-13]
+
+Section 22 again, on 2026-12-22, with a program that shares no code with the
+package or with the checks above: AES one block at a time from OpenSSL's
+command, the counter blocks by integer arithmetic, HMAC put together from
+SHA-1. It gave the first blocks and all the derived keys of RFC 3711's
+appendices B.2 and B.3, with their 128-bit keys; the vectors P1 to P4 of
+section 34.8; and the vectors there that were added on that day. The RFC's own
+numbers are not in this package. To do it again: write the tables of section
+22 down as a program and feed it both. [scratch check, 2026-12-22]
 
 ### 33.5 A type 33 login that was refused, recorded, and the key request tried
 
@@ -7926,6 +8058,67 @@ the rollover count is left at 0 in the tag, and
 [scratch check, 2026-12-13, with CommonCrypto, each value computed in two
 ways]
 
+**From the 46-byte key to a whole packet.** The key for the way down is the
+fourth of section 34.7 (`b0` to `dd`), the key for the way up the third (`80`
+to `ad`). The digit behind each key is its label.
+
+```
+derived keys
+down 0  36 17 67 b8 7d 77 b6 9b dd 15 34 15 9e fa 2c e3 08 42 24 aa 0c 45 a7 f0 f9 27 71 bc f2 dc 4d 11
+down 1  b6 08 76 55 11 6c fa 64 34 1b f1 6f ae 6d 13 96 ea 88 ee 70
+down 2  c5 95 5a 85 65 7c 1a 69 7c 82 7d 79 d7 81
+down 3  89 09 a7 3c 13 fa ba 9c 50 58 e6 50 13 3f 6d 0d 19 ca bd e6 56 d2 31 db 49 be 4a ca 01 72 54 f0
+down 4  9a f3 07 de 73 d1 0f 70 49 84 21 12 22 3f 9e ee 23 eb 10 36
+down 5  32 53 a8 1b e9 b2 c8 93 78 83 84 bc ce 36
+up 0    77 12 ae 5d e2 31 82 e2 e3 cc 6a 30 6c 0c 7a 0d 67 2e 53 5e c8 28 b4 99 0d 82 f7 c6 45 b9 6c 42
+up 1    1c 3a 2e 2d 95 73 a5 a4 64 69 dd 5a f5 97 ca a9 de 39 ab ec
+up 2    cc 7f 08 ea 7f 87 93 14 81 8f 16 ca ec c8
+up 3    3b 42 6c 98 49 d7 fa 90 11 7f b5 34 fc f6 a1 2e ac 05 18 e5 d5 f6 26 ee b2 c8 6b 2e b7 3a ab 12
+up 4    8c be 9a c7 ff fe fe 87 f7 b0 ed e2 53 74 79 ca 8b 60 95 fe
+up 5    df d6 db 27 dc 5c a6 88 12 5c ea 83 21 0d
+```
+
+M1 and M2 are two neighbours of one source, before and after the restart of
+the sequence number. M1 has rollover count 0 and a header of 12 bytes. M2 has
+count 1, the marker, two contributing sources and an extension of one word, so
+its header has 28 bytes; read with a header of 12 it gives nonsense.
+
+```
+media packets
+M1 in the clear  80 64 ff ff 00 01 5f 90 0b ad ca fe 74 68 65 20 6c 61 73 74 20 62 65 66 6f 72 65 20 74 68 65 20
+                 72 65 73 74 61 72 74
+M1 block         c5 95 5a 85 6e d1 d0 97 7c 82 7d 79 28 7e 00 00
+M1 protected     80 64 ff ff 00 01 5f 90 0b ad ca fe 8c 45 b4 de 33 2a 18 15 62 e8 66 35 ec 93 b7 28 4e 61 0c f6
+                 b4 d6 59 f1 81 8e 7c d7 3b c0 1e 3b 33 50 e9 6c 45
+M2 in the clear  92 e4 00 00 00 01 6b 48 0b ad ca fe 11 11 11 11 22 22 22 22 be de 00 01 10 aa 00 00 74 68 65 20
+                 66 69 72 73 74 20 61 66 74 65 72 20 69 74
+M2 block         c5 95 5a 85 6e d1 d0 97 7c 82 7d 78 d7 81 00 00
+M2 protected     92 e4 00 00 00 01 6b 48 0b ad ca fe 11 11 11 11 22 22 22 22 be de 00 01 10 aa 00 00 a4 bc cd fa
+                 32 cf 3d 14 28 c3 35 3c bc 54 d8 99 08 54 08 a0 30 40 bc 68 bb 3d 1e a6
+```
+
+R1 and R2 come down: one sender report, encrypted with the number 5, and not
+encrypted with the number 6. R3 and R4 go up: an empty receiver report with a
+name packet behind it, with the numbers 0 and 1.
+
+```
+report packets
+R1 in the clear  80 c8 00 06 0b ad ca fe e5 a1 c2 00 40 00 00 00 00 01 5f 90 00 00 00 03 00 00 0c 00
+R1 block         32 53 a8 1b e2 1f 02 6d 78 83 84 bc ce 33 00 00
+R1 protected     80 c8 00 06 0b ad ca fe bd cf 64 3e 68 f1 a6 1c ab ff b0 27 92 fa 99 c8 7f 0f 19 71 80 00 00 05
+                 dc 4e d6 22 5a 34 67 a2 43 0a
+R2 protected     80 c8 00 06 0b ad ca fe e5 a1 c2 00 40 00 00 00 00 01 5f 90 00 00 00 03 00 00 0c 00 00 00 00 06
+                 40 94 9d 04 c7 dd 3b 59 52 8d
+R3 in the clear  80 c9 00 01 5e 1f ca 11 81 ca 00 02 5e 1f ca 11 01 01 61 00
+R3 block         df d6 db 27 82 43 6c 99 12 5c ea 83 21 0d 00 00
+R3 protected     80 c9 00 01 5e 1f ca 11 43 62 8c d1 68 e6 14 32 91 33 87 96 80 00 00 00 aa 7f fe ff 67 6c 2e 90
+                 96 dc
+R4 protected     80 c9 00 01 5e 1f ca 11 3e 93 7c e2 6d 7d bc c6 4a 3c cf bf 80 00 00 01 cd c7 bb 17 13 2c 6e cc
+                 8d f0
+```
+
+[scratch check, 2026-12-22, with the program of section 33.4]
+
 ### 34.9 Payload shapes
 
 `H0 H1` stands for any two header bytes, since their bits wait for a standard.
@@ -7981,8 +8174,7 @@ session with hardware required, on a machine that has it. [own capture,
 | What | Waits for |
 |---|---|
 | whole rectangles of the encodings 1000 to 1002 and 1011 | E24 and E25 |
-| the derivation of the packet keys, protected RTCP packets | RFC 3711 (section 36) |
-| whole RTP packets, every RTCP packet | RFC 3550, RFC 2032, RFC 4585 and RFC 5104 (section 36) |
+| whole RTP packets but for their protection (section 34.8), every RTCP packet | RFC 3550, RFC 2032, RFC 4585 and RFC 5104 (section 36) |
 | pieces of one unit (the third shape of section 23.2) | RFC 7798 (section 36) |
 | a valid sound or picture proposal, a media answer | E37 |
 
@@ -8249,11 +8441,12 @@ The write-up leans on published standards and leaves details to them. On
 RFC 2945 (SRP), RFC 3526 (the groups for key exchange), RFC 8017 and RFC 8018
 (RSA padding and PBKDF2), and for the later stages RFC 3550, RFC 3551, RFC
 3711, RFC 7714, RFC 4585, RFC 5104, RFC 7798, RFC 4566 and RFC 3640. The first
-five were read on 2026-12-16 for section 5. The others wait for stages A4 and
-A5. Of them only RFC 3550, RFC 3711 and RFC 7798 are cited in this file so
-far, where a recording is set beside them: in sections 22.8, 23.1, 23.2 and
-26.5 and in the rows 58 and 59 of section 31. Every other standard named below
-is still not on the list, and nothing from it was filled in from memory
+five were read on 2026-12-16 for section 5, RFC 3711 and parts of RFC 3550 on
+2026-12-22 for section 22. On the same day a recording was set beside parts of
+RFC 3550 and RFC 7798, in sections 22.8, 23.1, 23.2 and 26.5 and in the rows
+58 and 59 of section 31. The others wait for stages A4 and A5, and nothing
+from them is in this file yet. Every other standard named below is still not
+on the list, and nothing from it was filled in from memory
 (question 4 of section 37). Each has the questions it must answer before the
 code of its stage can be finished. "From memory" marks a document that no
 source names: that it is the right one has to be checked first. [our choice;
@@ -8284,10 +8477,10 @@ sections 4.2 and 5.2]
 
 | Standard | Questions |
 |---|---|
-| RFC 3550 (RTP), not in the write-up's list of references; allowed, not yet read | The header with its optional parts, the marker, the padding; its smallest size; where the type stands, in RTP and in RTCP; the layouts of the report types 200, 201, 202 and 204; how often to report. Also for stage A5 |
-| RFC 3711 (SRTP), named by the write-up; allowed, not yet read | At which byte the label goes into the derivation, and whether anything else goes in with it; the rule for the rollover count and the window for repeats; the protected RTCP packet from end to end: where the extra word stands, how long the tag is, what stays readable, its counter block. Also for stage A5 |
-| the document that adds AES-256 to SRTP; from memory RFC 6188 | Whether the derivation differs for a 256-bit key |
-| RFC 7798 (HEVC in RTP), named by the write-up; allowed, not yet read | The bits of the unit header and of the fragment byte; how a unit's header is put together again; how decoding numbers are compared when they start again from zero, and whether the units of one packet use up one number or one each; the marker bit |
+| RFC 3550 (RTP), not in the write-up's list of references; read for the picture | The header with its optional parts, the marker, the padding; its smallest size; where the type stands, in RTP and in RTCP; the layouts of the report types 200, 201, 202 and 204; how often to report. Also for stage A5 |
+| RFC 3711 (SRTP), named by the write-up; allowed, **read on 2026-12-22** | Answered in section 22: the derivation, the rollover count and the window, the protected RTCP packet from end to end. Also for stage A5 |
+| the document that adds AES-256 to SRTP; from memory RFC 6188 | **Not needed:** RFC 3711, section 4.3.3, defines the derivation for a 256-bit master key itself (section 22.2) |
+| RFC 7798 (HEVC in RTP), named by the write-up; allowed, read in part (sections 23.1 and 23.2) | The bits of the unit header and of the fragment byte; how a unit's header is put together again; how decoding numbers are compared when they start again from zero, and whether the units of one packet use up one number or one each; the marker bit |
 | ITU-T H.265, named by the write-up | Which unit types are key pictures; where a new picture starts; the cropping of a padded height; the colour description |
 | RFC 2032, RFC 4585 and RFC 5104, named by the write-up; the last two allowed, not yet read | The layouts of the requests for a key picture and for lost packets: type 192; types 205 and 206; type 206 with format 4 |
 | the document on RTP and RTCP sharing a port; from memory RFC 5761 | How to tell them apart |
@@ -8331,10 +8524,11 @@ Each with what the client does as long as there is no answer.
 4. **May the documents of section 36 be read?** **Answered on 2026-12-13:**
    yes, for the fourteen RFCs that section 36 lists as allowed. Five of them
    have been read for section 5, and nothing of stage A1 waits for a standard
-   any more. Still asked: the documents of section 36 that are not on that
-   list (RFC 1950 and RFC 1951, H.265, RFC 2032, RFC 5761, RFC 6188, the
-   encoding rules of protobuf, ISO/IEC 14496-3), and Apple's public support
-   page on Screen Sharing, for the requirements of High Performance (Q49).
+   any more; RFC 3711 and parts of RFC 3550 for section 22. Still asked: the
+   documents of section 36 that are not on that list (RFC 1950 and RFC 1951,
+   H.265, RFC 2032, RFC 5761, the encoding rules of protobuf, ISO/IEC
+   14496-3), and Apple's public support page on Screen Sharing, for the
+   requirements of High Performance (Q49).
    Default for those: no, until stage A4 needs them.
 5. **The adaptive tiles.** Finding their layout is work of its own with
    captures from our own client (section 12.6). Is it worth it beside the
