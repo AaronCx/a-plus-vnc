@@ -36,13 +36,13 @@ final class PlusARDBackendTests: XCTestCase {
 
     private func run(_ faults: [FakeMac.Fault], proved: Bool = false, mode: PlusARDConfiguration.Mode = .automatic,
                      fallback: PlusARDConfiguration.UnencryptedFallback = .ifNeverProved,
-                     until: ((Watcher) -> Bool)? = nil) -> (Macs, Watcher, PlusARDBackend, [PlusARDConfiguration.HostRecord]) {
+                     options: RFBOptions = .patient, until: ((Watcher) -> Bool)? = nil) -> (Macs, Watcher, PlusARDBackend, [PlusARDConfiguration.HostRecord]) {
         let macs = Macs(faults)
         let record = proved ? PlusARDConfiguration.HostRecord(hasProvedAccount: true, publicKeyDigest: [1]) :
             PlusARDConfiguration.HostRecord()
         let configuration = PlusARDConfiguration(host: "example.invalid", mode: mode, hostRecord: record,
                                                  unencryptedFallback: fallback)
-        let backend = PlusARDBackend(configuration: configuration, options: .patient,
+        let backend = PlusARDBackend(configuration: configuration, options: options,
                                      limits: .suited(to: faults[0])) { macs.next() }
         let watcher = Watcher()
         backend.delegate = watcher
@@ -272,6 +272,27 @@ final class PlusARDBackendTests: XCTestCase {
         backend.disconnect()
         watcher.wait { watcher.end != nil }
         XCTAssertEqual(watcher.end, .some(nil))
+    }
+
+    /// The Mac has taken the login, and the session never gets as far as
+    /// `.connected`: the next login waits for the Mac's rest all the same
+    /// (rfb.md 19, row 38).
+    func testTheNextLoginWaitsAlsoAfterASessionThatNeverCameUp() {
+        let time = Mutex<UInt64>(1)
+        var options = RFBOptions.patient
+        options.limits.macRestMilliseconds = 20
+        options.clock = { time.withLock { $0 } }
+        let (macs, watcher, backend, _) = run([.badRecord(0), .none], options: options, until: { $0.modes.count == 2 })
+        XCTAssertFalse(watcher.isConnected)
+        let deadline = Date().addingTimeInterval(0.2)
+        watcher.wait { Date() > deadline }
+        XCTAssertEqual(macs.all.count, 1, "the Mac is left alone")
+        time.withLock { $0 += 1_000_000_000 }
+        watcher.wait { watcher.isConnected }
+        XCTAssertEqual(macs.all.count, 2)
+        XCTAssertTrue(watcher.isConnected, "\(watcher.states)")
+        backend.disconnect()
+        watcher.wait { watcher.end != nil }
     }
 
     // MARK: A Mac that closes before it answers (ard.md 33.10)

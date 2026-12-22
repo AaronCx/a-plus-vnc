@@ -291,7 +291,8 @@ package actor RFBLink {
     }
 
     /// The host has sent nothing, or its greeting and not one byte after
-    /// it. At most our own version has gone to it by then.
+    /// it, as a Mac does right after a session (ard.md 33.10). At most our
+    /// own version has gone to it by then.
     private var isUnanswered: Bool {
         receivedBytes == 0 || (receivedBytes == RFBNumbers.Version.messageLength && opening.awaiting == .security)
     }

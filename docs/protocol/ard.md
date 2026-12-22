@@ -5945,7 +5945,7 @@ one that refuses it. The next observation does.
 
 **Without the forward, and after plain VNC.** On 2026-12-21, the same Mac, and
 sessions of our own plain VNC client that lasted a few seconds and were closed
-in order (rfb.md 19, row 36). Afterwards a probe connected to the Mac's port
+in order (rfb.md 19, row 36). The times count from the client's own close. Afterwards a probe connected to the Mac's port
 directly, at the times given, read the greeting, sent the same version back,
 read the list of login types and closed. It never signed in.
 
@@ -5992,7 +5992,8 @@ the whole handshake (rfb.md 19, row 34). So no try begins later than 20
 seconds after the first, also when the app was asleep during a wait: against a Mac that closes after 4 seconds there are
 four, 0, 5, 11 and 19 seconds after the first, and the end comes after 23. The
 last try can still take the time to connect and the time of the handshake, 35
-seconds, so 55 in all is the most for one login. It counts as no login and
+seconds, so 55 in all is the most for one login, after a rest of 1 second at
+most. It counts as no login and
 uses up none of the retries of section 29.2. A connection that is refused is
 not tried again: that is what a Mac with Screen Sharing switched off does.
 [our choice]
