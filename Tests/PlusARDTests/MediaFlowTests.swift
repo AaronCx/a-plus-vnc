@@ -207,6 +207,36 @@ final class MediaFlowTests: XCTestCase {
         }
     }
 
+    /// What waits can be asked for from the queue, before the flow's own turn
+    /// comes: once, in order, and with the bound of a turn.
+    func testWhatWaitsCanBeRead() throws {
+        let mac = try XCTUnwrap(LoopbackSocket())
+        let recorder = FlowRecorder()
+        let flow = try recorder.open(to: mac)
+        let goOn = recorder.block()
+        XCTAssertTrue(flow.read().packets.isEmpty)
+        XCTAssertTrue(flow.read().isEmptied)
+        for number in 0..<300 { XCTAssertTrue(mac.send(NumberedPackets.packet(number, size: 100), to: flow.localPort)) }
+        let first = flow.read()
+        XCTAssertEqual(first.packets.count, 256)
+        XCTAssertFalse(first.isEmptied)
+        let rest = flow.read()
+        XCTAssertTrue(rest.isEmptied)
+        XCTAssertEqual((first.packets + rest.packets).map { NumberedPackets.number(of: $0.bytes, size: 100) }, Array(0..<300))
+        goOn()
+        recorder.queue.sync {}
+        XCTAssertEqual(recorder.record.packets.count, 0)
+        XCTAssertEqual(flow.counts.packets, 300)
+        XCTAssertTrue(mac.send([1], to: flow.localPort))
+        XCTAssertTrue(recorder.wait { $0.packets.count == 1 })
+
+        // Over: nothing is there any more, and the end comes as ever.
+        flow.cancel()
+        XCTAssertTrue(flow.read().isEmptied)
+        XCTAssertTrue(recorder.waitForEnd())
+        XCTAssertEqual(recorder.record.ends, [.cancelled])
+    }
+
     /// Two senders as fast as they can, and a consumer that takes its time:
     /// work, a timer and a send on the same queue all come through, and so
     /// does the end.
