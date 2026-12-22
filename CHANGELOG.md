@@ -4,6 +4,15 @@ Changes to the package's public API and behaviour, newest first. Before
 version 1.0 the public API can change with any version, and each change is
 listed here.
 
+## Unreleased
+
+- `RemoteCore`: a second kind of picture beside the frame surface, for hosts
+  that send their screen as video: `RemoteVideoPicture` with its `Strip` and
+  `Matrix`. `RemoteFrameSink` has three new members for it, `canShowVideo`,
+  `videoPictureDidArrive(_:source:)` and `videoDidEnd(source:)`, all with
+  default implementations, so a sink written before compiles and behaves as
+  it did. No backend sends video yet.
+
 ## 0.1.1 (2026-12-22)
 
 - `PlusRFB`: the picture of a Mac froze for good behind a link slower than the
