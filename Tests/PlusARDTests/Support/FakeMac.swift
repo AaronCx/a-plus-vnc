@@ -26,6 +26,8 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         case none
         /// Closes before its greeting.
         case closesUnheard
+        /// Greets, and closes in place of its list of login types.
+        case closesAfterGreeting
         /// Greets with another version.
         case greeting(String)
         /// Offers this list of login types.
@@ -173,6 +175,9 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         lock.lock()
         switch fault {
         case .closesUnheard: close()
+        case .closesAfterGreeting:
+            outbox += Array("RFB 003.889\n".utf8)
+            close()
         case .greeting(let text): outbox += Array(text.utf8)
         default: outbox += Array("RFB 003.889\n".utf8)
         }

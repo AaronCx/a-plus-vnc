@@ -9,6 +9,14 @@ listed here.
 The first release. The entries below were written while the package grew
 inside a+Terminal, so "before" means an earlier state of that repository.
 
+- `PlusRFB` and `PlusARD`: a new connection to a Mac, as after a change of
+  quality, begins 1 second after the last session with it at the earliest.
+  Before, it was made at once; a Mac could greet it, hang up, and give no
+  greeting for 7 seconds or more (`docs/protocol/ard.md` 33.10).
+- `PlusRFB` and `PlusARD`: a host that closes with nothing sent but its
+  greeting is tried again like one that sends nothing. Before, the
+  connection ended with "The host closed the connection while choosing a
+  sign-in method."
 - `PlusRFB` and `PlusARD`: no new try of a host that closes before its first
   byte begins later than 20 seconds after the first one. Before, a host that
   takes its time to close was waited for up to five times 20 seconds. That

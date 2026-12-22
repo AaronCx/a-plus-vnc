@@ -211,14 +211,19 @@ final class BackendCoreTests: XCTestCase {
         wait { recorder.lines.last?.hasPrefix("state disconnected") == true }
     }
 
-    // MARK: A host that closes before its first byte (rfb.md 19, row 37)
+    // MARK: A host that closes before it answers (rfb.md 19, row 37)
 
     /// Every stream asked for, with the time it was asked for.
     private final class CountingQueue: @unchecked Sendable {
         private let lock = NSLock()
         private var streams: [ScriptedStream]
         private var times: [Date] = []
-        init(_ streams: [ScriptedStream]) { self.streams = streams }
+        /// The first of them, for a test that lets it go on.
+        let first: ScriptedStream?
+        init(_ streams: [ScriptedStream]) {
+            self.streams = streams
+            first = streams.first
+        }
         var asked: [Date] {
             lock.lock()
             defer { lock.unlock() }
@@ -320,7 +325,7 @@ final class BackendCoreTests: XCTestCase {
             }
             wait { recorder.lines.last?.hasPrefix("state disconnected") == true }
             XCTAssertEqual(queue.asked.count, 2 * tries, "a host that closes after \(seconds) s")
-            XCTAssertEqual(policy.failures, [.closedBeforeGreeting, .closedBeforeGreeting])
+            XCTAssertEqual(policy.failures, [.closedUnanswered, .closedUnanswered])
         }
     }
 
@@ -347,18 +352,157 @@ final class BackendCoreTests: XCTestCase {
         }
     }
 
-    /// Part of a greeting is an answer, and so is any other end.
-    func testOnlyAHostThatSaidNothingIsTriedAgain() {
+    /// A Mac's service that is about to end after a session still greets, and
+    /// closes in place of its list (ard.md 33.10). It was sent our version
+    /// and no more.
+    func testAHostThatOnlyGreetsIsTriedAgain() {
+        for (greeting, ours) in [("RFB 003.889\n", "RFB 003.008\n"), ("RFB 003.008\n", "RFB 003.008\n"),
+                                 ("RFB 003.003\n", "RFB 003.003\n")] {
+            for end in [Self.closed, Self.reset] {
+                let policy = OneRetry()
+                let only = ScriptedStream([.send(Array(greeting.utf8)), end])
+                let last = ScriptedStream([.send(ServerBytes.handshake(width: 4, height: 4)), .quiet])
+                let (backend, recorder, queue, _) = plainBackend([only, last], waits: [1, 1], policy: policy)
+                backend.connect()
+                wait { recorder.lines.contains("state connected")
+                    || recorder.lines.contains { $0.hasPrefix("state disconnected") } }
+                XCTAssertEqual(recorder.lines, ["state connecting", tryingAgain, "mode VNC ", "state connected"], greeting)
+                XCTAssertEqual(queue.asked.count, 2, greeting)
+                XCTAssertEqual(policy.failures, [], greeting)
+                // The answer may still be on its way when the end comes.
+                XCTAssertTrue(only.written.isEmpty || only.written == Array(ours.utf8), greeting)
+                backend.disconnect()
+                wait { recorder.lines.last == "state disconnected(nil)" }
+            }
+        }
+    }
+
+    /// Part of a greeting, or the first byte after it, is an answer, and so
+    /// is any other end.
+    func testOnlyAHostThatDidNotAnswerIsTriedAgain() {
         for steps: [ScriptedStream.Step] in [[.send(Array("RFB 0".utf8)), Self.closed], [.end(.refused("Connection refused"))],
                                              [.end(.failed("Network is down"))],
                                              [.send(Array("RFB 0".utf8)), Self.reset],
-                                             [.send(Array("RFB 003.008\n".utf8)), Self.closed]] {
+                                             [.send(Array("RFB 003.008\n".utf8)), .end(.failed("Network is down"))],
+                                             [.send(Array("RFB 003.008\n".utf8) + [2]), Self.closed],
+                                             [.send(Array("RFB 003.008\n".utf8) + [0]), Self.reset],
+                                             [.send(Array("RFB 003.003\n".utf8) + [0]), Self.closed],
+                                             [.send(Array("SSH-2.0-Open".utf8)), Self.closed]] {
             let (backend, recorder, queue, _) = plainBackend([ScriptedStream(steps)], waits: [1, 1])
             backend.connect()
             wait { recorder.lines.contains { $0.hasPrefix("state disconnected") } }
             XCTAssertEqual(queue.asked.count, 1, "\(steps)")
             XCTAssertEqual(recorder.lines.filter { $0.hasPrefix("mode") }, [])
         }
+    }
+
+    // MARK: The rest a Mac gets after a session (rfb.md 19, row 38)
+
+    /// A session with a host that greets as a Mac or not, at a port of its
+    /// own for each test: the ends are remembered for the whole process.
+    private func session(port: Int, greeting: String = "RFB 003.889\n", then streams: [ScriptedStream] = [],
+                         rest: Int, policy: OneRetry? = nil, end: ScriptedStream.Step = .quiet)
+        -> (WrappedBackend, Recorder, CountingQueue) {
+        let bytes = Array(greeting.utf8) + ServerBytes.handshake(width: 4, height: 4).dropFirst(12)
+        let queue = CountingQueue([ScriptedStream([.send(bytes), .held, end])] + streams)
+        var options = RFBOptions.standard
+        options.limits.macRestMilliseconds = rest
+        let core = BackendCore(configuration: PlusRFBConfiguration(host: "example.invalid", port: port), options: options,
+                               makeStream: { () throws(RFBFailure) in try queue.take() }, policy: policy,
+                               allowed: RemoteBackendCapabilities(rawValue: .max))
+        let backend = WrappedBackend(core: core)
+        let recorder = Recorder()
+        backend.delegate = recorder
+        return (backend, recorder, queue)
+    }
+
+    func testTheNextConnectionToAMacWaitsAMoment() {
+        for letsGo in [false, true] {
+            let port = letsGo ? 6001 : 6002
+            var (first, heard, _): (WrappedBackend?, Recorder, CountingQueue) = session(port: port, rest: 300)
+            first?.connect()
+            wait { heard.lines.contains("state connected") }
+            let ended = Date()
+            if letsGo { first = nil } else { first?.disconnect() }
+            let (second, recorder, queue) = session(port: port, rest: 300)
+            second.connect()
+            XCTAssertEqual(recorder.lines, [], "never inside the call")
+            wait { recorder.lines == ["state connecting"] }
+            XCTAssertEqual(queue.asked, [], "the owner hears of it, the Mac does not")
+            wait { recorder.lines.contains("state connected") }
+            XCTAssertGreaterThanOrEqual(queue.asked.first?.timeIntervalSince(ended) ?? 0, 0.299, "lets go: \(letsGo)")
+            XCTAssertEqual(recorder.lines, ["state connecting", "state connected"])
+            second.disconnect()
+            wait { recorder.lines.last == "state disconnected(nil)" }
+        }
+    }
+
+    /// Another host, another port of the same one, a Mac that has had its
+    /// rest, and one that nobody signed in to.
+    func testNobodyElseIsMadeToWait() {
+        let hour = 3_600_000
+        for (greeting, port, next, rest) in [("RFB 003.008\n", 6003, 6003, hour), ("RFB 003.889\n", 6004, 6005, hour),
+                                             ("RFB 003.889\n", 6006, 6006, 0)] {
+            let (first, heard, _) = session(port: port, greeting: greeting, rest: hour)
+            first.connect()
+            wait { heard.lines.contains("state connected") }
+            first.disconnect()
+            let (second, recorder, queue) = session(port: next, greeting: greeting, rest: rest)
+            second.connect()
+            wait(seconds: 5) { queue.asked.count == 1 }
+            XCTAssertEqual(queue.asked.count, 1, "\(greeting) \(port) \(next)")
+            wait { recorder.lines.contains("state connected") }
+            second.disconnect()
+        }
+        let closed = CountingQueue([ScriptedStream([.send(Array("RFB 003.889\n".utf8) + [1]), Self.closed])])
+        let core = BackendCore(configuration: PlusRFBConfiguration(host: "example.invalid", port: 6007), options: .standard,
+                               makeStream: { () throws(RFBFailure) in try closed.take() }, allowed: [])
+        let backend = WrappedBackend(core: core)
+        let heard = Recorder()
+        backend.delegate = heard
+        backend.connect()
+        wait { heard.lines.last?.hasPrefix("state disconnected") == true }
+        let (second, _, queue) = session(port: 6007, rest: hour)
+        second.connect()
+        wait(seconds: 5) { queue.asked.count == 1 }
+        XCTAssertEqual(queue.asked.count, 1)
+        second.disconnect()
+    }
+
+    func testTheOwnerEndsTheRestAtOnce() {
+        let (first, heard, _) = session(port: 6008, rest: 200)
+        first.connect()
+        wait { heard.lines.contains("state connected") }
+        first.disconnect()
+        let (second, recorder, queue) = session(port: 6008, rest: 200)
+        second.connect()
+        wait { recorder.lines == ["state connecting"] }
+        second.disconnect()
+        wait { recorder.lines.last == "state disconnected(nil)" }
+        XCTAssertEqual(recorder.lines, ["state connecting", "state disconnecting", "state disconnected(nil)"])
+        let deadline = Date().addingTimeInterval(0.4)
+        wait { Date() > deadline }
+        XCTAssertEqual(queue.asked, [])
+        XCTAssertEqual(recorder.lines.count, 3)
+    }
+
+    /// The way back after a session that broke is a new connection as well.
+    func testAnAttemptAfterASessionWaitsToo() {
+        let bytes = Array("RFB 003.889\n".utf8) + ServerBytes.handshake(width: 4, height: 4).dropFirst(12)
+        let (backend, recorder, queue) = session(port: 6009, then: [ScriptedStream([.send(bytes), .quiet])], rest: 300,
+                                                 policy: OneRetry(), end: .end(.failed("gone")))
+        let first = Date()
+        backend.connect()
+        wait { recorder.lines.contains("state connected") }
+        XCTAssertLessThan(queue.asked[0].timeIntervalSince(first), 0.25)
+        let ended = Date()
+        queue.first?.release()
+        wait { recorder.lines.filter { $0 == "state connecting" }.count == 2 }
+        XCTAssertEqual(queue.asked.count, 1)
+        wait { recorder.lines.filter { $0 == "state connected" }.count == 2 }
+        XCTAssertGreaterThanOrEqual(queue.asked.last?.timeIntervalSince(ended) ?? 0, 0.299)
+        backend.disconnect()
+        wait { recorder.lines.last == "state disconnected(nil)" }
     }
 
     func testTheOwnerEndsTheWaitAtOnce() {

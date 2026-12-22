@@ -49,7 +49,7 @@ final class EngineTeardownTests: XCTestCase {
     /// What a session that stops after `count` bytes ends as, worked out
     /// with the two parsers alone.
     private func expectedEnd(after count: Int) -> RFBFailure? {
-        guard count > 0 else { return .closedBeforeGreeting }
+        guard count > 0, count != ServerBytes.version38.count else { return .closedUnanswered }
         let prefix = Array(Self.session[..<count])
         let handshake = HandshakeRun.play(prefix, thenEnds: true)
         if let failure = handshake.failure { return failure }
@@ -79,8 +79,8 @@ final class EngineTeardownTests: XCTestCase {
         let total = Self.session.count
         XCTAssertGreaterThan(total, 1_500)
         var stepsSeen: Set<String> = []
-        // One script is one connection: no second try after 0 bytes, which
-        // BackendCoreTests has.
+        // One script is one connection: no second try after 0 bytes or after
+        // the greeting alone, which BackendCoreTests has.
         var options = RFBOptions.standard
         options.limits.greetingWaits = []
         for count in 0...total {

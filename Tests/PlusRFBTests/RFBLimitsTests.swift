@@ -54,6 +54,7 @@ final class RFBLimitsTests: XCTestCase {
         XCTAssertEqual(limits.keepAliveProbes, 3)
         XCTAssertEqual(limits.closeSeconds, 1)
         XCTAssertEqual(limits.greetingWaits, [1_000, 2_000, 4_000, 6_000])
+        XCTAssertEqual(limits.macRestMilliseconds, 1_000)
         XCTAssertEqual(limits.greetingTrySeconds, 20)
     }
 

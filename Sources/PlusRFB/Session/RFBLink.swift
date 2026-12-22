@@ -74,8 +74,8 @@ package actor RFBLink {
     // Reading.
     /// The stream has been asked for a piece and has not answered.
     private var isAwaitingBytes = false
-    /// The host has sent something, whatever it was.
-    private var hasReceived = false
+    /// How many bytes the host has sent.
+    private var receivedBytes = 0
     /// Reading stopped because too much waits for the decoder.
     private var isReadingStopped = false
 
@@ -275,7 +275,7 @@ package actor RFBLink {
             readOn()
         case .bytes(let data):
             isAwaitingBytes = false
-            hasReceived = true
+            receivedBytes += data.count
             received(data)
             // What has just been read is held only by what still needs it,
             // so the marks are compared with that.
@@ -290,6 +290,12 @@ package actor RFBLink {
         }
     }
 
+    /// The host has sent nothing, or its greeting and not one byte after
+    /// it. At most our own version has gone to it by then.
+    private var isUnanswered: Bool {
+        receivedBytes == 0 || (receivedBytes == RFBNumbers.Version.messageLength && opening.awaiting == .security)
+    }
+
     /// What it says about the connection that the stream ended by itself.
     private func meaning(of end: RemoteByteStreamEnd) -> Outcome {
         switch (end, phase) {
@@ -299,11 +305,11 @@ package actor RFBLink {
             return .failed(.transport(.refused))
         case (.unreachable(let reason), _):
             return .failed(.transport(.unreachable(reason)))
-        case (.closedByPeer, .handshake) where !hasReceived, (.reset, .handshake) where !hasReceived,
+        case (.closedByPeer, .handshake) where isUnanswered, (.reset, .handshake) where isUnanswered,
              (.reset, .connecting):
             // Closed or reset: how a host ends a connection it has not
             // answered says nothing more about it (ard.md 33.10).
-            return .failed(.closedBeforeGreeting)
+            return .failed(.closedUnanswered)
         case (.failed(let reason), .handshake), (.reset(let reason), .handshake):
             // A refusal that was already on its way is the better answer.
             let found = opening.streamEnded()
@@ -318,7 +324,7 @@ package actor RFBLink {
             return between ? .ended : .failed(.closedMidMessage)
         case (.closedByPeer, _):
             // Closed before the stream was ever ready.
-            return .failed(.closedBeforeGreeting)
+            return .failed(.closedUnanswered)
         }
     }
 
