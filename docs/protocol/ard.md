@@ -4860,9 +4860,11 @@ choice, every item]
 1. It sends to the very address the TCP connection reached, and never looks
    the host's name up a second time.
 2. It opens both UDP sockets before it sends the media offer, on the local
-   ports 5901 and 5900. If it cannot have one of them, it takes any other free
-   port, but expects nothing there: the session then most likely stays in
-   Standard.
+   ports 5901 and 5900, and at the very address of its own that the TCP
+   connection leaves from, because that is the one the Mac sends to. If it
+   cannot have one of the ports, it takes any other free port and says so, but
+   expects nothing there: the session then most likely stays in Standard.
+   (section 21.5)
 3. What it sends is a protected receiver report (section 26), under the source
    identifier that its own offer names for the flow (section 20.6). The Mac
    listens to that one from the first packet on, and to no other: requests
@@ -4895,6 +4897,10 @@ choice, every item]
   (E41) [inferred; needs our own observation]
 - **An SSH port forward** carries TCP only. Media is not tried, and the
   session is Standard from the start. [our choice]
+- **A proxy** that the system sends the connection through is where that
+  connection ends: the address reached is the proxy's, and UDP to it does not
+  reach the Mac. Media is not tried. [own observation, 2026-12-22, a SOCKS
+  proxy of our own on the loopback of macOS 27.2; inferred; our choice]
 - **A change of network during the session**, Wi-Fi to mobile for instance.
   The control stream breaks as well, so the whole session is made anew. [our
   choice]
@@ -4915,6 +4921,124 @@ connected to. That is enough for the Mac we know, which sends from the port it
 is sent to: Apple's viewer and our own program had connected sockets.
 [inferred; own observation, 2026-12-22, Apple's viewer straight to a Mac; own
 observation, 2026-12-22, our first High Performance sessions]
+
+**Our client does not use one for its media.** In bursts of the size of a
+picture, on the loopback of a busy Mac, connections of this kind lost 0.4 to
+8.6 percent of the packets in five runs and a plain socket none in three, at 9
+to 19 microseconds of processor time a packet against 5 to 7. The socket had a
+receive buffer of 4 MB, the connections the system's own. [scratch check,
+2026-12-22; our choice]
+
+### 21.5 The path, and the socket of a flow
+
+**What the control connection tells.** Once it is open, the client keeps the
+numeric address the connection reached, the numeric address of its own that it
+leaves from (each with the number of the interface when it is an IPv6 address
+that holds for one link only), and whether it goes through a proxy. The system
+gives the two addresses at once, also for a host that was named by its name,
+and an IPv4 address written in the IPv6 way as the IPv4 address; whether a
+proxy carries the connection it says some tenths of a millisecond later, and
+until then the client knows nothing about the path. [own observation,
+2026-12-22, connections of our own on the loopback of macOS 27.2; our choice]
+
+**When the path is direct,** so that UDP to that address can reach the same
+host: [our choice; inferred]
+
+| The connection | Direct? |
+|---|---|
+| goes through a proxy | no: the address is the proxy's |
+| ends at a loopback address, or at the very address it leaves from | no: it ends on this device, as an SSH forward does. A test may lift this rule |
+| ends anywhere else, on the local network or behind a tunnel that carries whole IP packets | yes |
+| is no network connection of ours, but a stream that somebody else carries | nothing is known, and media is not tried |
+
+A forward on another machine looks like a direct path. Nothing tells it from
+the Mac itself but that no packet comes, and then section 29.4 decides.
+[inferred]
+
+**The socket.** One UDP socket a flow, bound to the client's own address and
+the wanted port, then connected to the Mac's address and port, before anything
+is sent. All in this list was seen with sockets of our own on the loopback, and
+nowhere else; `MediaFlowTests` and `NetworkByteStreamTests` see nearly all of
+it again in every run: [own observation, 2026-12-22, sockets of our own on the
+loopback of macOS 27.2]
+
+- **The port.** Without `SO_REUSEADDR` and `SO_REUSEPORT`, `bind` fails with
+  `EADDRINUSE` whenever another socket has the port at the same address or at
+  any address, also when that one had set these options, and also when it is an
+  IPv6 socket that takes IPv4 too. So the client never sets them. The other way
+  round it is no protection: a program that sets one of them can bind the port
+  after us. It got none of the Mac's packets, which all went on to the
+  connected socket, and could not connect to the same place.
+- **Strangers.** A connected socket takes packets from its one address and port
+  only. But what arrived between `bind` and `connect` waits in the socket, from
+  whomever it came, and is read afterwards. So the client looks at the sender
+  of every packet, and drops one that is not from the Mac's address and port.
+- **Too long a packet** is cut off at the end of the buffer by `recvmsg`, which
+  then sets `MSG_TRUNC`; one that fills the buffer exactly has no such mark. So
+  a buffer as long as row 56 of section 32 allows is enough to tell the two
+  apart, and no more of a longer packet is ever copied.
+- **The time of arrival** is the system's own, not that of the reading, so a
+  packet that waited in the socket does not look late: with
+  `SO_TIMESTAMP_MONOTONIC` each packet brings a number in the ticks of
+  `mach_absolute_time`. The header does not name the unit. A number that lies
+  before the opening of the socket or after the reading is not believed, and
+  the time of the reading taken instead. [Apple SDK header, `sys/socket.h`,
+  lines 139 and 683, SDK 27.2; our choice for the last sentence]
+- **Room.** The system gave the 4 MiB we ask for (row 89), and up to 8. They
+  held 2,953 packets of 1,368 bytes, but no more than 21,846 packets of
+  whatever size, so for the sound's small ones it is the number that counts.
+  At about the rate of section 26.4 (2,368 packets a second in 240 bursts, the
+  key pictures in bursts of 120 packets a strip) nothing was lost while the
+  reader kept up, nor when it stayed away for 10, 50 or 200 milliseconds once
+  a second, or once for a second; when it stayed away for two seconds, about a
+  sixth of a run of five seconds was. A phone's system and a radio link are
+  another matter. (E39)
+- **What one packet of ours met is told to the next call.** When a packet of
+  ours finds no socket at the other end, the next call on the socket fails with
+  `ECONNREFUSED`. If that call is a `send`, its own packet has not left. So
+  the client tries a failed `send` once more.
+
+**An error in passing and the end.** [our choice; the sources as noted]
+
+| What the socket says | What the client takes it for |
+|---|---|
+| `EAGAIN` when reading | nothing more is there |
+| `EINTR`, `ENOBUFS`, `ENOMEM`, `EAGAIN` when sending | this call did not work; the next one may |
+| `ECONNREFUSED`, `EHOSTUNREACH`, `ENETUNREACH`, `EHOSTDOWN`, `ENETDOWN`, `EADDRNOTAVAIL`, `EMSGSIZE`, `ENOPROTOOPT`, `EPERM`, `EACCES` | word of a packet sent before, or no way at this moment: the Mac may not have its port open yet. Passing; but when no `send` works for as long as row 91 says and no packet comes in all that time, the flow ends |
+| a reading of 0 bytes without a sender | the end: the socket gives nothing any more. An empty packet has a sender. Seen after `shutdown` on the loopback, where the system wakes the reader without a pause until the socket is closed |
+| any other error, among them `EBADF`, `ENOTCONN` and `EPIPE` | the end: the socket was taken away |
+
+- **A socket taken in the background.** iOS may take a socket's resources while
+  the app is suspended. Every call on it fails from then on. Which error it
+  gives is left open on purpose; in many cases it is `EBADF`, although the
+  descriptor is still good and still has to be closed. So the client closes its
+  descriptor once in every case, also after `EBADF`. That a reading of 0 bytes
+  is one of the forms it can take is assumed. [Apple developer documentation,
+  "TN2277: Networking and Multitasking", for all but the last two sentences;
+  our choice; needs our own observation on an iPhone]
+- **No permission for the local network.** Connecting a UDP socket to an
+  address on the local network and sending there need the person's permission,
+  receiving does not. There is no call that says whether an app has it, and
+  Apple's note names no error for a plain socket. An open TCP connection to the
+  same address needs the same permission, and is closed when the person takes
+  it back. So the client reaches this point only with the permission, and
+  learns of its loss from the control connection first. That a refused `send`
+  fails with `EHOSTUNREACH` or `EPERM`, and so ends the flow by row 91 and not
+  at once, or that the flow cannot be opened, is assumed. [Apple developer
+  documentation, "TN3179: Understanding local network privacy"; inferred;
+  needs our own observation on an iPhone]
+
+**Closing.** The descriptor's number is used again by the system at once. So
+one place in the program owns it, closes it once, behind the last call that
+uses it, and the end of the flow is told after that: whoever hears it can open
+the port again. [our choice]
+
+**The mark on what we send.** `SO_NET_SERVICE_TYPE` with
+`NET_SERVICE_TYPE_VI`, interactive video, the class the control connection has
+too. It concerns the few reports that go up, and nothing the Mac sends.
+Apple's header names screen sharing as an example of another class,
+`NET_SERVICE_TYPE_RV`. [Apple SDK header, `sys/socket.h`, lines 182, 259 to 268
+and 282, SDK 27.2; our choice]
 
 ## 22. How a media packet is protected
 
@@ -6302,7 +6426,7 @@ unless a note says otherwise]
 
 | # | Where | What |
 |---|---|---|
-| 1 | Transport | The stream interface of PlusRFB hides on purpose what carries the bytes. PlusARD needs two more facts from it: whether the path is direct, and which address TCP really reached. [`RemoteByteStream` in `Sources/PlusRFB/Transport/RemoteByteStream.swift`, lines 5 to 9] |
+| 1 | Transport | The stream interface of PlusRFB hides on purpose what carries the bytes. PlusARD needs two more facts from it: whether the path is direct, and which address TCP really reached. **Done:** `RemoteByteStream.path` (section 21.5) |
 | 2 | Reading messages | A message 28 from the Mac ends with its record, whatever its size, and is handed on whole and logged. It never ends the session. None has ever come (section 20.7). Every other unknown type follows the rule of section 10.3 |
 | 3 | Reading rectangles | The end of encoding 1010 is found by its 2-byte length, also while we do not list it (section 20.1), and its data is handed on: the media answer is such a rectangle too (section 20.7) [own capture, 2026-12-22, Apple's viewer in a High Performance session] |
 | 4 | The encoding list | It is data, not code. Stage A2 leaves 1010 out until stage A4 can follow it up. Numbers and order are logged |
@@ -6521,7 +6645,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 53 | a property list in the answer, and the packed part in it | the list: at most 16 KiB and 64 entries, one flat dictionary; the packed part, unpacked: 64 KiB of output, at most 8 levels deep, at most 256 fields | log, take nothing from it |
 | 54 | media answers | one for each offer we sent, and 4 more in a session | ignore the rest |
 | 55 | ports named by the Mac | used only with the Mac's own address, and only from 1,024 up | ignore |
-| 56 | UDP packet | at least the 12 bytes of the header, 1 byte of content and the 10 of the tag; at most 9,216 bytes; every part of the header inside the packet | drop |
+| 56 | UDP packet | at least the 12 bytes of the header, 1 byte of content and the 10 of the tag; at most 9,216 bytes; every part of the header inside the packet. What is longer, empty, or from another address or port than the Mac's does not get past the socket's reader (section 21.5) | drop |
 | 57 | payload type | 100 and 101 on their own flow, and the RTCP types of section 21.1 | drop |
 | 58 | sources | state is made only after a packet has passed its check; 8 for the picture and 2 for sound in one set of keys, and as many again that send RTCP packets | drop |
 | 59 | sets of keys in use | 2, the old and the new one | a third round waits |
@@ -6540,6 +6664,9 @@ Every number here can change when a real session has been seen. [our choice]
 | 72 | sound waiting to be played | 200 milliseconds; the oldest goes first | no error |
 | 73 | every count and length inside an RTCP packet | within the packet; at most 32 blocks; at most 1,500 bytes in all | drop |
 | 74 | a new size that was agreed | 5 seconds until its first whole picture | fall back |
+| 89 | packets that wait in a flow's socket | 4 MiB asked for; if the system refuses, half of that, and so on down to 256 KiB. What it gave is noted | the system drops what finds no room, and says nothing |
+| 90 | packets read from a flow's socket in one go, before everything else on the queue has its turn | 256 readings, and none after 512 KiB. That is all of a flow that is ever in memory and not yet handed on | the rest waits in the socket. If all 256 readings failed, the flow ends: fall back |
+| 91 | sends of a flow that are refused one after the other, while no packet comes | 5 seconds from the first one | the flow ends: fall back |
 
 Row 65 in figures: key pictures of strips of 3840 by 540, made by Apple's
 encoder from a busy pattern with no rate limit, took about 330 KB; those of

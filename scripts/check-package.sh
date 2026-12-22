@@ -20,7 +20,8 @@
 #   7. recorded connections: each has a note that describes this very file,
 #      none is large, and nothing else lies among them;
 #   8. the boundary between the clients: none of Apple's encoding numbers in
-#      Sources/PlusRFB, and no system pasteboard read in Sources/.
+#      Sources/PlusRFB, no system pasteboard read in Sources/, and sockets
+#      opened in two files of it only.
 #
 # Usage: scripts/check-package.sh   (from anywhere; it finds its own folder)
 #
@@ -307,8 +308,12 @@ done <<<"$among_captures"
 # 8. The boundary between the clients (CLAUDE.md, "PlusRFB files that follow
 #    ard.md"). PlusRFB serves both clients and names none of Apple's encoding
 #    numbers, spelled as an encoding number is: 1010, 1011 and 1100 to 1110,
-#    with or without the digit separator. And no source reads a system
-#    pasteboard: clipboard text comes and goes through the interface.
+#    with or without the digit separator. No source reads a system
+#    pasteboard: clipboard text comes and goes through the interface. And
+#    each way of opening a socket has its one file (CLAUDE.md, rule 10).
+stream_file='Sources/PlusRFB/Transport/NetworkByteStream.swift'
+flow_file='Sources/PlusARD/Media/MediaFlow.swift'
+socket_call='(^|[^A-Za-z0-9_])socket[[:space:]]*\('
 apple_encoding='(^|[^0-9A-Za-z_.])1_?(010|011|10[0-9]|110)([^0-9A-Za-z_.]|$)'
 boundary=$(printf '%s\n' "$swift_files" | while IFS= read -r file; do
     # An if, not a case: bash 3.2 misreads a case inside $( ).
@@ -321,6 +326,14 @@ boundary=$(printf '%s\n' "$swift_files" | while IFS= read -r file; do
         { grep -nE -- '(UI|NS)Pasteboard' "$file" || true; } | while IFS= read -r hit; do
             echo "$file:${hit%%:*}: reads a system pasteboard; clipboard text goes through the interface."
         done
+        if [[ "$file" != "$stream_file" ]] && grep -oE "$import_line" "$file" | grep -qE '[[:space:]]Network$'; then
+            echo "$file imports Network, which only $stream_file does."
+        fi
+        if [[ "$file" != "$flow_file" ]]; then
+            { grep -nE -- "$socket_call" "$file" || true; } | while IFS= read -r hit; do
+                echo "$file:${hit%%:*}: opens a socket, which only $flow_file and $stream_file do."
+            done
+        fi
     fi
 done)
 while IFS= read -r line; do
