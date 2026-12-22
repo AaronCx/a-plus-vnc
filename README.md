@@ -342,21 +342,25 @@ below, before you turn it on for anybody.
 
 A session starts in Standard mode. After its first picture the client offers
 video, and the first whole picture of it takes the screen's place
-(`videoPictureDidArrive(_:source:)`, mode "High Performance"). When video
-does not start, stops or cannot be read, the session goes back to Standard
-mode, with the last picture on the screen until the Mac draws again, and
-`RemoteSessionMode.videoFailure` says why. Once video was offered, the way
-back is a new connection without it, which the client makes by itself: the
-delegate is asked for the credential again and hears `.connecting` and
-`.connected`, and the login counts as one of the three of a `connect()`. While
-the Mac cannot be reached it goes on trying, for about 45 seconds after the
-end of video, as long as Standard mode outlives a gap in the network. A try
-that begins later than the first is not announced, and it counts only if the
-one before it had got as far as the login. Video is not offered again, with one
-exception: when it had been on the screen for a minute or more and then
-stopped, the new connection offers it once more, and its login does not count.
-The login for a display that turns (below) does not count either.
-`docs/protocol/ard.md` 29.4 and 29.5 have every step, wait and reason.
+(`videoPictureDidArrive(_:source:)`, mode "High Performance"). When the Mac
+refuses, or video does not start, stops or cannot be read, the session goes
+back to Standard mode, with the last picture on the screen until the Mac draws
+again, and `RemoteSessionMode.videoFailure` says why. Time in which the app did
+not run is not taken for silence: behind it video goes on, unless the system
+has taken the client's sockets away.
+
+Once video was offered, the way back is a new connection without it, which the
+client makes by itself: the delegate is asked for the credential again and
+hears `.connecting` and `.connected`, and the login counts as one of the three
+of a `connect()`. While the Mac cannot be reached it goes on trying, for about
+45 seconds after the end of video, as long as Standard mode outlives a gap in
+the network. A try that begins later than the first is not announced, and it
+counts only if the one before it had got as far as the login. Video is not
+offered again, with one exception: when it had been on the screen for a minute
+or more and then stopped, the new connection offers it once more, and its
+login does not count. The login for a display that turns (below) does not
+count either. `docs/protocol/ard.md` 29.4 and 29.5 have every step, wait and
+reason.
 
 What the client proposes to the Mac, for the sound and for the picture, it
 makes itself (`docs/protocol/ard.md` 20.6): fixed numbers, and random
@@ -384,21 +388,21 @@ What it needs and does not do:
   session.
 
 **Seen with one real Mac,** with Apple silicon and macOS 27.3, over a local
-network, on 2026-12-22, in sessions of some seconds. Their proposals were made
-by a script of ours and not by the package, and differed from the package's in
-some fields. The sessions went over from Standard mode to video. In the one
-that was timed, the first packet came 0.6 seconds after the offer, and 404
-pictures of 2880 by 1800 pixels were shown in 7.1 seconds. When the client
-makes its offer, and that it leaves by a new connection, follows from what
-this Mac did (`docs/protocol/ard.md` 33.15). An offer with the fields and
-numbers of the package's own, sent by the script, brought video too (33.14).
+network, on 2026-12-22, in sessions of some seconds: the way over from
+Standard mode to video, and the new connection behind it
+(`docs/protocol/ard.md` 33.15). In the session that was timed, the first packet
+came 0.6 seconds after the offer, and 404 pictures of 2880 by 1800 pixels were
+shown in 7.1 seconds. The proposals of these sessions were made by a script of
+ours and not by the package, and differed from the package's in some fields.
+An offer with the package's own fields and numbers, made and sent by the
+script, brought video too, at 3840 by 2160 pixels (33.14).
 
 **Not tried with any:** the proposals that the package makes itself; another
 Mac or version of macOS, and what one says that cannot do it; several
 displays; a session of minutes; a slow network, a gap in one, a router or a
-tunnel. The waits, the rules for lost packets and the tries after a gap rest
-on `docs/protocol/ard.md` and were tested against a Mac that the tests play,
-over the loopback.
+tunnel. The waits, the rules for lost packets, the tries after a gap and the
+pauses rest on `docs/protocol/ard.md` and were tested against a Mac that the
+tests play, over the loopback.
 
 ### Trying it against a real Mac
 

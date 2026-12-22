@@ -39,7 +39,7 @@ public struct RemoteSessionMode: Sendable, Equatable {
         /// Something on this device that video needs is not to be had now.
         /// Another connection may have it.
         case unavailable
-        /// The host did not answer when it was offered video.
+        /// The host was offered video, and refused it or did not answer.
         case notOffered
         /// The host agreed, and nothing of the video arrived: most likely the
         /// network does not let its ports through.

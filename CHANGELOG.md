@@ -14,38 +14,27 @@ listed here.
   it did.
 - `PlusARD`: `PlusARDConfiguration.highPerformance`, off by default, for
   Apple's High Performance mode: the Mac's screen as video over UDP. The
-  session begins in Standard mode, goes over when the first whole picture of
-  the video is there, and comes back by itself when video does not start or
-  ends. One real Mac has sent it video, at sixty pictures a second; the way
-  back has only been tested against a Mac that the tests play (README, "High
-  Performance").
-- `PlusARD`: a session with `highPerformance` on makes its own proposals to the
-  Mac, so it no longer says `unavailable` in every app. They hold fixed
-  numbers and random identifiers, new ones for each connection, and nothing
-  about the device, its system, the program or the time
-  (`docs/protocol/ard.md` 20.6). A Mac answers them in a shorter form than it
-  answers Apple's viewer, and the client reads both (20.7).
+  session begins in Standard mode and goes over when the first whole picture
+  of the video is there. When the Mac refuses, or video does not start, stops
+  or cannot be read, the client goes back to Standard mode by itself. Once it
+  has offered video it does so with a new connection, for which it goes on
+  trying for about 45 seconds while the Mac cannot be reached. Video that had
+  been on the screen for a minute and stopped is offered again. Time in which
+  the app did not run is no reason to end it. What the client proposes to the
+  Mac it makes itself, from fixed numbers and random identifiers; nothing in it
+  tells the device, its system, the program or the time. Sound is not played.
+  All this was seen with one real Mac only in part, and not yet with the
+  package's own proposals: the README, "High Performance", says how far it goes
+  (`docs/protocol/ard.md` 20.6, 29.4 and 29.5).
 - `RemoteCore`: `RemoteSessionMode.videoFailure`, a
   `RemoteSessionMode.VideoFailure`, says why a session shows no video although
   it was asked for, beside the sentence in `notice`. The new parameter of the
   initialiser is nil by default.
 - `RemoteCore`: a backend that connects again by itself after video calls
   `attach(source:)` for the new connection without a `detach` of the old one,
-  so that the last picture stays. A sink that shows no video never sees it.
-- `PlusARD`: how a session with `highPerformance` goes over and comes back, as
-  one real Mac wants it. The client says that it takes video only together
-  with its first offer, because a Mac sends no rectangle to a client that says
-  so from the start. After an offer every end of video is a new connection
-  without it, at once, because the Mac sends no lasting rectangles in the old
-  one. While the Mac cannot be reached the client goes on trying for about 45
-  seconds, also when the network breaks again inside the login. Video that had
-  been on the screen for a minute and stopped is offered again. Another display
-  gets a new offer also when it has the size of the last one
-  (`docs/protocol/ard.md` 29.5 and 33.15).
-- `PlusARD`: when the backend connects again by itself after video, the frame
-  sink hears no `framebufferUpdateDidEnd(source:)` before an update of the new
-  connection has drawn something. Until then its surface is black, and the last
-  picture was lost to it.
+  and no `framebufferUpdateDidEnd(source:)` before that connection has drawn
+  something, so that the last picture stays. A sink that shows no video never
+  sees it.
 - `PlusRFB` and `PlusARD`: a network that breaks during the login is reported as
   such, with the category `connection`. It was taken for a close by the host,
   and so for a refused account or password.
