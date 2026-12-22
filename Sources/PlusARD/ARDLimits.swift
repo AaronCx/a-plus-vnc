@@ -154,5 +154,29 @@ package struct ARDLimits: Sendable, Equatable {
     /// long is sent again, and after as long again the session ends.
     var armWatchdog: UInt64 = 10_000_000_000
 
+    // MARK: Decoding video (32.4)
+
+    /// Row 66: a parameter set, and how many are kept.
+    var parameterSetBytes = 4_096
+    var parameterSetsKept = 16
+    /// Row 67: how many rows a strip may have beyond its part of the
+    /// picture.
+    var stripPaddingRows = 64
+    /// Row 68: decoder errors in a row without one whole picture. Of a gap
+    /// between two strips at most `troubleGap` counts.
+    var undecodedWait: UInt64 = 2_000_000_000
+    var troubleGap: UInt64 = 250_000_000
+    /// Section 29.4 and row 74: the same before the first whole picture, and
+    /// before the first one of another size.
+    var firstVideoPictureWait: UInt64 = 5_000_000_000
+    /// Row 69: strips in the decoder at a time, and what waits for it.
+    var stripsInDecoder = 8
+    var stripsWaiting = 64
+    var stripBytesWaiting = 16 * 1_024 * 1_024
+    /// Section 25.4: a new decoder session after the last one at the
+    /// earliest, and how many are tried when the decoder is not available.
+    var decoderSessionSpacing: UInt64 = 250_000_000
+    var unavailableDecoderTries = 2
+
     package static let standard = ARDLimits()
 }

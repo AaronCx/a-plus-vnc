@@ -250,6 +250,31 @@ That figure comes from a program of its own and not from the test: XCTest looks
 at the call stack for every error that is thrown, which costs more than the
 packet does.
 
+## PlusARD's strips of video
+
+`StripDecoderVideoTests.testThePace` gives the strip decoder 60 pictures of
+four strips a second for five seconds, at the pace of a session, and takes the
+time from a strip's arrival to the whole picture (`docs/protocol/ard.md` 25).
+Only with `PLUSRFB_BENCH=1`, and only on a Mac with the hardware:
+
+```sh
+PLUSRFB_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter StripDecoderVideoTests/testThePace
+```
+
+Measured on 2026-12-22, at the commit that added the test, on an Apple M4 Mac
+mini with macOS 27.2.1 and Swift 6.4.4. The Mac was busy with other builds
+(load average 13), which is where the long waits come from:
+
+| Strip | Median | 95 of 100 below | Longest |
+|---|---|---|---|
+| 3840 by 540 | 4.0 ms | 10.1 ms | 39.3 ms |
+| 2560 by 400 | 2.6 ms | 11.4 ms | 27.7 ms |
+| 1572 by 448 | 2.1 ms | 17.4 ms | 49.3 ms |
+
+All 300 pictures came each time. Handing over the four strips of a picture
+took the caller 0.7 ms at most. The phone's own figures, without this code
+around the decoder, are in `ard.md` 25.2.
+
 ## What these figures are not
 
 - Not a device's. An iPhone has other cores, other memory and another

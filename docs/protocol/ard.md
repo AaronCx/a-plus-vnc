@@ -6286,7 +6286,7 @@ unless a note says otherwise]
 | 14 | Credential | It stays available, in memory that is wiped, for one silent reconnect (section 29.4) |
 | 15 | Keeping Standard alive | The updates of stage A2, automatic or by request, can be paused and started again by a call, without a new connection |
 | 16 | Crypto helpers | AES, HMAC-SHA1, random bytes and a comparison without early exit in one place that A4 can use too |
-| 17 | Imports | `scripts/check-package.sh` does not allow VideoToolbox, CoreMedia, CoreVideo, Metal, AudioToolbox or Security yet. Each is added in the commit that needs it. [`scripts/check-package.sh`, line 38] |
+| 17 | Imports | `scripts/check-package.sh` does not allow Metal or AudioToolbox yet. Each is added in the commit that needs it. [`scripts/check-package.sh`, line 40] |
 | 18 | Our own relay | A program for the bench that ends the login on both sides and writes down the control stream in the clear. It is the only way we know to read Apple's proposals (E37), and it is made of the parts of stage A1: build the login and the record layer so that they also run in the host's role, in the tests. A throwaway version outside the package did this for a whole Standard session (section 33.8) and, with the packets of UDP, for one in High Performance (section 33.11) [own capture, 2026-12-16, Apple's viewer in a Standard session; own capture, 2026-12-22, Apple's viewer in a High Performance session] |
 
 ## 31. Where the sources disagree
