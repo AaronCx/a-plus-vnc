@@ -160,6 +160,32 @@ final class NetworkGapTests: XCTestCase {
         session.finish()
     }
 
+    /// But while the client did not run, nobody could tell a wish from a Mac
+    /// that had given it up, whatever the system calls the end: then it is the
+    /// way back (29.5).
+    func testAMacThatHangsUpDuringAPauseIsConnectedToAgain() throws {
+        for end in [RemoteByteStreamEnd.closedByPeer, .reset("Connection reset by peer"), .failed("Broken pipe")] {
+            let session = VideoSession(limits: Self.limits {
+                ($0.mediaSilenceWait, $0.lull) = (600_000_000_000, 1_000_000_000)
+            })
+            session.connectWithVideo()
+            session.waitUntilTheMacHearsUs()
+            let goOn = MediaReceiverTests.hold(try XCTUnwrap(session.shared.receivers.first))
+            letPass(session, seconds: 1.2)
+            session.mac.breakOff(end)
+            letPass(session, seconds: 0.2)
+            goOn()
+            session.wait("\(end)") {
+                $0.macs.count == 2 && $0.watcher.states.last == .connected && $0.screen.isShowingSurface
+            }
+            XCTAssertEqual(modes(session), ["Standard", "High Performance", "Standard: stopped"], "\(end)")
+            XCTAssertEqual(session.watcher.states, [.connecting, .connected, .connecting, .connected], "\(end)")
+            XCTAssertFalse(session.screen.recorded.contains(.videoEnd) || session.screen.recorded.contains(.detach))
+            session.macs[0].cutOff(false)
+            session.finish()
+        }
+    }
+
     // MARK: The Mac's word, late
 
     /// A refusal took a real Mac up to 4 seconds. It is still heard as one, and

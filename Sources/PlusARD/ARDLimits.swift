@@ -230,6 +230,9 @@ package struct ARDLimits: Sendable, Equatable {
     /// still have to come.
     var lifeSignSpacing: UInt64 = 1_000_000_000
     var lifeSignWait: UInt64 = 2_000_000_000
+    /// Row 104: the video was away for so long. For as long behind it the end of
+    /// the main connection is nobody's wish.
+    var lull: UInt64 = 10_000_000_000
     /// Section 29.4 and row 74: from the first packet to the first whole
     /// picture, and from an offer for another size to the first one of it.
     var firstVideoPictureWait: UInt64 = 10_000_000_000

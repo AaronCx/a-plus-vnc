@@ -265,4 +265,22 @@ final class MediaGapTests: XCTestCase {
         XCTAssertNil(signs.provedAt)
         XCTAssertTrue(signs.isKnown)
     }
+
+    /// When the video has just been away (29.5): for 10 seconds, whoever was
+    /// away, and for as long behind that.
+    func testWhatCountsAsALull() {
+        var lull = MediaLull(limits: .standard)
+        XCTAssertFalse(lull.isRecent(at: 100 * Self.second), "there was no video yet")
+        for tenth in 1_000...1_200 as ClosedRange<UInt64> { lull.mediaCame(at: tenth * 100 * Self.ms) }
+        XCTAssertFalse(lull.isRecent(at: 120 * Self.second))
+        XCTAssertFalse(lull.isRecent(at: 129_999 * Self.ms))
+        XCTAssertTrue(lull.isRecent(at: 130 * Self.second), "and nothing has come since")
+        lull.mediaCame(at: 129_999 * Self.ms)
+        XCTAssertFalse(lull.isRecent(at: 130 * Self.second))
+        lull.mediaCame(at: 150 * Self.second)
+        for tenth in 1_500...1_700 as ClosedRange<UInt64> {
+            lull.mediaCame(at: tenth * 100 * Self.ms)
+            XCTAssertEqual(lull.isRecent(at: tenth * 100 * Self.ms), tenth < 1_600, "\(tenth)")
+        }
+    }
 }

@@ -42,3 +42,29 @@ struct LifeSigns {
         return true
     }
 }
+
+/// Whether the video has just been away: for `limits.lull` nothing of it was
+/// heard, up to now or to a moment ago, whether the network was gone or this
+/// client did not run. If the main connection ends then, that is nobody's wish
+/// (docs/protocol/ard.md 29.5).
+///
+/// Its clock has to go on while the device sleeps.
+struct MediaLull {
+    private let wait: UInt64
+    private var last: UInt64?
+    /// When the last one was over.
+    private var end: UInt64?
+
+    init(limits: ARDLimits) { wait = limits.lull }
+
+    /// A valid packet has come on one of the flows.
+    mutating func mediaCame(at now: UInt64) {
+        if let last, now >= MediaOrder.later(last, by: wait) { end = now }
+        last = now
+    }
+
+    func isRecent(at now: UInt64) -> Bool {
+        guard let last else { return false }
+        return now >= MediaOrder.later(last, by: wait) || end.map { now < MediaOrder.later($0, by: wait) } ?? false
+    }
+}
