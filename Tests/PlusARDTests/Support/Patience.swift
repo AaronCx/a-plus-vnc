@@ -39,7 +39,7 @@ extension ARDLimits {
         [\.answerWait, \.proofAnswerWait, \.keyChangeWait, \.firstPictureWait, \.firstLayoutWait,
          \.displayAnswerWait, \.displayRequestWait, \.armWatchdog, \.mediaAnswerWait, \.firstMediaPacketWait,
          \.mediaSilenceWait, \.pictureSilenceWait, \.keyPictureWait, \.firstVideoPictureWait, \.noPictureWait,
-         \.undecodedWait, \.undecodedFirstWait, \.lull]
+         \.undecodedWait, \.undecodedFirstWait, \.networkGapWait, \.lull]
     }
 }
 

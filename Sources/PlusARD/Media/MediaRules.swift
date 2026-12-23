@@ -391,11 +391,11 @@ struct MediaRules {
     /// (29.4).
     private var waits: [(due: UInt64, failure: MediaReceiver.Failure)] {
         var waits: [(due: UInt64, failure: MediaReceiver.Failure)] = []
+        // Without a network all that is waited for stands still, up to row 103.
+        if isCutOff, let silenceDue { return [(MediaOrder.later(silenceDue, by: limits.networkGapWait), .stopped)] }
         let nothingValid = counted.refused > 0 ? MediaReceiver.Failure.noneValid(counted.refused) : .nothingCame
         if let answerDue { waits.append((answerDue, .noAnswer)) }
         if let firstPacketDue { waits.append((firstPacketDue, nothingValid)) }
-        // Without a network all that follows stands still.
-        guard !isCutOff else { return waits }
         if let firstPictureDue {
             let noPicture = lastRound == 1 ? MediaReceiver.Failure.noPicture : .newSizeNotShown
             waits.append((firstPictureDue, counted.packets == 0 ? nothingValid : isIncomplete ? .stopped : noPicture))
@@ -414,7 +414,7 @@ struct MediaRules {
     /// this Mac has something to say all the time: the network is gone, and
     /// what is waited for can come when it is back (29.4).
     private var isCutOff: Bool {
-        guard signs.isKnown, signs.provedAt == nil, let silenceDue else { return false }
+        guard signs.areExpected, signs.provedAt == nil, let silenceDue else { return false }
         return attended >= silenceDue
     }
 

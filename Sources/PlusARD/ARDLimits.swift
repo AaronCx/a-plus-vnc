@@ -230,6 +230,12 @@ package struct ARDLimits: Sendable, Equatable {
     /// still have to come.
     var lifeSignSpacing: UInt64 = 1_000_000_000
     var lifeSignWait: UInt64 = 2_000_000_000
+    /// Row 102: after so much video a Mac that has given none gives none. Two
+    /// were due by then.
+    var firstLifeSignsWait: UInt64 = 6_000_000_000
+    /// Row 103: behind `mediaSilenceWait` the network may be gone for so long.
+    /// A main connection without a network ends before that.
+    var networkGapWait: UInt64 = 55_000_000_000
     /// Row 104: the video was away for so long. For as long behind it the end of
     /// the main connection is nobody's wish.
     var lull: UInt64 = 10_000_000_000

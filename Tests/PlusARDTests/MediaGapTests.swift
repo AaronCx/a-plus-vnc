@@ -38,10 +38,10 @@ final class MediaGapTests: XCTestCase {
 
     // MARK: The network is gone
 
-    /// The session stays as it is, however long it takes, and goes on by
-    /// itself. A main connection that ends is not this one's to notice.
+    /// The session stays as it is for up to a minute, and goes on by itself. A
+    /// main connection that ends is not this one's to notice.
     func testVideoGoesOnBehindAGap() throws {
-        for seconds in [4, 6, 9, 20, 40, 300] as [UInt64] {
+        for seconds in [4, 6, 9, 20, 40, 58] as [UInt64] {
             for isStill in [false, true] {
                 for wait in [0, 400, 3_000] as [UInt64] {
                     let text = "\(seconds) s, still \(isStill), \(wait) ms later on the main connection"
@@ -60,6 +60,20 @@ final class MediaGapTests: XCTestCase {
                     XCTAssertTrue(first.picture.isKey, text)
                 }
             }
+        }
+    }
+
+    /// Row 103. A main connection without a network has ended before that. One
+    /// that has not belongs to a Mac whose system still answers, and that is all.
+    func testAGapHasAnEnd() throws {
+        for isStill in [false, true] {
+            let run = session { mac in
+                if isStill { mac.standsStill = { $0 > MediaRun.begin + 9 * Self.second } }
+            }
+            run.cutOff(from: 10 * Self.second, to: 600 * Self.second)
+            let (time, reason) = try end(run, until: 100 * Self.second)
+            XCTAssertEqual(reason, .stopped)
+            XCTAssertEqual(time, 70_000, accuracy: 25)
         }
     }
 
@@ -221,9 +235,9 @@ final class MediaGapTests: XCTestCase {
 
     // MARK: A Mac of which no sign is known
 
-    /// One that says nothing on the main connection while video runs says
-    /// nothing with its silence either: the 5 seconds stay. The same holds for
-    /// the first seconds of a video, before the first sign.
+    /// One that has said nothing on the main connection while video ran says
+    /// nothing with its silence either: the 5 seconds stay. In the first seconds
+    /// of a video nobody can know, and it may be a gap (row 102).
     func testAMacWithoutSigns() throws {
         let never = session { $0.signOfLife = nil }
         never.cutOff(from: 10 * Self.second, to: 30 * Self.second)
@@ -231,17 +245,20 @@ final class MediaGapTests: XCTestCase {
         XCTAssertEqual(reason, .stopped)
         XCTAssertEqual(time, 15_000, accuracy: 25)
 
-        let early = session()
-        early.cutOff(from: 1_500 * Self.ms, to: 30 * Self.second)
-        let (first, why) = try end(early, until: 40 * Self.second)
-        XCTAssertEqual(why, .stopped)
-        XCTAssertEqual(first, 6_500, accuracy: 25)
-
-        // From the first sign on it is known.
-        let known = session()
-        known.cutOff(from: 2_400 * Self.ms, to: 30 * Self.second)
-        known.run(until: 34 * Self.second)
-        check(known)
+        for begin in [1_500, 2_400, 5_900] as [UInt64] {
+            let early = session()
+            early.cutOff(from: begin * Self.ms, to: 30 * Self.second)
+            early.run(until: 34 * Self.second)
+            check(early, "\(begin)")
+        }
+        // Its last packet is six seconds behind the first one.
+        let silent = session { $0.signOfLife = nil }
+        silent.cutOff(from: 6_300 * Self.ms, to: 30 * Self.second)
+        XCTAssertEqual(try end(silent, until: 40 * Self.second).ms, 11_300, accuracy: 25)
+        // And when only the video is blocked its signs say so, as ever.
+        let blocked = session()
+        blocked.road = Road { _, time in time > MediaRun.begin + 1_500 * Self.ms ? .lost : .arrives }
+        XCTAssertEqual(try end(blocked, until: 40 * Self.second).ms, 6_500, accuracy: 25)
     }
 
     /// What comes right behind the first packet, as the answer to the offer
