@@ -59,10 +59,12 @@ struct LifeSigns {
     }
 }
 
-/// Whether the video has just been away: for `limits.lull` nothing of it was
-/// heard, up to now or to a moment ago, whether the network was gone or this
-/// client did not run. If the main connection ends then, that is nobody's wish
-/// (docs/protocol/ard.md 29.5).
+/// Whether the Mac has just been away: for `limits.lull` nothing was heard of
+/// it, neither video nor a word on the main connection, up to now or to a moment
+/// ago, whether the network was gone or this client did not run. If the main
+/// connection ends then, that is nobody's wish (docs/protocol/ard.md 29.5). A
+/// display that sleeps can leave a Mac without video, and it is there all the
+/// same.
 ///
 /// Its clock has to go on while the device sleeps.
 struct MediaLull {
@@ -77,6 +79,12 @@ struct MediaLull {
     mutating func mediaCame(at now: UInt64) {
         if let last, now >= MediaOrder.later(last, by: wait) { end = now }
         last = now
+    }
+
+    /// Something has come on the main connection. It counts from the first
+    /// packet of the video on.
+    mutating func macSpoke(at now: UInt64) {
+        if last != nil { mediaCame(at: now) }
     }
 
     func isRecent(at now: UInt64) -> Bool {

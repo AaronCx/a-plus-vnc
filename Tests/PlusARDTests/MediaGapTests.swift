@@ -380,8 +380,8 @@ final class MediaGapTests: XCTestCase {
         XCTAssertTrue(signs.isKnown)
     }
 
-    /// When the video has just been away (29.5): for 10 seconds, whoever was
-    /// away, and for as long behind that.
+    /// When the Mac has just been away (29.5): for 10 seconds, whoever was away,
+    /// and for as long behind that.
     func testWhatCountsAsALull() {
         var lull = MediaLull(limits: .standard)
         XCTAssertFalse(lull.isRecent(at: 100 * Self.second), "there was no video yet")
@@ -396,5 +396,20 @@ final class MediaGapTests: XCTestCase {
             lull.mediaCame(at: tenth * 100 * Self.ms)
             XCTAssertEqual(lull.isRecent(at: tenth * 100 * Self.ms), tenth < 1_600, "\(tenth)")
         }
+        // Without video, and with a word every two seconds, it is there. One
+        // behind a pause does not hide the pause.
+        for second in stride(from: 172, through: 300, by: 2) as StrideThrough<UInt64> {
+            lull.macSpoke(at: second * Self.second)
+            XCTAssertFalse(lull.isRecent(at: (second + 2) * Self.second))
+        }
+        lull.macSpoke(at: 400 * Self.second)
+        XCTAssertTrue(lull.isRecent(at: 400 * Self.second))
+        for second in stride(from: 402, through: 410, by: 2) as StrideThrough<UInt64> {
+            lull.macSpoke(at: second * Self.second)
+        }
+        XCTAssertFalse(lull.isRecent(at: 410 * Self.second))
+        var early = MediaLull(limits: .standard)
+        for second in [1, 50] as [UInt64] { early.macSpoke(at: second * Self.second) }
+        XCTAssertFalse(early.isRecent(at: 100 * Self.second), "there was no video yet")
     }
 }

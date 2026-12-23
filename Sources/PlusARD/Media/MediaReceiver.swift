@@ -199,7 +199,7 @@ actor MediaReceiver {
     /// As of the last packets or the last alarm.
     nonisolated var counts: MediaCounts { shared.withLock { $0.counts } }
 
-    /// Whether the video has just been away (29.5).
+    /// Whether the Mac has just been away (29.5).
     nonisolated var hasJustBeenAway: Bool { shared.withLock { $0.lull.isRecent(at: Self.steadyClock()) } }
 
     /// Goes on while the device sleeps, which `clock` does not.
@@ -246,6 +246,7 @@ actor MediaReceiver {
         onQueue { receiver, _ in
             receiver.hasWord.store(false, ordering: .sequentiallyConsistent)
             receiver.rules.macSpoke(at: receiver.clock())
+            receiver.shared.withLock { $0.lull.macSpoke(at: Self.steadyClock()) }
         }
         return true
     }

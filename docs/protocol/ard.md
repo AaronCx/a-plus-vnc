@@ -7287,7 +7287,7 @@ the loopback and in a model; our choice]
 | 96, 97 | a packet on the picture's flow, a packet of a key picture that is needed: 10 seconds | the clock, 1 second of each gap |
 | 99 | not a wait: for how long the video has run | the clock from one valid packet to the next, 1 second of each gap, and nothing of a display that sleeps or changes |
 | 103 | a packet on either flow while the main connection says nothing: 55 seconds behind the 5 | the clock, 1 second of each gap |
-| 104 | not a wait: whether the video has just been away | a clock that goes on while the device sleeps, all of it. The other rows go by one that stands still then |
+| 104 | not a wait: whether the Mac has just been away | a clock that goes on while the device sleeps, all of it. The other rows go by one that stands still then |
 
 **After such a pause video goes on,** if the Mac has kept the connection. Once
 it did not: section 29.5 has that case. The packets of the pause's beginning
@@ -7496,18 +7496,21 @@ depends on how far video has come: [our choice]
 - *After one, by the Mac,* with a close or a reset, while the video runs: the
   end of the session, as in Standard mode. Somebody at the Mac may have wanted
   that.
-- *After one, by whomever, and the video has just been away:* the way back as
-  well. That is so when nothing of it was heard for 10 seconds, up to now or to
-  a moment less than 10 seconds ago (section 32, row 104), because the client
-  did not run or the network was gone. A Mac gives such a viewer up sometimes:
-  one hung up once, 59 seconds into a pause of 120 seconds, and stayed once
-  through 75. Why it did is not known. A client that wakes finds the close, a
-  reset or a broken pipe, whichever its system hands it first. That is chance,
-  and it says nothing about anybody's wish. When somebody at the Mac did end the
-  session in just that time, the client comes back once more, which the Mac
-  can refuse. [own observation, 2026-12-22, our own Swift client; own
-  observation, 2026-12-23, our own Swift client; own observation, 2026-12-22, a
-  Mac's own system log]
+- *After one, by whomever, and the Mac has just been away:* the way back as
+  well. That is so when nothing was heard of it for 10 seconds, neither video
+  nor a word on the main connection, up to now or to a moment less than 10
+  seconds ago (section 32, row 104), because the client did not run or the
+  network was gone. A display that sleeps can leave a Mac without video, and as
+  long as it says something on the main connection it is there: a close is its
+  wish then as at any other time. A Mac gives a viewer that was away up
+  sometimes: one hung up once, 59 seconds into a pause of 120 seconds, and
+  stayed through another of 120 and through one of 75. Why it did is not known.
+  A client that wakes finds the close, a reset or a broken pipe, whichever its
+  system hands it first. That is chance, and it says nothing about anybody's
+  wish. When somebody at the Mac did end the session in just that time, the
+  client comes back once more, which the Mac can refuse. [own observation,
+  2026-12-22, our own Swift client; own observation, 2026-12-23, our own Swift
+  client; own observation, 2026-12-22, a Mac's own system log]
 
 **While the Mac cannot be reached.** Standard mode sleeps through a gap in the
 network: TCP waits, and the keep-alive gives a path up about 45 seconds after it
@@ -7871,8 +7874,8 @@ Every number here can change when a real session has been seen. [our choice]
 | 99 | video that worked: how long it ran in one connection before it stopped, gaps, pauses and a display that sleeps not counted (section 29.5) | 1 minute | no other offer before the app connects anew, and the next login counts |
 | 101 | signs of life on the main connection while both flows are silent (section 29.4) | whatever comes counts, once a second at most; two of them since the last packet of the media, or since the last offer if that was later, show that the network is there | video ends 5 seconds after that packet, and 2 behind the second sign at the earliest. Without them the session waits |
 | 102 | video so short that a Mac's first signs of life may still have to come (section 29.4) | less than 6 seconds from its first packet to its last; two signs are due within 4.8 | silence on everything is taken for a gap; behind longer video without a sign it ends the video after 5 seconds |
-| 103 | a gap in the network: nothing from the Mac, on either flow or the main connection (section 29.4) | 55 seconds behind the 5 of silence, so a minute. The keep-alive of rfb.md, section 19, row 35, ends sooner whatever has no network | fall back |
-| 104 | the video has just been away: nothing of it was heard for so long, up to now or to less than the same time ago (section 29.5) | 10 seconds | not an error: the end of the main connection then is the way back, whoever ended it |
+| 103 | a gap in the network: nothing from the Mac, on either flow or the main connection (section 29.4) | 55 seconds behind the 5 of silence, so a minute. The keep-alive of rfb.md, section 19, row 35, can end sooner what has no network | fall back |
+| 104 | the Mac has just been away: neither video nor a word on the main connection was heard for so long, up to now or to less than the same time ago (section 29.5) | 10 seconds | not an error: the end of the main connection then is the way back, whoever ended it |
 | 105 | from the first offer on, the client's word on the main connection (section 29.5) | every 20 seconds: twice at least in the 59 after which a Mac hung up | |
 | 106 | from the notice that the Mac's display is awake to its ports (section 27) | 3 seconds; they took 1.3 to 1.5 | the display is taken to have stayed |
 

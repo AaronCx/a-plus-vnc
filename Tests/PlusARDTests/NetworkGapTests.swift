@@ -216,6 +216,30 @@ final class NetworkGapTests: XCTestCase {
         session.finish()
     }
 
+    /// The display was awake for too short a time for an offer, so the Mac has
+    /// ended its media and sends none while it sleeps again. That is no pause: it
+    /// still says that it is there, and one that closes now ends the session as at
+    /// any other time.
+    func testAMacThatClosesWhileItsDisplaySleepsAgain() throws {
+        let session = VideoSession(limits: Self.limits {
+            ($0.mediaSilenceWait, $0.lull) = (600_000_000_000, 2_000_000_000)
+        }, prepare: Self.often)
+        connect(session)
+        session.mac.sleep(true)
+        session.mac.sleep(false, isShort: true)
+        session.mac.sleep(true)
+        session.wait { $0.codes.filter { $0 == "notice.5" }.count == 2 }
+        letPass(session, seconds: 2.5)
+        let receiver = try XCTUnwrap(session.shared.receivers.first)
+        // A machine that stood still for so long meanwhile was away.
+        session.wait("away") { _ in !receiver.hasJustBeenAway }
+        session.mac.hangUp()
+        session.watcher.wait { session.watcher.end != nil }
+        XCTAssertEqual(session.watcher.end, .some(nil))
+        XCTAssertEqual(session.macs.count, 1)
+        session.finish()
+    }
+
     /// A Mac that has ended nothing on waking: the video it still sends goes on,
     /// with a key picture for what was lost.
     func testADisplayThatWakesAndGoesOn() {
