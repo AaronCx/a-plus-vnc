@@ -31,9 +31,11 @@ import RemoteCore
 ///   the way back is a new connection, which the backend makes by itself and
 ///   tells as `.connecting` and `.connected`; the credential is asked for
 ///   again, as for every login, and the frame sink keeps the last picture
-///   meanwhile. While the Mac cannot be reached it goes on trying, for about
-///   45 seconds after the end of video, and tells the delegate of the first
-///   try only. Two kinds of login do not count among the three: one after
+///   meanwhile. A gap in the network does not end video: the last picture
+///   stays, and it goes on by itself behind the gap, for as long as the main
+///   connection lasts. While the Mac cannot be reached after video has ended
+///   the backend goes on trying, for about 45 seconds, and tells the delegate
+///   of the first try only. Two kinds of login do not count among the three: one after
 ///   video that had worked for a minute, and one for a display that turns.
 /// - It never sends the phone's clipboard, and passes the Mac's on only with
 ///   `clipboard: .fromMac`.

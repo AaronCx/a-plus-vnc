@@ -740,25 +740,33 @@ final class HighPerformanceTests: XCTestCase {
     // MARK: Closing at every moment
 
     /// The owner closes, or the Mac hangs up, wherever the session stands:
-    /// nothing is told afterwards, and no socket stays open.
+    /// nothing is told afterwards, and no socket stays open. A Mac that hangs
+    /// up between an offer and its first picture is connected to once more
+    /// (29.5), and at no other moment.
     func testClosingAtEveryMomentLeavesNothingBehind() {
-        let moments: [(String, (VideoSession) -> Bool)] = [
-            ("connected", { $0.watcher.isConnected }),
-            ("asking for a decoder", { $0.shared.questions > 0 }),
-            ("sockets open", { !$0.shared.receivers.isEmpty }),
-            ("offered", { $0.macs.last.map { $0.media!.offers > 0 } ?? false }),
-            ("first packet", { $0.codes.contains("media.firstPacket") }),
-            ("first picture", { $0.screen.isShowingVideo }),
-            ("told", { $0.isVideoOn }),
+        // The connections: more than one count where the client may not yet
+        // have got as far as the test has seen, or have got further.
+        let moments: [(String, ClosedRange<Int>, (VideoSession) -> Bool)] = [
+            ("connected", 1...2, { $0.watcher.isConnected }),
+            ("asking for a decoder", 1...2, { $0.shared.questions > 0 }),
+            ("sockets open", 1...2, { !$0.shared.receivers.isEmpty }),
+            ("offered", 1...2, { $0.macs.last.map { $0.media!.offers > 0 } ?? false }),
+            ("first packet", 1...2, { $0.codes.contains("media.firstPacket") }),
+            ("first picture", 1...2, { $0.screen.isShowingVideo }),
+            ("told", 1...1, { $0.isVideoOn }),
         ]
-        for (name, moment) in moments {
+        for (name, connections, moment) in moments {
             for macHangsUp in [false, true] {
                 let session = VideoSession()
                 session.connect(name, until: moment)
                 if macHangsUp {
                     session.mac.hangUp()
-                    session.watcher.wait { session.watcher.end != nil }
-                    XCTAssertEqual(session.macs.count, 1, "a connection that is lost is not made again")
+                    session.watcher.wait {
+                        session.watcher.end != nil || session.failure != nil && session.watcher.states.last == .connected
+                    }
+                    XCTAssertTrue(connections.contains(session.macs.count), "\(name): \(session.macs.count)")
+                    XCTAssertEqual(session.macs.count == 2, session.watcher.end == nil, name)
+                    XCTAssertEqual(session.macs.count == 2, session.failure != nil, name)
                 }
                 session.finish()
             }
