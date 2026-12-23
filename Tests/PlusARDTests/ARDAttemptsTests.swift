@@ -159,8 +159,13 @@ final class ARDAttemptsTests: XCTestCase {
     /// seconds have passed (33.16), and the tries, those before a greeting
     /// (rfb.md 19, row 37) and row 98's, go on for longer.
     func testAMacThatRefusesEverybodyFor15SecondsIsReached() {
+        for isTurn in [false, true] { refuseEverybody(isTurn: isTurn) }
+    }
+
+    /// `isTurn`: the display turned, and that ended the old connection.
+    private func refuseEverybody(isTurn: Bool) {
         var bench = Bench()
-        _ = bench.videoEnded()
+        XCTAssertEqual(isTurn ? bench.ended(ARDFailure(.displayTurns, .hostProved).rfb).pause : bench.videoEnded().pause, 0)
         let begin = bench.clock.now + Self.rest
         var time = begin
         let service = FakeService()
@@ -171,13 +176,15 @@ final class ARDAttemptsTests: XCTestCase {
             return service.takes(at: at(time))
         }) {
             bench.clock.now = time
-            guard let pause = bench.ended(.closedUnanswered).pause else { return XCTFail("the end at \(time - begin)") }
+            guard let pause = bench.ended(.closedUnanswered).pause else {
+                return XCTFail("the end at \(time - begin), a turn: \(isTurn)")
+            }
             time += pause
         }
         XCTAssertEqual(service.refused, 5)
         XCTAssertGreaterThanOrEqual(time - begin, 15_000)
         XCTAssertLessThanOrEqual(time - begin, 17_000)
-        XCTAssertEqual(bench.attempts.logins, 2, "none of them was a login")
+        XCTAssertEqual(bench.attempts.logins, isTurn ? 1 : 2, "none of them was a login")
     }
 
     // MARK: Which failure is what
@@ -275,8 +282,9 @@ final class ARDAttemptsTests: XCTestCase {
         }
     }
 
-    /// Behind a right proof the way back is over: a network that breaks then
-    /// ends the session as it ends any other, and so it does without video.
+    /// Behind the first picture the way back is over: a network that breaks then
+    /// ends the session as it ends any other, and so it does without video. The
+    /// Mac's right proof alone does not end it.
     func testWithoutAnEndOfVideoNothingIsTriedAgain() {
         var bench = Bench()
         XCTAssertNotNil(bench.ended(.transport(.unreachable("no route"))).error)
@@ -284,6 +292,9 @@ final class ARDAttemptsTests: XCTestCase {
         _ = bench.videoEnded()
         XCTAssertEqual(bench.ended(.transport(.refused)).pause, 2_000)
         bench.attempts.hostProved(publicKeyDigest: [1])
+        XCTAssertEqual(bench.ended(.transport(.failed("Network is down"))).pause, 2_000)
+        bench.attempts.hostProved(publicKeyDigest: [1])
+        bench.attempts.memory.change { $0.hasPicture = true }
         XCTAssertNotNil(bench.ended(.transport(.unreachable("no route"))).error)
     }
 

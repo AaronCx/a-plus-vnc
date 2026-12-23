@@ -202,6 +202,7 @@ final class StandardSession: SessionDriver {
         var effects: [SessionEffect] = []
         if stage == .armed, !hadPicture {
             hadPicture = true
+            memory.change { $0.hasPicture = true }
             effects.append(.cancelTimer(Timer.firstPicture))
         }
         if watching {
