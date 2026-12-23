@@ -62,8 +62,9 @@ final class ARDAttempts: AttemptPolicy {
     private var provedHere = false
     /// ... and in the attempt in hand.
     private var provedThisAttempt = false
-    /// Video has ended, and no Mac has proved itself since: until this time a
-    /// connection that does not reach it is tried again (29.5, row 98).
+    /// Video has ended, or the display turns, and no connection has had a
+    /// picture since: until this time one that does not reach the Mac, or that
+    /// the network breaks, is made again (29.5, row 98).
     private var wayBackEnds: UInt64?
     private(set) var seen = LoginSeen()
 
@@ -172,7 +173,6 @@ final class ARDAttempts: AttemptPolicy {
     func hostProved(publicKeyDigest: [UInt8]) {
         provedHere = true
         provedThisAttempt = true
-        wayBackEnds = nil
         let record = PlusARDConfiguration.HostRecord(hasProvedAccount: true, publicKeyDigest: publicKeyDigest)
         guard record != hostRecord else { return }
         hostRecord = record
@@ -196,6 +196,7 @@ final class ARDAttempts: AttemptPolicy {
         }
         // A plain VNC attempt ends the backend with its own sentence.
         guard case .encrypted = current else { return end(failure) }
+        if memory.now.hasPicture { wayBackEnds = nil }
         if let wayBackEnds, isOutOfReach(failure) { return tryAgainAfterVideo(failure, until: wayBackEnds) }
         let listOffers = seen.offered.map { $0.contains(ARDNumbers.LoginType.accountLogin)
             || $0.contains(ARDNumbers.LoginType.none) } ?? true
@@ -251,7 +252,10 @@ final class ARDAttempts: AttemptPolicy {
             return afterVideo(reason)
         case .displayTurns:
             // The owner's doing and no login that failed, so it does not
-            // count (ard.md 29.5). The size is in the memory.
+            // count (ard.md 29.5). The size is in the memory. The Mac may be
+            // busy with the end of the last session for longer than row 37
+            // tries.
+            beginWayBack()
             return .attempt(parts(.encrypted), mode: mode(.encrypted, notice: nil), keepsPicture: true)
         default:
             // Rows 2, 10 to 16 and the credential: refusals, too many
@@ -302,8 +306,13 @@ final class ARDAttempts: AttemptPolicy {
             }
             logins += 1
         }
-        wayBackEnds = clock() &+ UInt64(max(0, rfbLimits.silentPathSeconds)) * 1_000_000_000
+        beginWayBack()
         return .attempt(parts(.encrypted), mode: mode(.encrypted, notice: reason.notice), keepsPicture: true)
+    }
+
+    private func beginWayBack() {
+        memory.change { $0.hasPicture = false }
+        wayBackEnds = clock() &+ UInt64(max(0, rfbLimits.silentPathSeconds)) * 1_000_000_000
     }
 
     /// The connection after video did not reach the Mac: once more after a

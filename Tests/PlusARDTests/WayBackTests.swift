@@ -104,6 +104,43 @@ final class WayBackTests: XCTestCase {
         }
     }
 
+    /// The Mac has proved itself, and the network breaks before the session has a
+    /// picture: made again as well, and counted like every login. After the
+    /// third the session ends.
+    func testASessionThatTheNetworkBreaksBeforeItsPictureIsMadeAgain() {
+        var habits = Habits()
+        (habits.replies, habits.sendsVideo) = ([.refusal], false)
+        for broken in 1...2 {
+            let session = VideoSession(habits, limits: Self.limits, makeMac: {
+                FakeMac(fault: $0 > 0 && $0 <= broken ? .networkBreaksAtTheStart : .none)
+            })
+            if broken == 1 {
+                session.connect { $0.macs.count == 3 && $0.watcher.states.last == .connected && $0.screen.recorded.last == .end }
+                XCTAssertEqual(session.watcher.states, [.connecting, .connected, .connecting, .connected])
+                XCTAssertFalse(session.screen.recorded.contains(.detach))
+            } else {
+                session.connect { $0.watcher.end != nil }
+                XCTAssertEqual(session.macs.count, 3)
+                XCTAssertEqual(session.watcher.end??.category, .connection)
+            }
+            session.finish()
+        }
+    }
+
+    /// With its picture the way back is over: a network that breaks then ends
+    /// the session, as it ends any other.
+    func testANetworkThatBreaksBehindThePictureEndsTheSession() {
+        var habits = Habits()
+        (habits.replies, habits.sendsVideo) = ([.refusal], false)
+        let session = VideoSession(habits, limits: Self.limits)
+        session.connect { $0.macs.count == 2 && $0.watcher.states.last == .connected && $0.screen.recorded.last == .end }
+        session.macs[1].breakOff()
+        session.wait { $0.watcher.end != nil }
+        XCTAssertEqual(session.macs.count, 2)
+        XCTAssertEqual(session.watcher.end??.category, .connection)
+        session.finish()
+    }
+
     /// Between the last picture of video and the first one of the new
     /// connection the sink is given no surface to show, which would be black
     /// (`RemoteFrameSink`, call 7): the layouts before it are updates too.

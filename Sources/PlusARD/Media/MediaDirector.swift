@@ -39,6 +39,8 @@ final class SessionMemory: Sendable {
         var videoFailure: RemoteSessionMode.VideoFailure?
         /// Whether a session may still offer it.
         var offersVideo = true
+        /// A connection has had a picture since the last one was given up.
+        var hasPicture = false
         /// The display the owner chose last.
         var choice = Choice.none
         /// The size the owner asked for last, in pixels.
