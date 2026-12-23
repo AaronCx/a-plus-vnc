@@ -4,7 +4,7 @@ Changes to the package's public API and behaviour, newest first. Before
 version 1.0 the public API can change with any version, and each change is
 listed here.
 
-## Unreleased
+## 0.2.0 (2026-12-23)
 
 - `RemoteCore`: a second kind of picture beside the frame surface, for hosts
   that send their screen as video: `RemoteVideoPicture` with its `Strip` and
