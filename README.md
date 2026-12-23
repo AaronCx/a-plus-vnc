@@ -12,7 +12,7 @@ called `PlusRemote`.
 |---|---|---|
 | `RemoteCore` | The interface every backend is written against: connection state, input events, keysyms, the keyboard layer, frame surfaces, statistics. | In use by a+Terminal. |
 | `PlusRFB` | Our own RFB (VNC) client. | A whole client, written from `docs/protocol/rfb.md`. In a+Terminal's test builds, behind a switch; not in an App Store build yet. It has: no login, the VNC password, and the account login of a Mac (security type 30, with our own small integer arithmetic); Raw, CopyRect, Hextile and ZRLE; pointer shapes; changes of size; the clipboard. Still to come: Tight with JPEG, continuous updates, and asking a host for a size. |
-| `PlusARD` | Our own Apple Screen Sharing client. | Written from `docs/protocol/ard.md`, for Standard mode. In a+Terminal's test builds, behind a switch of its own; not in an App Store build. It has: the login of type 33, Apple's encrypted records, the basic session (a still picture refreshed by requests), Standard mode with moving pictures, the cursor, input, the Mac's clipboard and the choice of displays, the attempt policy with the way back to the basic session, and new tries when a Mac closes before its greeting. High Performance, the Mac's screen as video, is written, off by default, and has shown the video of one real Mac: see [High Performance](#high-performance). Still to come: sound, and what `docs/protocol/ard.md` 35 still asks of real Macs. |
+| `PlusARD` | Our own Apple Screen Sharing client. | Written from `docs/protocol/ard.md`, for Standard mode. In a+Terminal's test builds, behind a switch of its own; not in an App Store build. It has: the login of type 33, Apple's encrypted records, the basic session (a still picture refreshed by requests), Standard mode with moving pictures, the cursor, input, the Mac's clipboard and the choice of displays, the attempt policy with the way back to the basic session, and new tries when a Mac closes before its greeting. High Performance, the Mac's screen as video, is written, off by default, and has shown the video of one real Mac for minutes: see [High Performance](#high-performance). Still to come: sound, and what `docs/protocol/ard.md` 35 still asks of real Macs. |
 
 ## Using it
 
@@ -263,17 +263,17 @@ In the module `PlusRFB`:
   interface's own members and no others: `connect()`, `disconnect()`,
   `key(_:down:)`, `pointer(x:y:buttons:)`, `scroll(x:y:dx:dy:)`,
   `sendClipboard(_:)` (false for a text of more than 1 MiB),
-  `requestDisplay(size:)` (always false: this client does not ask a host for
-  a size yet), `delegate`, `capabilities` (`updateStatistics` from the start,
+  `requestDisplay(size:)` (always false: this client does not ask a host for a
+  size yet), `delegate`, `capabilities` (`updateStatistics` from the start,
   `clipboardSend` and `clipboardReceive` as well while the connection is up),
-  `frameSink` and `statsSink`. It never calls
-  `backend(_:didMovePointerTo:)`: section 8.5 of `docs/protocol/rfb.md` says
-  why. A connection to a Mac begins 1 second after the last session with it at
-  the earliest, because a Mac can hang up on an earlier one. A host that closes
-  or resets the connection before it answers, with nothing sent but its
-  greeting at most, is tried again after 1, 2, 4 and 6 seconds, but not later
-  than 20 seconds after the first try; `backend(_:didChangeMode:)` says so with a notice, and comes
-  again without it before `.connected`. That is the only mode it reports.
+  `frameSink` and `statsSink`. It never calls `backend(_:didMovePointerTo:)`:
+  section 8.5 of `docs/protocol/rfb.md` says why. A connection to a Mac begins
+  1.2 seconds after the last session with it at the earliest, because a Mac can
+  hang up on an earlier one. A host that closes or resets the connection before
+  it answers, with nothing sent but its greeting at most, is tried again after
+  1, 2, 4 and 6 seconds, but not later than 20 seconds after the first try;
+  `backend(_:didChangeMode:)` says so with a notice, and comes again without it
+  before `.connected`. That is the only mode it reports.
 - `PlusRFBConfiguration`: where the connection goes and what the host is asked
   for. `init(host:port:quality:)`, with port 5900 and the balanced quality as
   defaults, and `host`, `port` and `quality`. Its
@@ -349,18 +349,26 @@ again, and `RemoteSessionMode.videoFailure` says why. Time in which the app did
 not run is not taken for silence: behind it video goes on, unless the system
 has taken the client's sockets away.
 
+When nothing at all comes any more, the network is gone and not the video: the
+session stays as it is, with the last picture, and goes on by itself when the
+network is back, or ends its video when the main connection is given up, after
+about 45 seconds. When only the video is blocked, it gives way to Standard mode
+after 7 seconds at the latest. While the network loses so much that no picture gets
+whole, the last one stands, for 10 seconds at most. A Mac has 10 seconds to
+answer the offer, during which the screen stands still as well.
+
 Once video was offered, the way back is a new connection without it, which the
 client makes by itself: the delegate is asked for the credential again and
 hears `.connecting` and `.connected`, and the login counts as one of the three
-of a `connect()`. While the Mac cannot be reached it goes on trying, for about
-45 seconds after the end of video, as long as Standard mode outlives a gap in
-the network. A try that begins later than the first is not announced, and it
-counts only if the one before it had got as far as the login. Video is not
-offered again, with one exception: when it had been on the screen for a minute
-or more and then stopped, the new connection offers it once more, and its
-login does not count. The login for a display that turns (below) does not
-count either. `docs/protocol/ard.md` 29.4 and 29.5 have every step, wait and
-reason.
+of a `connect()`. It begins 1.2 seconds after the end of the old one, because a
+Mac needs a moment between two. While the Mac cannot be reached it goes on
+trying, for about 45 seconds after the end of video. A try that begins later
+than the first is not announced, and it counts only if the one before it had
+got as far as the login. Video is not offered again, with one exception: when
+it had been on the screen for a minute or more and then stopped, the new
+connection offers it once more, and its login does not count. The login for a
+display that turns (below) does not count either. `docs/protocol/ard.md` 29.4
+and 29.5 have every step, wait and reason.
 
 What the client proposes to the Mac, for the sound and for the picture, it
 makes itself (`docs/protocol/ard.md` 20.6): fixed numbers, and random
@@ -387,27 +395,29 @@ What it needs and does not do:
 - The host scale is not sent again for a display the Mac makes during the
   session.
 
-**Seen with one real Mac,** with Apple silicon and macOS 27.3, over a local
-network, on 2026-12-22, in sessions of some seconds: the way over from
-Standard mode to video, and the new connection behind it
-(`docs/protocol/ard.md` 33.15). In the session that was timed, the first packet
-came 0.6 seconds after the offer, and 404 pictures of 2880 by 1800 pixels were
-shown in 7.1 seconds. The proposals of these sessions were made by a script of
-ours and not by the package, and differed from the package's in some fields.
-An offer with the package's own fields and numbers, made and sent by the
-script, brought video too, at 3840 by 2160 pixels (33.14).
+**Proved with one real Mac,** with Apple silicon and macOS 27.3, with one
+display, on 2026-12-22: PlusARD on another Mac, on the same Wi-Fi network with
+a weak signal, with the proposals it makes itself (`docs/protocol/ard.md`
+33.16). Video of 2880 by 1800 pixels came 0.7 to 3.2 seconds after the offer,
+with 60 pictures a second in good moments. In four minutes of a bad quarter of
+an hour it was 56.8 a second, with 0.5 percent of the packets lost and
+standstills of up to 2.3 seconds. Behind gaps of 9, 20 and 40 seconds without
+any network the video went on by itself within 0.6 seconds. The Mac's refusal,
+the new connection behind video, and the end of the Mac's packets when the
+client leaves were seen too. For the gaps and the bad moments the waits were
+made longer by hand; the ones the package has now follow from what was seen,
+and have been tested against a Mac that the tests play, over the loopback.
 
-**Not tried with any:** the proposals that the package makes itself; another
-Mac or version of macOS, and what one says that cannot do it; several
-displays; a session of minutes; a slow network, a gap in one, a router or a
-tunnel. The waits, the rules for lost packets, the tries after a gap and the
-pauses rest on `docs/protocol/ard.md` and were tested against a Mac that the
-tests play, over the loopback.
+**Not proved:** a phone, on which it has never run against a Mac, and so a pause
+of the app there; another Mac or version of macOS, and what one says that cannot
+do it; several displays; any other network, a router or a tunnel; sessions
+longer than some minutes, and the memory they take.
 
 ### Trying it against a real Mac
 
 By the Mac's owner or with the owner's leave, from another computer on the
-same network, with Screen Sharing or Remote Management turned on at the Mac.
+same network, with Screen Sharing or Remote Management turned on at the Mac. It
+needs the Mac's address and a login, and no file of proposals.
 `MediaLiveTests` signs in once, shows Standard mode, offers video, watches it
 for 20 seconds and closes. It sends no key, no pointer event and no clipboard
 text.
@@ -424,9 +434,8 @@ swift test --filter MediaLiveTests/testARealMacShowsVideo
 - The login file has two lines, the account's name and its password. It
   belongs to the user who runs the test, has mode 600 and is kept outside this
   folder. Anything else is refused before a connection is made.
-- The client offers its own proposals. `PLUSARD_LIVE_PROPOSALS=<path>` is
-  optional and names a file with others to try in their place, kept like the
-  login file, in JSON:
+- `PLUSARD_LIVE_PROPOSALS=<path>` is optional. It names a file with proposals
+  to try in place of the client's own, kept like the login file, in JSON:
   `{"sound": "<base64>", "picture": "<base64>", "soundName": <number>, "pictureName": <number>}`.
   The two names are the identifiers inside the proposals; leave both out if
   they are not known. No such file may be put into this repository: proposals
