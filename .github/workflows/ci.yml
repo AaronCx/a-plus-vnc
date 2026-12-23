@@ -14,13 +14,9 @@ concurrency:
 permissions:
   contents: read
 
-# GitHub's Macs are virtual machines, and we take it that they lack the video
-# hardware of a real one. The tests that need it are skipped here with a
-# warning on the run's page and have to be run on a Mac (CLAUDE.md, "Checks").
-# If a runner has the hardware after all, VideoMachineTests fails, and this
-# goes.
-env:
-  PLUSARD_VIDEO_HARDWARE: none
+# GitHub's Macs reach the video hardware (seen on 2026-12-23), so the tests
+# that need it run here too. On a Mac without it they fail and say so
+# (CLAUDE.md, "Checks").
 
 # The jobs do not depend on each other and run side by side.
 jobs:

@@ -206,9 +206,9 @@ xcodebuild -scheme PlusRemote-Package -destination 'platform=iOS Simulator,name=
 The tests that decode 4:4:4 video in hardware (`StripDecoderVideoTests`,
 `DecoderProbeTests`, `MediaReceiverTests`) fail on a machine without that
 hardware. With `PLUSARD_VIDEO_HARDWARE=none` they are skipped there with a
-`::warning` line, as in CI, and `VideoMachineTests` fails if the hardware is
-there after all. So a change to `Sources/PlusARD/Media/` is not tested until
-these tests have run on a Mac.
+`::warning` line, and `VideoMachineTests` fails if the hardware is there after
+all. CI does not set it: its Macs have the hardware. A change to
+`Sources/PlusARD/Media/` is not tested until these tests have run, not skipped.
 `PLUSARD_MAKE_STRIPS=1 swift test --filter CarriedStripsTests` prints the
 video that the package and the tests carry, made anew.
 
