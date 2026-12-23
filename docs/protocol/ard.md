@@ -97,7 +97,8 @@ sentence that introduces a list or a table covers the whole of it too.
   Standard mode to video, and what it tried to get back. In the first of the two
   its proposals were made by the bench program, in the second by itself, and
   there `[own observation, 2026-12-22, a Mac's own system log]` is what that Mac
-  wrote down meanwhile.
+  wrote down meanwhile. With the date 2026-12-23 both are the second part of
+  section 33.16, the next morning.
 - `[protobuf encoding guide, "Section title"]` is Google's public description
   of protobuf's wire format, a page of its documentation, and `[ITU-T H.265,
   section N]` the standard of HEVC. The owner of this package allowed both on
@@ -2467,13 +2468,16 @@ Swift client]
 |---|---|---|---|
 | 2 | the Mac's clipboard changed | stated | section 16.3 |
 | 4 | most likely the sign of life on the Mac we know (Q39): in the Standard session it came about every 2.1 seconds whenever nothing else had been sent since the last one, and 19 times in 54 seconds; once in the clear before the key change (section 3.3) | seen by us; the meaning is our inference | notes the time, as for 12 |
+| 5 | the Mac's display goes to sleep | seen by us three times, each within some milliseconds of the Mac's own log | during video, waits until it is awake (section 27); else ignores it |
+| 6 | the display is awake | the same | during video, expects the Mac to ask for a new offer (section 27); else ignores it |
 | 11 | another user session is now in front (login, user switch) | stated | expects a display layout; if none comes within 2 seconds, arms again (section 11.3) |
 | 12 | a sign of life, about every 2.1 seconds | stated; never seen by us | notes the time. A connection that has sent these and then sends nothing at all for 10 seconds is shown as stalled in the overlay. It is not closed for it |
 | any other | not known: the write-up says the list is incomplete | gap | ignores it, counts it |
 
 [write-up, section 8.2.1; own capture, 2026-12-16, Apple's viewer in a
-Standard session; inferred for the meaning of 4; our choice for the last
-column]
+Standard session; inferred for the meaning of 4; own observation, 2026-12-23,
+our own Swift client, and own observation, 2026-12-23, a Mac's own system log,
+for 5 and 6; our choice for the last column]
 
 The times of the 19 notices fit one rule: the Mac has a clock of about 2.1
 seconds, and at each tick it sends a notice 4 only if it has sent nothing else
@@ -2495,12 +2499,13 @@ sessions of 2026-12-16, which had 4 to 9 in 20 seconds while pictures moved.
 a whole screen; own observation, 2026-12-16, our automatic updates]
 
 On a still screen these notices are all that comes, and so they are the only
-sign that the Mac is still there. Every one we have read was the notice 4,
-and the write-up calls a different number the sign of life, so our client
-takes every status notice in a record as a sign of life, and treats row 12 of
-the table as the rule for all of them. [own observation, 2026-12-13, our first
-session; own observation, 2026-12-13, a whole screen; own capture, 2026-12-16,
-Apple's viewer in a Standard session; our choice]
+sign that the Mac is still there. All we have read were the notice 4, but for
+those of a display that sleeps and wakes, and the write-up calls a different
+number the sign of life, so our client takes every status notice in a record as
+a sign of life, and treats row 12 of the table as the rule for all of them.
+[own observation, 2026-12-13, our first session; own observation, 2026-12-13, a
+whole screen; own capture, 2026-12-16, Apple's viewer in a Standard session;
+our choice]
 
 ### 10.6 The host model (encoding 1110)
 
@@ -2690,7 +2695,8 @@ four times and no picture came as a rectangle in 40 seconds, and to our own
 client none came while 1010 was on the list (section 19.1). So from the first
 offer on, which goes out together with that list, the rule above and row 81 of
 section 32 rest: what counts is the video. So does row 41, which counts
-rectangles that cannot be read with no picture between them. (section 29.5)
+rectangles that cannot be read with no picture between them. Row 105 begins in
+their place. (section 29.5)
 [own capture, 2026-12-22, Apple's viewer in a High Performance session; own
 observation, 2026-12-22, our own Swift client; our choice]
 
@@ -4513,9 +4519,10 @@ Whether it comes to a client that does not list 1010, or that sends no display
 request, is not known. Our client tells the forms apart by the two numbers at
 offset 2 and does not wait for this one. Its sockets are open and its offer is
 out before the rectangle can come (section 29.5), so it sends to 5900 and 5901
-in any case, and only logs the ports it reads here. [our choice; own
-observation, 2026-12-22, our first High Performance sessions: an offer that
-did not wait for it was answered]
+in any case, and only logs the ports it reads here, but for one case: when the
+Mac's display has woken, this form says that the Mac waits for another offer
+(section 27). [our choice; own observation, 2026-12-22, our first High
+Performance sessions: an offer that did not wait for it was answered]
 
 **The write-up has another layout for it.** The authors' capture has no such
 rectangle. The layout below is the one their own client expects. (stated)
@@ -6488,20 +6495,22 @@ Performance sessions]
    not before 700** (section 32, row 92). A Mac took 40 to 620 milliseconds to
    answer, so a client that repeats every 250 asks up to three times for one
    loss, and gets up to three key pictures, each as large as some hundred
-   packets, on a network that has just lost one. While packets of a key
-   picture come in, none is asked for until 200 milliseconds after the last of
-   them, because that picture may be the answer. When a part of that picture is
-   lost, or a loss is known behind it, the 250 count again. All of this goes by
-   the clock, and as long as packets from before a pause are still being read,
-   none is asked for at all (section 29.4). The first ones are
-   of type 206 with format 1. If no key picture has come about a second after
-   the first of them, the next ones are of type 206 with format 4. A Mac took
-   both, and 620 milliseconds is the longest wait we have written down
-   (section 26.5), so a second leaves a slow answer room. Requests that bring
-   nothing at all end video after 10 seconds (section 29.4). Type 192, which
-   the write-up reports of Apple's viewer, is not sent: we have not tried it,
-   and its layout is not known to us. [own observation, 2026-12-22, our first
-   High Performance sessions; write-up, section 10.8]
+   packets, on a network that has just lost one. While packets of a key picture
+   come in, none is asked for until 200 milliseconds after the last of them,
+   because that picture may be the answer. When a part of that picture is lost,
+   or a loss is known behind it, the 250 count again. So they do when its
+   packets show a loss in front of it that nothing had shown before, as on a
+   still screen behind a pause: that costs a key picture too many. All of this
+   goes by the clock, and as long as packets from before a pause are still
+   being read, none is asked for at all (section 29.4). The first ones are of
+   type 206 with format 1. If no key picture has come about a second after the
+   first of them, the next ones are of type 206 with format 4. A Mac took both,
+   and 620 milliseconds is the longest wait we have written down (section
+   26.5), so a second leaves a slow answer room. Requests that bring nothing at
+   all end video after 10 seconds (section 29.4). Type 192, which the write-up
+   reports of Apple's viewer, is not sent: we have not tried it, and its layout
+   is not known to us. [own observation, 2026-12-22, our first High Performance
+   sessions; write-up, section 10.8]
 4. No request for lost packets and no confirmation of pictures in the first
    version. Both wait for E39.
 5. While a picture is missing, the last whole picture stays on the screen.
@@ -6538,6 +6547,8 @@ Performance sessions]
 11. While the network is gone (section 29.4), reports and a request that is due
     go on, one of each a second at most: whichever is the first to get through
     finds the Mac.
+12. While the Mac's display sleeps no key picture is asked for, because the Mac
+    answers no request for one then (section 27). The reports go on.
 
 ### 26.4 Bandwidth
 
@@ -6659,6 +6670,10 @@ had its key picture after 40 to 120 milliseconds. The earliest was sent 0.3
 seconds after the first packet of the picture. The first key picture of a
 session came by itself every time. [own observation, 2026-12-22, our later
 High Performance sessions]
+
+**While the Mac's display sleeps no request is answered.** In one session 26 went
+out during that time, and no key picture came (section 27). [own observation,
+2026-12-23, our own Swift client]
 
 **Losses.** The first session of our own program missed 8,075 of 37,600
 packets; the later ones none to 5 percent. The system's count of packets that
@@ -6787,10 +6802,52 @@ sessions; our choice; needs our own observation]
 connection (section 18.5). And after a session that had a display of its own
 the Mac refused every new connection for about 15 seconds. The tries of
 section 33.10 last about as long, the last of them beginning some 14 seconds
-after the end, so whether a turn gets through is a matter of luck. No session
-asks for a display of its own yet, and before one does this has to be solved.
-Section 33.16 has 15 seconds of the same kind, and what they came from there.
-[own observation, 2026-12-22, our own Swift client; inferred]
+after the end. So behind a turn, as behind video, they begin again when they
+are used up, for 45 seconds (section 32, row 98). Section 33.16 has 15 seconds
+of the same kind, and what they came from there. [own observation, 2026-12-22,
+our own Swift client; our choice]
+
+**A display that sleeps ends the video when it wakes.** A locked Mac darkens its
+screen after some 30 seconds, and whoever comes back to it wakes it, so this
+happens every day. Three times each way, with one Mac, locked and on battery:
+[own observation, 2026-12-23, our own Swift client; own observation,
+2026-12-23, a Mac's own system log]
+
+| When | What the Mac does |
+|---|---|
+| the display goes to sleep | the status notice 5 (section 10.5) |
+| while it sleeps | no picture, and no answer to a request for a key picture: 26 went out, and none came. The sound, its reports and the signs of life go on as before |
+| the display wakes | the notice 6. Some 4 to 8 pictures still come behind it, then nothing more on either flow: its log says that it let go of its media because the display had changed |
+| 1.3 to 1.5 seconds after the notice | in one update a layout with the same sizes and the same display as before, and an announcement of its ports (section 20.1). Then it waits for an offer |
+
+A client that knows nothing of this, and has lost a packet just before, asks for
+a key picture in vain and gives video up. On waking it compares sizes and
+displays, finds them equal, and makes no offer: ours gave up after 5 seconds of
+silence, and had video in a new connection 8 seconds after the display woke.
+With an offer at the announcement the picture was back 0.55 seconds after that,
+2.05 after the display woke, in the same session. [own observation, 2026-12-23,
+our own Swift client]
+
+What our client does: [our choice]
+
+1. From the notice 5 on it is as after a display request (point 6): silence and
+   a missing picture are no fault, no key picture is asked for, no offer goes
+   out, and what an offer under way waits for stands still. The last picture
+   stays on the screen. This has no end of its own, because the Mac goes on
+   giving signs of life.
+2. From the notice 6 on it waits for the Mac's word. A layout with another size
+   or display is one like any other. An announcement of the ports is taken for
+   the Mac's word that it waits, and gets an offer for the size there is.
+3. That holds once for each notice 6. At any other time the ports say nothing
+   (section 20.1), so a Mac that repeats them gets no offer after offer. These
+   offers count for row 70 of section 32 like others.
+4. When neither has come within 3 seconds (row 106), the display is taken to
+   have stayed. The waits begin again, a key picture is asked for if one is
+   needed, and the ports still count if they come late.
+5. A notice 5 before the round is done begins again at 1. When the display
+   sleeps before the first offer, the session stays Standard, and the offer goes
+   out when it is awake. Whether a Mac answers one while its display sleeps has
+   not been seen.
 
 A strip does not say which stream it is from, but its source does. So whoever
 gives the strips to the decoder keeps two things from it: [our choice]
@@ -7045,7 +7102,7 @@ So what our client does depends on one thing alone, whether an offer has left:
 | It answered, and no packet came that passes its check | 10 seconds after the answer | High Performance needs UDP ports 5900 and 5901; using Standard |
 | Packets came and none passed its check | the same, with a count of failures | High Performance did not start (protocol change); using Standard |
 | Packets passed, nothing was missing, and no picture could be decoded | 10 seconds after the first one, or sooner by the decoder's word (section 32, row 68) | High Performance video could not be read; using Standard |
-| Media worked and stopped | 5 seconds without a valid packet on either flow while the main connection shows that the network is there; 10 without one on the picture's flow; or the main connection is lost to the network (section 29.5) | High Performance stopped; using Standard |
+| Media worked and stopped | 5 seconds without a valid packet on either flow while the main connection shows that the network is there; a minute without anything from the Mac; 10 seconds without a valid packet on the picture's flow; or the main connection is lost to the network or in a pause (section 29.5) | High Performance stopped; using Standard |
 | The network loses too much | packets come, some are missing, and no picture could be shown for 10 seconds, the first one of a size included | The same |
 | The Mac does not send the key picture that is needed | 10 seconds without a packet of one | The same |
 | Decoding what is whole fails again and again, or the system withholds what it decoded | section 32, row 68 | The same as "could not be read" |
@@ -7134,20 +7191,28 @@ observation, 2026-12-22, our own Swift client]
   bytes first. What comes within a second of the last sign that counted is part
   of the same one (section 32, row 101).
 - **Nothing came there either:** the network is gone, and with it every reason
-  to leave. The session stays as it is, with the last picture on the screen. No
-  wait but those for the answer and the first packet goes on; reports, and a
-  request if one is due, go out once a second. When a packet comes, everything
-  goes on by itself, and the waits begin anew. Behind gaps of 9, 20 and 40
-  seconds, video was back 0.3 to 0.6 seconds after the network (section 33.16).
-  If none comes, the main connection ends in time: section 29.5 has that.
+  to leave. The session stays as it is, with the last picture on the screen. All
+  waits stand still; reports, and a request if one is due, go out once a second.
+  When a packet comes, everything goes on by itself, and the waits begin anew.
+  Behind gaps of 9, 20 and 40 seconds, video was back 0.2 to 0.6 seconds after
+  the network (section 33.16). If none comes, the keep-alive ends the main
+  connection after about 45 seconds, and section 29.5 has what follows. It does
+  not when the Mac's system answers and its Screen Sharing service hangs. So a
+  minute after the last packet video is over in any case (section 32, row 103).
 - **A Mac that has never given such a sign while video ran** is not known to
-  give them. Its silence proves nothing, and the 5 seconds alone end its video,
-  as they do before the first sign is due.
+  give them. Its silence proves nothing, and the 5 seconds alone end its video.
+  But that can be said only when two signs were due, after 6 seconds of video
+  (section 32, row 102). A gap that begins sooner is taken for one: in one that
+  came 4 seconds after the first picture, before the first sign, our client
+  left, and met the refusals of a Mac that was still busy with the end of the
+  last session (section 29.5). [own observation, 2026-12-23, our own Swift
+  client; our choice]
 
 A packet, on whichever flow, sets all of this back. What the person types
 during a gap goes the way of the main connection, as in Standard mode: TCP
 keeps it. The owner is told nothing. [our choice; own observation, 2026-12-22,
-our own Swift client, for the times behind a gap]
+our own Swift client, and own observation, 2026-12-23, our own Swift client, for
+the times behind a gap]
 
 **The picture's flow has a limit of its own.** With the sound's packets coming
 all the time, the 5 seconds above say nothing about the picture's flow: when
@@ -7209,25 +7274,33 @@ the loopback and in a model; our choice]
 | 93 | | the second itself |
 | 94 | the decoder shows a picture after it reported trouble: 200 milliseconds | the clock, 50 milliseconds of each gap, because a second would be more than all of it |
 | 96, 97 | a packet on the picture's flow, a packet of a key picture that is needed: 10 seconds | the clock, 1 second of each gap |
+| 99 | not a wait: for how long the video has run | the clock from one valid packet to the next, 1 second of each gap, and nothing of a display that sleeps or changes |
+| 103 | a packet on either flow while the main connection says nothing: 55 seconds behind the 5 | the clock, 1 second of each gap |
+| 104 | not a wait: whether the video has just been away | a clock that goes on while the device sleeps, all of it. The other rows go by one that stands still then |
 
-**After such a pause video goes on.** The packets of its beginning wait in the
-sockets, as many as find room there (row 89), and behind them comes a jump to
-those of now. That is a loss like any other: a key picture is asked for, and
-its answer is shown. A longer pause needs the search of section 22.5 for that,
-which reaches half an hour of the heaviest stream. Beyond it row 97 brings the
-session back to Standard. In a model with pauses of 10 seconds to 10 minutes, a
-screen that moved all the time, for four seconds, now and then or not at all,
-losses of 0, 1 and 2 percent, sockets that were full early or late, a quick
-decoder and a slow one, and a network that came back with the client or 2.5
-seconds behind it, video ended in 2,951 of 6,720 runs while the packets' times
-counted for the waits. Now it ended in none: the picture was there again 1.52
-seconds after the network at the latest, and within 0.64 when nothing was lost,
-with no request that nothing had been lost for. That Mac answered a request
-within 40 to 240 milliseconds; with answers after up to 620, as in section
-26.5, it was within 0.75, and within 1.37 with a slow decoder. A network that
-comes back much later than the client is a gap like any other. No real pause of
-a phone has been seen yet. (E39) [scratch check, 2026-12-22, in a model; our
-choice; inferred]
+**After such a pause video goes on,** if the Mac has kept the connection. Once
+it did not: section 29.5 has that case. The packets of the pause's beginning
+wait in the sockets, as many as find room there (row 89), and behind them comes
+a jump to those of now. That is a loss like any other: a key picture is asked
+for, and its answer is shown. A longer pause needs the search of section 22.5
+for that, which reaches half an hour of the heaviest stream. Beyond it row 97
+brings the session back to Standard. In a model of the two flows, with pauses
+of 10 seconds to 10 minutes, a screen that moved all the time, for four
+seconds, now and then or not at all, losses of 0, 1 and 2 percent, sockets that
+were full early or late, a quick decoder and a slow one, and a network that
+came back with the client or 2.5 seconds behind it, video ended in 2,951 of
+6,720 runs while the packets' times counted for the waits. Now it ended in
+none: the picture was there again 1.52 seconds after the network at the latest,
+and within 0.64 when nothing was lost, with no request that nothing had been
+lost for. That Mac answered a request within 40 to 240 milliseconds; with
+answers after up to 620, as in section 26.5, it was within 0.75, and within
+1.37 with a slow decoder. A network that comes back much later than the client
+is a gap like any other. With a real Mac, and a client on another Mac that was
+stopped for 35 and for 75 seconds, the picture was there again after 0.1 to 0.3
+seconds (section 33.16). No pause of a phone has been seen yet. (E39) [scratch
+check, 2026-12-22, in a model; own observation, 2026-12-22, our own Swift
+client; own observation, 2026-12-23, our own Swift client; our choice;
+inferred]
 
 **Why the receiver counts beside the decoder.** The strip decoder counts what it
 was given, and strips behind a loss do not go there any more (section 26.3, item
@@ -7298,9 +7371,24 @@ sealed, and so is what the sealing wrote down on the way.
 From here on no rectangle need come. The watchdog of section 11.3 is called
 off and row 41 of section 32 stops counting: both count rectangles. What
 watches the session now is the receiver, first with the waits of section 29.4,
-then with the rule that every valid packet counts. The Mac answers the list
-with a display layout, as it always does (section 12.1); it names the display
-the offer was made for, and changes nothing.
+then with the rule that every valid packet counts.
+
+**The client says something on the main connection every 20 seconds** from the
+first offer on (section 32, row 105). While video runs and nobody types it has
+nothing to say there, because its reports go by UDP. In one pause of the client
+the Mac's log said, 59 seconds after the last of these reports, that reading
+from the viewer had timed out, and the Mac hung up, although the system of the
+viewer still acknowledged everything. Whether a Mac counts what comes on the
+main connection, the reports or both is not known. Sessions of 2 and 4 minutes
+without such a word were not hung up on, so it may not be needed. What goes out
+is a request for changes of the whole screen (rfb.md, section 7), which asks for
+nothing that the automatic updates do not bring, and during video no rectangle
+answers it (section 19.1). It has not been tried with a real Mac. [own
+observation, 2026-12-22, our own Swift client; own observation, 2026-12-22, a
+Mac's own system log; our choice]
+
+The Mac answers the list with a display layout, as it always does (section
+12.1); it names the display the offer was made for, and changes nothing.
 
 **The answer.** The client takes nothing from an answer but the word that
 there is one. Those beyond row 54 of section 32, and one that comes before any
@@ -7394,15 +7482,29 @@ depends on how far video has come: [our choice]
   35, has given a path up: the way back as well. In Standard mode the same is
   the end of the session. But a session with video has a way back, and it would
   have been taken after 5 seconds if the client had not waited for the network.
-- *After one, by the Mac,* with a close or a reset: the end of the session, as
-  in Standard mode. Somebody at the Mac may have wanted that.
+- *After one, by the Mac,* with a close or a reset, while the video runs: the
+  end of the session, as in Standard mode. Somebody at the Mac may have wanted
+  that.
+- *After one, by whomever, and the video has just been away:* the way back as
+  well. That is so when nothing of it was heard for 10 seconds, up to now or to
+  a moment less than 10 seconds ago (section 32, row 104), because the client
+  did not run or the network was gone. A Mac gives such a viewer up sometimes:
+  one hung up once, 59 seconds into a pause of 120 seconds, and stayed once
+  through 75. Why it did is not known. A client that wakes finds the close, a
+  reset or a broken pipe, whichever its system hands it first. That is chance,
+  and it says nothing about anybody's wish. When somebody at the Mac did end the
+  session in just that time, the client comes back once more, which the Mac
+  can refuse. [own observation, 2026-12-22, our own Swift client; own
+  observation, 2026-12-23, our own Swift client; own observation, 2026-12-22, a
+  Mac's own system log]
 
 **While the Mac cannot be reached.** Standard mode sleeps through a gap in the
 network: TCP waits, and the keep-alive gives a path up about 45 seconds after it
 went silent, 30 and three times 5. Video must not make a session more fragile
 than that. It bears the same gaps in the old connection (section 29.4); behind a
 longer one, or when the network goes after video has ended, a new connection may
-not reach the Mac. It is tried again: [our choice]
+not reach the Mac. It is tried again, and so is the new connection for a display
+that turns (section 27): [our choice]
 
 - One try at a time, with 2 seconds between the end of one and the beginning of
   the next, and none begins later than 45 seconds after the end of video
@@ -7432,8 +7534,12 @@ not reach the Mac. It is tried again: [our choice]
   not the Mac. A close or a reset of the Mac's is such a word where section
   29.2 takes it for one. A key other than the saved one is told, and the Mac's
   proof decides (section 5.11). Nothing goes out in the clear.
-- Behind the Mac's right proof the way back is over, and what happens then is
-  what happens in any session that begins.
+- Behind the first picture of the new connection the way back is over, and what
+  happens then is what happens in any session that begins. A network that breaks
+  between the Mac's right proof and that picture is tried again as before it, and
+  the next try counts as one more login. A Mac that closes a connection in that
+  time ends the session, as it does in any other. In what we have seen of the
+  clean-up below it closed before the login.
 - The owner hears of one new connection, whatever the number of tries, and of
   no error. Only a Mac that closes before it answers is spoken of as always,
   in the notice of the mode (rfb.md, section 19, row 37). A disconnect ends it
@@ -7481,17 +7587,19 @@ of section 29.4 has rows:
 | the system refused a cipher | not available at the moment |
 
 **When video may be offered again.** One bad moment of the network must not
-cost a long session its video. If video had been on the screen for at least a
-minute in this connection, and ended because it stopped (that row of the table
-and no other), then the new connection offers video again when its screen
-shows a picture, and its login does not count: it follows from a session that
-worked. In every other case there is no more video until the app connects
-anew. Each login that is not counted for this reason so has a minute of video
-in front of it, in the connection before it: beyond the three that count, the
-end of video causes no more than one login a minute. A login for a turn that
-the owner asks for is not counted either, and has no such brake: how often
-those come is up to the person. The tries above are no logins; one of them
-that did reach the login and failed counts. (section 32, row 99) [our choice]
+cost a long session its video. If video had run for at least a minute in this
+connection, and ended because it stopped (that row of the table and no other),
+then the new connection offers video again when its screen shows a picture, and
+its login does not count: it follows from a session that worked. In every other
+case there is no more video until the app connects anew. Of a gap in the
+network and of a pause of the client one second counts for that minute, and
+nothing of the time in which the Mac's display sleeps or changes. Each login
+that is not counted for this reason so has a minute of video in front of it, in
+the connection before it: beyond the three that count, the end of video causes
+no more than one login a minute. A login for a turn that the owner asks for is
+not counted either, and has no such brake: how often those come is up to the
+person. The tries above are no logins; one of them that did reach the login and
+failed counts. (section 32, row 99) [our choice]
 
 ## 30. What the early stages must leave room for
 
@@ -7748,9 +7856,14 @@ Every number here can change when a real session has been seen. [our choice]
 | 95 | gone: the wait for rectangles after video (section 29.5, "What went, and why") | | |
 | 96 | the picture's flow without a valid packet, reports included, whatever comes on the other one (section 29.4) | 10 seconds | fall back |
 | 97 | a key picture is needed and no packet of one comes (section 29.4) | 10 seconds | fall back |
-| 98 | after video, tries to connect while the Mac cannot be reached (section 29.5) | one at a time, 2 seconds after the end of the last; none begins later than 45 seconds after the end of video, which is as long as Standard lasts without a network by rfb.md, section 19, row 35. The tries of row 37 there, for a Mac that closes before it answers, are inside one of these and can go on for 20 seconds more | the end, with the reason of the last try |
-| 99 | video that worked: how long it was on the screen of one connection before it stopped (section 29.5) | 1 minute | no other offer before the app connects anew, and the next login counts |
+| 98 | after video, or for a display that turns, tries to connect while the Mac cannot be reached, or the network breaks before the first picture (section 29.5) | one at a time, 2 seconds after the end of the last; none begins later than 45 seconds after the end of video, which is as long as Standard lasts without a network by rfb.md, section 19, row 35. The tries of row 37 there, for a Mac that closes before it answers, are inside one of these and can go on for 20 seconds more | the end, with the reason of the last try |
+| 99 | video that worked: how long it ran in one connection before it stopped, gaps, pauses and a display that sleeps not counted (section 29.5) | 1 minute | no other offer before the app connects anew, and the next login counts |
 | 101 | signs of life on the main connection while both flows are silent (section 29.4) | whatever comes counts, once a second at most; two of them since the last packet of the media show that the network is there | video ends 5 seconds after that packet, and 2 behind the second sign at the earliest. Without them the session waits |
+| 102 | video so short that a Mac's first signs of life may still have to come (section 29.4) | less than 6 seconds from its first packet to its last; two signs are due within 4.8 | silence on everything is taken for a gap; behind longer video without a sign it ends the video after 5 seconds |
+| 103 | a gap in the network: nothing from the Mac, on either flow or the main connection (section 29.4) | 55 seconds behind the 5 of silence, so a minute. The keep-alive of rfb.md, section 19, row 35, ends sooner whatever has no network | fall back |
+| 104 | the video has just been away: nothing of it was heard for so long, up to now or to less than the same time ago (section 29.5) | 10 seconds | not an error: the end of the main connection then is the way back, whoever ended it |
+| 105 | from the first offer on, the client's word on the main connection (section 29.5) | every 20 seconds: twice at least in the 59 after which a Mac hung up | |
+| 106 | from the notice that the Mac's display is awake to a layout or its ports (section 27) | 3 seconds; they took 1.3 to 1.5 | the display is taken to have stayed |
 
 Row 65 in figures: key pictures of strips of 3840 by 540, made by Apple's
 encoder from a busy pattern with no rate limit, took about 330 KB; those of
@@ -8750,7 +8863,7 @@ To see it again: PlusARD with `highPerformance` on against a Mac of one's own,
 with the notes of its statistics sink (`media.offer`, `media.firstPacket`,
 `media.picture`, `media.over`). [inferred]
 
-### 33.16 PlusARD with its own proposals: bad moments, gaps and minutes
+### 33.16 PlusARD with its own proposals: bad moments, gaps, pauses and minutes
 
 In the afternoon of 2026-12-22, one Mac with Apple silicon and macOS 27.3, with
 one display, and PlusARD on another Mac, both on the same Wi-Fi network with a
@@ -8783,14 +8896,37 @@ for a while. [own observation, 2026-12-22, our own Swift client]
 a Mac's own system log, for what the Mac noted, for its clean-up and for the end
 of its service]
 
+**In the evening, and the next morning,** 2026-12-22 and 23, the same two Macs,
+the same weak network and the Mac's ordinary screen. No wait was set by hand
+any more. The client had the waits of section 29.4 as they are now, but for
+rows 102 to 106 of section 32. For a pause the client's process was stopped and
+let run again.
+
+| What was looked at | What came |
+|---|---|
+| a pause of the client of 35 seconds, twice, and one of 75 | the same session went on, with the first new picture 0.3, 0.1 and 0.2 seconds after the client ran again. The first time some 1,900 packets in a row were missing for each source, and one request brought one key picture |
+| a pause of 120 seconds | the Mac had hung up. By its log reading from the viewer had timed out (the system's error 60), 59 seconds after the last report that it had received; then came its ordinary clean-up. The client found the end at once when it ran again, was connected 3.0 seconds later, offered video again 0.3 seconds after that, and had its first packet after 4.2 seconds and its first picture after 6.8, 2.5 of them for losses in a bad moment |
+| gaps of 9, 20 and 40 seconds, the last one 8 seconds after the first picture | the same session went on, with a picture 0.2 to 0.3 seconds after the network |
+| a gap 4 seconds after the first picture, before the first sign of life | the client gave video up after 5 seconds, came back with the network and was refused three times; then the run was over |
+| requests for a key picture, and key pictures, in three sessions with a gap or a pause | 17 and 5, 9 and 2, 35 and 11. The requests that went out into the gap are among them |
+| standstills in the bad moments of one session | five, of 0.5 to 1.3 seconds, from single lost packets |
+| 2 minutes without a disturbance of ours | 57.9 pictures a second; 979 of some 190,000 packets lost; 7 standstills of more than 0.25 seconds, the longest 2.07 |
+| a display that went to sleep and woke, three times | section 27 has it |
+
+[own observation, 2026-12-22, our own Swift client; own observation, 2026-12-23,
+our own Swift client; own observation, 2026-12-22, a Mac's own system log]
+
 **What it does not show.** Another Mac or another version of macOS. A Mac with
-two displays. A way through a router, a tunnel or a mobile network. A phone: the
-client ran on a Mac. A real pause of an app, as the background of a phone brings
-it; those of section 29.4 were played by our tests. How much memory the client
-takes in a long session. How long behind the end of a session, between 0.37 and
-1.0 second, a new connection is safe. Whether the Mac still sends its signs of
-life when another version of the viewer description asks for none (section 7.2).
-[inferred]
+two displays. A way through a router, a tunnel or a mobile network. A phone:
+the client ran on a Mac. A pause of an app in the background of a phone, whose
+system may take its sockets away. Why the Mac hung up in one pause and not in
+another. What rows 102 to 106 of section 32 do with a real Mac: they were made
+from these observations, and tried with the one that our tests play. A first
+form of what section 27 does for a display that wakes was tried, and it worked.
+How much memory the client takes in a long session. How long behind the end of
+a session, between 0.37 and 1.0 second, a new connection is safe. Whether the
+Mac still sends its signs of life when another version of the viewer
+description asks for none (section 7.2). [inferred]
 
 ## 34. Test vectors
 
@@ -9852,7 +9988,7 @@ keeps its row and its number, and says so.
 | Q36 | A2 | **Answered in part:** the host scale is answered by a display layout, or by DesktopSize when 1101 is not listed, with the pixel size scaled, and by nothing when neither 1101 nor -223 is; a request that reaches the Mac before the answer brings nothing, and one in the old size sent 0.02 seconds after the host scale was followed by pictures in the new size, most likely because it reached the Mac after the change (sections 17.3 and 33.9). Apple's viewer sent two more scales in one session of High Performance, 0.42685 and 0.426823, and got layouts for them too. Left: in which size positions are counted then | a setting for slow links | E32, done but for the positions |
 | Q37 | A2 | **Answered on one Mac:** the pixel values are Display P3 (section 12.2). Left: whether that is so on every Mac or is the space of its own screen | a wrong shade of strong colours on a Mac whose screen is not P3 | E26 |
 | Q38 | A2 | Any way to ask for a curtain (section 7.4) | nothing, if it is left out | question 6 of section 37 |
-| Q39 | A2 | **Answered in part:** the status notice 4 is most likely the Mac's sign of life: it came every 2.1 seconds whenever nothing else had been sent, and once before the key change (sections 3.3 and 10.5). Left: the "promise" of the pasteboard data, and the messages behind the bits 21, 30, 32, 35 and 81 (sections 16.4 and 7.2) | nothing | counting them in real sessions, done for the notices |
+| Q39 | A2 | **Answered in part:** the status notice 4 is most likely the Mac's sign of life: it came every 2.1 seconds whenever nothing else had been sent, and once before the key change (sections 3.3 and 10.5). The notices 5 and 6 are a display that goes to sleep and one that is awake (section 27). Left: the "promise" of the pasteboard data, and the messages behind the bits 21, 30, 32, 35 and 81 (sections 16.4 and 7.2) | nothing | counting them in real sessions, done for the notices |
 | Q40 | A3 | **Answered in part:** the sizes, shapes and scales of a requested display that a Mac accepts (section 18.4). An upright one is taken as the first request of a session. Left are the limit of an upright one, the smallest size, other scales, and widths that are no multiple of 16 | A3 | E27 |
 | Q41 | A3 | **Answered in part:** with video a requested display works, for Apple's viewer and for us with a size of our own, on one Mac with an M1 and macOS 27.3 (sections 18.2 to 18.4). Its size can be changed by a second request while video runs, but not turned (section 18.5). Left is whether it works without video, what a turn needs, and on which other Macs (sections 18.5 and 18.6) | A3 without video; a turn without a new connection | E28, done with video; E10, E31 |
 | Q42 | A3 | What a refused or broken request does (section 18.2) | nothing: a timer covers it | E29 |
@@ -9954,11 +10090,12 @@ the wire than Apple's viewer is (section 12.8). [our choice]
 proposals came first, and is done (section 33.14); so are video begun in a
 session that shows pictures, an offer without 1010 on any list, and the way
 back (section 33.15), the proposals our client makes by itself, and a gap in a
-real network (section 33.16). Left, with our client: a phone, and a pause of
-the app there (E39); a way through a router or a tunnel (E41); a Mac with two
-displays (E35); the seconds after a session with a display of its own; what a
-turn in mid-session needs (E28); a width that is no multiple of 16 (E27); the
-losses that are left of E39; and another Mac (E42). [our choice]
+real network, a pause of the client and a display that sleeps (section 33.16).
+Left, with our client: a phone, and a pause of the app there (E39); a way
+through a router or a tunnel (E41); a Mac with two displays (E35); the seconds
+after a session with a display of its own; what a turn in mid-session needs
+(E28); a width that is no multiple of 16 (E27); the losses that are left of
+E39; and another Mac (E42). [our choice]
 
 **Two relays of ours.** The first only passes bytes on and writes them down
 (E6). Sections 33.5 and 33.6 are what it recorded. It sees everything up to
@@ -10042,7 +10179,7 @@ observation]
 | E36 | A4 | Ports on both ends, who sends first, packet sizes, source identifiers, time stamps and marker bits, how often reports go each way (Q46, Q53). **Done** (sections 21 to 23, 26.5 and 33.11), with counts of the sockets' bytes and with our relay in place of a packet capture. **Left:** what Apple's viewer sends beside its reports | The relay again, on an address of its own and not on the loopback one, so that the viewer's packets pass through it | a login in Apple's app; a picture |
 | E37 | A4 | The media offer and the media answer, byte by byte: first two bytes, length rule, version, option bits, both proposals, the answer, whose keys count; and what Apple's viewer sends in a Standard session (Q45, Q47, Q51; Q18 to Q21, Q26, Q30, Q60, Q62). **The relay exists, and has recorded a Standard session without input** (section 33.8) **and one in High Performance** (section 33.11), which settled all of this; the content of the proposals' packed parts came from that recording and from about 45 offers of our own (sections 20.6 and 33.14). **Left:** a Standard session with input | Apple's Screen Sharing app connects to the second relay (section 30, row 18), and the relay to the Mac, offered the Mac's own list of logins. It writes down the control stream, with keys and identifiers blanked. Once in Standard with a copied word, a turn of the wheel, a click at a known place and the two modifier keys | a login that the relay can make on both sides, so the account's password is typed into our program; the owner, who does the typing and clicking in Apple's app |
 | E38 | A4 | How high a strip is and where it goes; the colour matrix; where a picture ends; how decoding numbers rise; whether small pictures have four strips (Q48). **Done** without the test picture, on three sizes from 3840 by 2160 to 2000 by 1408 (sections 23.1 to 24.3 and 25.5). **Left:** the smallest size the Mac accepts, colours compared with known values, and whether two pictures ever have one time stamp (section 23.3) | Our client with stage A4 half done, and on the Mac a test picture with a numbered line on every row around the seams between the strips, beside colour patches with known values. Look at the decoded strips at the smallest size the Mac accepts | a login; a picture |
-| E39 | A4 | Loss: what brings a key picture, how fast, whether lost packets come again, what silence does, what reports change (Q51, Q52). **Done for key pictures** (section 26.5): types 206/1 and 206/4 bring one, and none comes unasked; a request under an identifier drawn at random is ignored, before the Mac's first report and after it, and one under the identifier of our offer is answered from the start. A network that loses 0.5 percent was borne for minutes (section 33.16). **Left:** the types 205/1 and 204, and 192, which nothing needs any more; still screens; what a report of loss does to the bit rate; a real pause of the client, in the background of a phone | Our client drops every hundredth packet on purpose, then all for one second; one run per form of request; one run with reports stopped; one run on a still screen | a login; a moving picture |
+| E39 | A4 | Loss: what brings a key picture, how fast, whether lost packets come again, what silence does, what reports change (Q51, Q52). **Done for key pictures** (section 26.5): types 206/1 and 206/4 bring one, and none comes unasked; a request under an identifier drawn at random is ignored, before the Mac's first report and after it, and one under the identifier of our offer is answered from the start. A network that loses 0.5 percent was borne for minutes (section 33.16). **Left:** the types 205/1 and 204, and 192, which nothing needs any more; still screens; what a report of loss does to the bit rate; a pause of the client in the background of a phone (section 33.16 has some on a Mac) | Our client drops every hundredth packet on purpose, then all for one second; one run per form of request; one run with reports stopped; one run on a still screen | a login; a moving picture |
 | E40 | A4 | Whether the iPhone decodes 4:4:4 HEVC in hardware, whether it keeps up with 240 strips a second (Q44). **Done** on one phone (sections 25.2 and 33.4): it does both. **Left:** ten minutes of it, for heat and battery; which errors come when a strip is left out | The decoder check of section 33.4, in an app that runs on the phone, with strips of 3840 by 540 and two smaller sizes from our own encoder | no login and no Mac; the iPhone |
 | E41 | A4 | Whether media gets through a private tunnel and through a mobile network, and whether long packets survive (Q53) | E39's client, the phone once on the tunnel over Wi-Fi and once on mobile data. Log the longest packet received and the losses | a login; a picture; the owner, with the phone away from home |
 | E42 | A4 | What a Mac does that cannot or will not do it (Q49) | Our client's own offer (section 20.6) to a Mac with UDP 5900 and 5901 blocked; to an Intel Mac or an older macOS if one can be had, where a refusal may have the form of section 20.7. If another Mac with Apple silicon refuses, the fields we leave out, one at a time | a login; the owner, for the firewall or the other Mac |
