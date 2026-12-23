@@ -287,6 +287,53 @@ final class MediaGapTests: XCTestCase {
         XCTAssertEqual(try end(blocked, until: 40 * Self.second).ms, 6_500, accuracy: 25)
     }
 
+    // MARK: A display that sleeps
+
+    /// Nothing is owed by a display that sleeps (27), whatever was lost in front
+    /// of it, and for as long as it takes; also when the network goes meanwhile.
+    /// When it is awake and the Mac goes on by itself, so does the video.
+    func testNothingIsOwedByADisplayThatSleeps() {
+        for gap in [nil, 40...60, 80...130] as [ClosedRange<UInt64>?] {
+            let run = session { mac in
+                mac.standsStill = { $0 > MediaRun.begin + 10 * Self.second && $0 < MediaRun.begin + 120 * Self.second }
+                mac.answers = { _ in 80 * Self.ms }
+            }
+            run.road = Road { datagram, time in
+                guard case .strip(_, 1, _, _, _) = datagram.label else { return .arrives }
+                return time > MediaRun.begin + 9_900 * Self.ms && time < MediaRun.begin + 10 * Self.second ? .lost : .arrives
+            }
+            run.at(9_990 * Self.ms) { run in
+                run.mac.answers = { _ in nil }
+                run.act { run, _ in run.rules.displayChanges(true, at: run.now) }
+            }
+            run.at(120 * Self.second) { run in run.mac.answers = { _ in 80 * Self.ms } }
+            run.at(121 * Self.second) { run in run.act { run, _ in run.rules.displayChanges(false, at: run.now) } }
+            if let gap { run.cutOff(from: gap.lowerBound * Self.second, to: gap.upperBound * Self.second) }
+            run.run(until: 119 * Self.second)
+            XCTAssertNil(run.failure?.failure, "\(String(describing: gap))")
+            XCTAssertLessThanOrEqual(run.requests.count, 1, "one may have gone out before")
+            run.run(until: 135 * Self.second)
+            check(run, "\(String(describing: gap))")
+        }
+    }
+
+    /// An offer is out, and the display falls asleep before the answer, before
+    /// the first packet, or before the first picture. What it waits for begins
+    /// anew when it is awake.
+    func testAnOfferWhoseDisplayFallsAsleep() throws {
+        for (what, reason) in [("answer", MediaReceiver.Failure.noAnswer), ("packet", .nothingCame),
+                               ("picture", .stopped)] {
+            let run = MediaRun(mac: MediaMac(begin: MediaRun.begin + (what == "picture" ? 1 : 600) * Self.second))
+            run.road = Road { datagram, _ in if case .strip(_, 2, _, _, _) = datagram.label { .lost } else { .arrives } }
+            run.offer(isAnswered: what != "answer")
+            run.at(3 * Self.second) { $0.act { run, _ in run.rules.displayChanges(true, at: run.now) } }
+            run.at(300 * Self.second) { $0.act { run, _ in run.rules.displayChanges(false, at: run.now) } }
+            let (time, why) = try end(run, until: 400 * Self.second)
+            XCTAssertEqual(why, reason, what)
+            XCTAssertEqual(time, 310_000, accuracy: 25, what)
+        }
+    }
+
     /// What comes right behind the first packet, as the answer to the offer
     /// may, is no sign of life; and what comes in one moment is one.
     func testWhatCountsAsASign() {

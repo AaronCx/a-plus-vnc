@@ -288,6 +288,8 @@ final class StandardSession: SessionDriver {
                     .timer(Timer.word, afterNanoseconds: limits.clientWordSpacing)]
         case MediaDirector.Timer.nextRound:
             return direct(context) { $0.nextRoundIsDue(context) }
+        case MediaDirector.Timer.waking:
+            return direct(context) { $0.wakingIsOver(isAnswerDue: choicePending || sizePending, context) }
         default:
             return []
         }
@@ -352,7 +354,7 @@ final class StandardSession: SessionDriver {
     // MARK: What the Mac says
 
     private func unitArrived(_ unit: ExtensionUnit, _ context: SessionContext) -> [SessionEffect] {
-        guard case .rectangle(let header) = unit.kind else { return messageArrived(unit) }
+        guard case .rectangle(let header) = unit.kind else { return messageArrived(unit, context) }
         let bytes = unit.bytes.withBytes { Array($0) }
         switch header.encoding {
         case ARDNumbers.Encoding.layout:
@@ -384,7 +386,7 @@ final class StandardSession: SessionDriver {
 
     /// The status notice (10.5) and the pasteboard (16.4). With the
     /// clipboard off, message 31 was read to stay in step and is dropped.
-    private func messageArrived(_ unit: ExtensionUnit) -> [SessionEffect] {
+    private func messageArrived(_ unit: ExtensionUnit, _ context: SessionContext) -> [SessionEffect] {
         guard case .message(let type) = unit.kind else { return [] }
         switch type {
         case ARDNumbers.Message.pasteboard where clipboard == .fromMac:
@@ -399,6 +401,11 @@ final class StandardSession: SessionDriver {
             case 2, 4, 12:
                 // The clipboard, and signs of life (10.5).
                 return []
+            case 5:
+                director?.displaySleeps()
+                return [Self.note("notice.5", "the display goes to sleep")]
+            case 6:
+                return [Self.note("notice.6", "the display is awake")] + direct(context) { $0.displayWakes(context) }
             case 11:
                 // Another user session is in front: a layout is expected.
                 return [.timer(Timer.sessionNotice, afterNanoseconds: limits.sessionNoticeWait)]
