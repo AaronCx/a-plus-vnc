@@ -233,8 +233,10 @@ struct MediaRules {
         startSilence()
         signs.offerLeaves()
         // The decoder has been told of the last one's size, and can take no
-        // further one before a picture of it: row 59.
-        if let newest = rounds.last, newest.hasBegun, !newest.isShown {
+        // further one before a picture of it: row 59. The same one again is
+        // none, and need not wait for a picture of a video that the Mac has
+        // ended with its display.
+        if let newest = rounds.last, newest.hasBegun, !newest.isShown, newest.size != round.size {
             held?.wipe()
             held = round
             isDisplayChanging = false

@@ -1059,6 +1059,41 @@ final class MediaRulesTests: XCTestCase {
         XCTAssertEqual(run.shown.filter(\.isFirst).count, 3)
     }
 
+    /// The decoder has a part of a key picture, and then the display falls
+    /// asleep. On waking the Mac has ended that video, so the offer for the same
+    /// size waits for nothing: no picture of the one before it comes any more.
+    func testAnOfferForTheSameSizeDoesNotWait() {
+        for isFirst in [true, false] {
+            for asleep in [2, 30] as [UInt64] {
+                let text = "the first offer \(isFirst), asleep for \(asleep) s"
+                let run = session()
+                let size = RemotePixelSize(width: 128, height: 128)
+                // The key picture that is not whole is the one of this moment.
+                let begin: UInt64 = isFirst ? 0 : 5 * Self.second
+                if !isFirst { run.at(begin) { [self] in resize($0, size, seed: 77) } }
+                run.road = Road { datagram, time in
+                    guard case .strip(_, 2, _, _, _) = datagram.label else { return .arrives }
+                    return time > MediaRun.begin + begin && time < MediaRun.begin + begin + Self.second ? .lost : .arrives
+                }
+                run.at(begin + 400 * Self.ms) { run in
+                    XCTAssertEqual(run.sizes.count, isFirst ? 1 : 2, "the decoder has heard of it: \(text)")
+                    run.mac.isSilent = { _ in true }
+                    run.act { run, _ in run.rules.displayChanges(true, at: run.now) }
+                }
+                let offer = begin + asleep * Self.second
+                run.at(offer) { [self] run in
+                    run.mac.isSilent = { _ in false }
+                    resize(run, size, seed: 78)
+                }
+                run.run(until: offer + 5 * Self.second)
+                check(run)
+                XCTAssertTrue(run.isUpToDate, text)
+                XCTAssertEqual(run.shown.last?.picture.round, isFirst ? 1 : 2, text)
+                XCTAssertEqual(run.shown.filter(\.isFirst).count, isFirst ? 1 : 2, text)
+            }
+        }
+    }
+
     /// A round of which the decoder has heard nothing makes room at once.
     func testARoundThatNeverBeganIsReplaced() {
         let run = session()
@@ -1221,13 +1256,14 @@ final class MediaRulesTests: XCTestCase {
         XCTAssertTrue(all(keys[0]).allSatisfy { $0 == 0 })
         run.act { $0.rules.begin(.init(keys: keys[1], size: size), at: $0.now, &$1) }
         XCTAssertTrue(all(keys[1]).allSatisfy { $0 == 0 })
-        // One that waits, one that takes its place, and one behind the end.
-        let other = session()
+        // One of another size that waits, one that takes its place, and one
+        // behind the end.
+        let (other, tall) = (session(), RemotePixelSize(width: 128, height: 192))
         other.isDecoderGone = true
         other.run(until: 500 * Self.ms)
-        other.act { $0.rules.begin(.init(keys: keys[2], size: size), at: $0.now, &$1) }
+        other.act { $0.rules.begin(.init(keys: keys[2], size: tall), at: $0.now, &$1) }
         XCTAssertFalse(all(keys[2]).allSatisfy { $0 == 0 })
-        other.act { $0.rules.begin(.init(keys: keys[3], size: size), at: $0.now, &$1) }
+        other.act { $0.rules.begin(.init(keys: keys[3], size: tall), at: $0.now, &$1) }
         XCTAssertTrue(all(keys[2]).allSatisfy { $0 == 0 })
         other.rules.end()
         XCTAssertTrue(all(keys[3]).allSatisfy { $0 == 0 })
