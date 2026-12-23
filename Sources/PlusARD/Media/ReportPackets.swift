@@ -221,6 +221,8 @@ struct Reception {
         sources.first { $0.id == source }.map { Numbers(lowest: $0.lowest, highest: $0.highest) }
     }
 
+    func lastArrival(of source: UInt32) -> UInt64? { sources.first { $0.id == source }?.lastArrival }
+
     init(clockRate: Double = ARDNumbers.MediaType.pictureClock, limits: ARDLimits = .standard) {
         self.clockRate = clockRate
         sourceMaximum = limits.videoSources

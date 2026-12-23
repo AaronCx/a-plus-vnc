@@ -258,6 +258,121 @@ final class MediaPauseTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(run.sent.filter { $0.flow == flow }.count, 8, "\(flow)")
         }
     }
+
+    // MARK: The last picture before a still screen
+
+    /// A report overtakes the picture it has counted by more than anybody
+    /// waits. Afterwards every last picture that is lost is asked for as before,
+    /// also the one right behind it (23.3).
+    func testAReportThatOvertookItsPicture() {
+        for late in stride(from: 90, through: 690, by: 30) as StrideThrough<UInt64> {
+            var mac = MediaMac(film: Self.film, begin: MediaRun.begin + 200 * Self.ms)
+            mac.goesOn = true
+            mac.answers = { _ in 120 * Self.ms }
+            // One picture a second, 105 ms before the report.
+            let slot: @Sendable (UInt64) -> UInt64 = { ($0 - MediaRun.begin) / (MediaMac.second / 60) }
+            mac.standsStill = { slot($0) % 60 != 0 }
+            let run = MediaRun(mac: mac)
+            run.road = Road { datagram, time in
+                guard case .strip = datagram.label, slot(time) % 60 == 0 else { return .arrives }
+                switch slot(time) / 60 {
+                case 5: return .late(late * Self.ms)
+                case 6...19: return .lost
+                default: return .arrives
+                }
+            }
+            run.offer()
+            run.run(until: 22 * Self.second)
+            XCTAssertEqual(run.allProblems, [], "\(late)")
+            XCTAssertNil(run.failure?.failure, "\(late)")
+            XCTAssertTrue(run.isUpToDate, "\(late)")
+            // And one for the late picture, when it is later than anybody
+            // waits.
+            XCTAssertEqual(run.asks.count, late > 300 ? 15 : 14, "\(late)")
+            for picture in run.mac.pictures where picture.time < MediaRun.begin + 21 * Self.second {
+                let shown = run.shown.first { $0.picture.number >= picture.number }
+                XCTAssertLessThan((shown?.time ?? .max) - picture.time, 1_000 * Self.ms, "\(late), \(picture.number)")
+            }
+        }
+    }
+
+    struct Typing {
+        /// The longest that a picture was not to be seen, nor a later one,
+        /// without the time in which the network was away; and the part of it
+        /// before the first request behind the picture.
+        var longest: UInt64 = 0
+        var unasked: UInt64 = 0
+        var lost = 0
+        var asked = 0
+        var needless = 0
+        var failure: MediaReceiver.Failure?
+        var problems: [String] = []
+    }
+
+    /// Somebody types, and the network is away for a fifth of the time.
+    static func typing(minutes: UInt64, seed: UInt64) -> Typing {
+        var random = SplitMix64Local(seed: seed &* 31 &+ 9)
+        let end = MediaRun.begin + minutes * 60 * second
+        var away: [Range<UInt64>] = []
+        var time = MediaRun.begin + 2 * second
+        while time < end {
+            let length = (200 + random.next() % 3_600) * ms
+            away.append(time..<(time + length))
+            time += length + 4 * (200 + random.next() % 3_600) * ms
+        }
+        let (gaps, keys) = (away, random.next())
+        let isAway: @Sendable (UInt64) -> Bool = { time in
+            var (low, high) = (0, gaps.count)
+            while low < high {
+                let middle = (low + high) / 2
+                if gaps[middle].upperBound <= time { low = middle + 1 } else { high = middle }
+            }
+            return low < gaps.count && gaps[low].contains(time)
+        }
+        var mac = MediaMac(film: film, seed: random.next(), begin: MediaRun.begin + 200 * ms)
+        mac.goesOn = true
+        mac.standsStill = { time in
+            var key = SplitMix64Local(seed: keys ^ (time / (second / 60)))
+            return time > MediaRun.begin + second && key.next() % 40 > 0
+        }
+        let run = MediaRun(mac: mac)
+        run.road = Road { _, time in isAway(time) ? .lost : .arrives }
+        run.back = Road { _, time in isAway(time) ? .lost : .arrives }
+        run.offer()
+        run.run(until: minutes * 60 * second)
+
+        var typing = Typing(lost: run.road.lost, asked: run.asks.count, needless: run.needless.count,
+                            failure: run.failure?.failure, problems: run.allProblems)
+        var (next, ask, gap) = (0, 0, 0)
+        for picture in run.mac.pictures where picture.time < end - 10 * second {
+            while next < run.shown.count, run.shown[next].picture.number < picture.number { next += 1 }
+            while ask < run.asks.count, run.asks[ask] <= picture.time { ask += 1 }
+            while gap < away.count, away[gap].upperBound <= picture.time { gap += 1 }
+            let shown = next < run.shown.count ? run.shown[next].time : end
+            let asked = min(shown, ask < run.asks.count ? run.asks[ask] : end)
+            func present(until time: UInt64) -> UInt64 {
+                away[gap...].prefix { $0.lowerBound < time }.reduce(time - picture.time) {
+                    $0 - (min($1.upperBound, time) - max($1.lowerBound, picture.time))
+                }
+            }
+            typing.longest = max(typing.longest, present(until: shown))
+            typing.unasked = max(typing.unasked, present(until: asked))
+        }
+        return typing
+    }
+
+    /// Wherever the network goes and comes, a lost picture is asked for with
+    /// the second report behind it at the latest, and nothing else is.
+    func testTypingWhileTheNetworkComesAndGoes() {
+        for seed in 0..<3 as Range<UInt64> {
+            let typing = Self.typing(minutes: 5, seed: seed)
+            XCTAssertEqual(typing.problems, [], "\(seed)")
+            XCTAssertEqual(typing.needless, 0, "\(seed)")
+            XCTAssertNil(typing.failure, "\(seed)")
+            XCTAssertGreaterThan(typing.asked, 20, "\(seed)")
+            XCTAssertLessThan(typing.unasked, 2_300 * Self.ms, "\(seed)")
+        }
+    }
 }
 
 /// What several threads put together.
