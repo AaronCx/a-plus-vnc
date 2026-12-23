@@ -299,7 +299,7 @@ package actor RFBLink {
         case .ended(let end):
             // The session may know what this end is about (docs/protocol/
             // ard.md 29.5).
-            if outcome == nil, phase == .running { carryOut(session.streamEnded(end, context)) }
+            if phase == .running { carryOut(session.streamEnded(end, context)) }
             if outcome == nil { outcome = meaning(of: end) }
             close()
             finish()

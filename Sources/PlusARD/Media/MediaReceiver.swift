@@ -107,7 +107,7 @@ actor MediaReceiver {
     private nonisolated let clock = RFBOptions.standard.clock
     /// Nil only while `init` runs.
     private nonisolated let flows = Mutex<Flows?>(nil)
-    private nonisolated let shared = Mutex(MediaCounts())
+    private nonisolated let shared: Mutex<(counts: MediaCounts, lull: MediaLull)>
     /// A word of the main connection waits for its turn on the queue.
     private nonisolated let hasWord = Atomic<Bool>(false)
     /// Set by `end()` on the caller's thread, so that nothing is told after
@@ -135,6 +135,7 @@ actor MediaReceiver {
         self.limits = limits
         self.make = make
         self.tell = tell
+        shared = Mutex((MediaCounts(), MediaLull(limits: limits)))
         // One 4-byte number for each flow and three for the name.
         var drawn = [UInt8](repeating: 0, count: 20)
         _ = drawn.withUnsafeMutableBytes { random($0) }
@@ -196,7 +197,13 @@ actor MediaReceiver {
     nonisolated func localPort(_ channel: MediaChannel) -> UInt16 { flows.withLock { $0?[channel].localPort ?? 0 } }
 
     /// As of the last packets or the last alarm.
-    nonisolated var counts: MediaCounts { shared.withLock { $0 } }
+    nonisolated var counts: MediaCounts { shared.withLock { $0.counts } }
+
+    /// Whether the video has just been away (29.5).
+    nonisolated var hasJustBeenAway: Bool { shared.withLock { $0.lull.isRecent(at: Self.steadyClock()) } }
+
+    /// Goes on while the device sleeps, which `clock` does not.
+    private static func steadyClock() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
 
     /// What the socket of a flow has counted, which is before any check.
     nonisolated func flowCounts(_ channel: MediaChannel) -> MediaFlowCounts {
@@ -296,7 +303,10 @@ actor MediaReceiver {
         let (now, read) = readUntilNow(&actions)
         rules.pass(at: now, readUntil: read, &actions)
         let counts = rules.counts
-        shared.withLock { $0 = counts }
+        shared.withLock { shared in
+            if counts.packets > shared.counts.packets { shared.lull.mediaCame(at: Self.steadyClock()) }
+            shared.counts = counts
+        }
         carryOut(actions)
         // An alarm that comes too early finds nothing to do and sets the next
         // one: that is cheaper than to move it with every packet.

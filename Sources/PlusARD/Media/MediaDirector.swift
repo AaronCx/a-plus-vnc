@@ -344,15 +344,16 @@ final class MediaDirector {
 
     /// It has ended by itself. Before any picture of video the offer may be
     /// why, whoever ended it. After one a Mac that closes means the session,
-    /// and only a network that is gone is no reason to end it (29.5).
+    /// unless the network is gone, or the video has just been away: a Mac gives
+    /// up a client that did not run for a while (29.5).
     func streamEnded(_ end: RemoteByteStreamEnd, _ context: SessionContext) -> [SessionEffect] {
         let isNetwork = if case .failed = end { true } else { false }
         switch stage {
         case .offered:
             let isSilent = answers == 0 && receiver?.counts.packets == 0
             return giveUp(isSilent && !isNetwork ? .notOffered : .stopped, "the connection ended", context)
-        case .showing where isNetwork:
-            return giveUp(.stopped, "the network is gone", context)
+        case .showing where isNetwork || receiver?.hasJustBeenAway == true:
+            return giveUp(.stopped, isNetwork ? "the network is gone" : "the connection ended in a pause", context)
         case .waiting, .probing, .showing, .over:
             return []
         }

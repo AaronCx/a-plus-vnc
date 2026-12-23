@@ -221,14 +221,15 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     }
 
     /// The network's end of the connection, which nobody has closed: what TCP
-    /// finds out in the end when nothing gets through.
-    func breakOff() {
+    /// finds out in the end when nothing gets through. Or `end`: whatever the
+    /// client's system says.
+    func breakOff(_ end: RemoteByteStreamEnd = .failed("Operation timed out")) {
         lock.lock()
         defer { lock.unlock() }
         guard !ended, let queue, let handler else { return }
         ended = true
         hasGoneUnseen = true
-        queue.async { handler(.ended(.failed("Operation timed out"))) }
+        queue.async { handler(.ended(end)) }
     }
 
     /// 10.5, in a record of 34 bytes as a real one sends it.
