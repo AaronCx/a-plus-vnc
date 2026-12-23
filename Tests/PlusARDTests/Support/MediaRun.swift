@@ -61,6 +61,12 @@ final class MediaRun {
     /// Requests without one, by their time.
     private(set) var needless: [Int] = []
 
+    /// Nothing gets through in this time, on neither connection.
+    private var gap: Range<UInt64> = 0..<0
+    private var wait: UInt64 = 0
+    /// When the Mac's signs of life are here.
+    private var signs: [UInt64] = []
+
     /// The strip the decoder had last, as its place in the film, and the
     /// round it was of.
     private var lastStrip: (round: Int, index: Int)?
@@ -91,6 +97,17 @@ final class MediaRun {
         plan.sort { $0.time < $1.time }
     }
 
+    /// The network is gone in this time, counted from the beginning. What the
+    /// Mac says on the main connection meanwhile is there `wait` after it, all
+    /// at once: TCP sends it again.
+    func cutOff(from begin: UInt64, to end: UInt64, wait: UInt64 = 0) {
+        let gap = Self.begin + begin..<Self.begin + end
+        (self.gap, self.wait) = (gap, wait)
+        let (there, back) = (road.fate, self.back.fate)
+        road.fate = { gap.contains($1) ? .lost : there($0, $1) }
+        self.back.fate = { gap.contains($1) ? .lost : back($0, $1) }
+    }
+
     func act(_ work: (MediaRun, inout [MediaRules.Action]) -> Void) {
         var actions: [MediaRules.Action] = []
         work(self, &actions)
@@ -112,7 +129,8 @@ final class MediaRun {
         let end = Self.begin + end
         while true {
             let due = isAsleep(now) ? nil : rules.deadline
-            let next = [mac.next, road.next, back.next, due, said.first?.time, plan.first?.time].compactMap { $0 }.min()!
+            let next = [mac.next, road.next, back.next, due, said.first?.time, plan.first?.time, mac.nextSign, signs.first]
+                .compactMap { $0 }.min()!
             guard next <= end else { break }
             now = max(now, next)
             while let first = plan.first, first.time <= now {
@@ -130,11 +148,19 @@ final class MediaRun {
                 }
                 if road.lost > lost || road.late > late && picture == beginning.picture { damaged.append(picture) }
             }
+            for time in mac.signs(until: now) {
+                // In their order, as in every stream.
+                signs.append(max(signs.last ?? 0, gap.contains(time) ? gap.upperBound + wait : time + road.delay))
+            }
             for (time, datagram) in back.take(until: now) { mac.hear(datagram.bytes, on: datagram.flow, at: time) }
             if isAsleep(now) {
                 // What came waits: its time is the time of its arrival.
                 while isAsleep(now) { now += Self.ms }
                 continue
+            }
+            while let first = signs.first, first <= now {
+                signs.removeFirst()
+                act { run, _ in run.rules.macSpoke(at: run.now) }
             }
             receive()
             while let first = said.first, first.time <= now {

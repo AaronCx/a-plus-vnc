@@ -336,6 +336,12 @@ final class MediaDirector {
         return consider(context)
     }
 
+    // MARK: The main connection
+
+    /// Something has come on it. During video that says whether the network is
+    /// there (29.4).
+    func macSpoke() { receiver?.macSpoke() }
+
     // MARK: What comes back
 
     func heard(_ news: News, _ context: SessionContext) -> [SessionEffect] {

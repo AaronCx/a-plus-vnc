@@ -1,0 +1,268 @@
+import Foundation
+import RemoteCore
+import XCTest
+@testable import PlusARD
+
+/// Nothing comes on the two flows any more: whether the network is gone or
+/// only the video is blocked, and what follows from it (docs/protocol/ard.md
+/// 29.4), against a made-up Mac and in simulated time. The Mac gives a sign of
+/// life on the main connection every 2.1 seconds, as a real one does.
+final class MediaGapTests: XCTestCase {
+    private static let ms = MediaRun.ms
+    private static let second = MediaMac.second
+
+    /// A Mac that sends from 200 ms on, so its signs come at 2.3, 4.4, 6.5
+    /// seconds and so on.
+    private func session(limits: ARDLimits = .standard, _ change: (inout MediaMac) -> Void = { _ in }) -> MediaRun {
+        var mac = MediaMac(begin: MediaRun.begin + 200 * Self.ms)
+        change(&mac)
+        let run = MediaRun(mac: mac, limits: limits)
+        run.offer()
+        return run
+    }
+
+    private func check(_ run: MediaRun, _ text: String = "", file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(run.allProblems, [], text, file: file, line: line)
+        XCTAssertEqual(run.needless, [], text, file: file, line: line)
+        XCTAssertNil(run.failure?.failure, text, file: file, line: line)
+        XCTAssertTrue(run.isUpToDate, text, file: file, line: line)
+    }
+
+    /// When and how it ended, in milliseconds.
+    private func end(_ run: MediaRun, until end: UInt64) throws -> (ms: Int, reason: MediaReceiver.Failure) {
+        run.run(until: end)
+        XCTAssertEqual(run.allProblems, [])
+        let failure = try XCTUnwrap(run.failure, "it went on")
+        return (Int((failure.time - MediaRun.begin) / Self.ms), failure.failure)
+    }
+
+    // MARK: The network is gone
+
+    /// The session stays as it is, however long it takes, and goes on by
+    /// itself. A main connection that ends is not this one's to notice.
+    func testVideoGoesOnBehindAGap() throws {
+        for seconds in [4, 6, 9, 20, 40, 300] as [UInt64] {
+            for isStill in [false, true] {
+                for wait in [0, 400, 3_000] as [UInt64] {
+                    let text = "\(seconds) s, still \(isStill), \(wait) ms later on the main connection"
+                    let back = (10 + seconds) * Self.second
+                    let run = session { mac in
+                        if isStill { mac.standsStill = { $0 > MediaRun.begin + 9 * Self.second } }
+                    }
+                    run.cutOff(from: 10 * Self.second, to: back, wait: wait * Self.ms)
+                    run.run(until: back + 8 * Self.second)
+                    check(run, text)
+                    XCTAssertEqual(run.requests.count, isStill ? 0 : 1, text)
+                    guard !isStill else { continue }
+                    let first = try XCTUnwrap(run.shown.first { $0.time > MediaRun.begin + back }, text)
+                    XCTAssertLessThan(first.time - MediaRun.begin - back, Self.second, text)
+                    // One second of the loss of now, and none of row 68's.
+                    XCTAssertTrue(first.picture.isKey, text)
+                }
+            }
+        }
+    }
+
+    /// The last thing before the gap was a loss: every way of asking for the
+    /// key picture is over long before the network is there again, and none of
+    /// these waits counts.
+    func testALossInFrontOfTheGap() {
+        for seconds in [9, 40] as [UInt64] {
+            for isStill in [false, true] {
+                let run = session { mac in
+                    if isStill { mac.standsStill = { $0 > MediaRun.begin + 9_900 * Self.ms } }
+                }
+                run.road = Road { datagram, time in
+                    guard case .strip(_, 1, _, _, _) = datagram.label else { return .arrives }
+                    return time > MediaRun.begin + 9_850 * Self.ms && time < MediaRun.begin + 9_900 * Self.ms ? .lost : .arrives
+                }
+                let back = (10 + seconds) * Self.second
+                run.cutOff(from: 10 * Self.second, to: back)
+                run.run(until: back + 8 * Self.second)
+                check(run, "\(seconds) s, still \(isStill)")
+                XCTAssertLessThan(run.requests.filter { $0.time > Int(back / Self.ms) }.count, 4)
+            }
+        }
+    }
+
+    /// Reports and requests go on meanwhile, because they may be what reaches
+    /// the Mac first, but no faster than one a second on each flow.
+    func testWhatIsSentDuringAGapTakesItsTime() {
+        let run = session()
+        run.road = Road { datagram, time in
+            guard case .strip(_, 1, _, _, _) = datagram.label else { return .arrives }
+            return time > MediaRun.begin + 9_900 * Self.ms && time < MediaRun.begin + 10 * Self.second ? .lost : .arrives
+        }
+        run.cutOff(from: 10 * Self.second, to: 40 * Self.second)
+        run.run(until: 39 * Self.second)
+        XCTAssertNil(run.failure?.failure)
+        let asked = run.rules.counts.keyPicturesAsked
+        for flow in MediaChannel.allCases {
+            let sent = run.sent.filter { $0.flow == flow && $0.time > MediaRun.begin + 16 * Self.second }.count
+            XCTAssertTrue((22...24).contains(sent), "\(sent) in 23 seconds, \(flow)")
+        }
+        XCTAssertGreaterThan(asked, 22, "a key picture is needed and asked for all the time")
+    }
+
+    /// One sign was under way when the network went, and all the others come in
+    /// one moment when it is back, before anything of the video.
+    func testTheOrderOfArrivalDeceivesNobody() {
+        for later in [0, 500, 1_500] as [UInt64] {
+            let run = session()
+            // The sign of 10.7 s, and nothing behind it.
+            run.cutOff(from: 10_701 * Self.ms, to: 25 * Self.second)
+            let there = run.road.fate
+            run.road.fate = { datagram, time in
+                time > MediaRun.begin + 10_690 * Self.ms && time < MediaRun.begin + 25 * Self.second + later * Self.ms
+                    ? .lost : there(datagram, time)
+            }
+            run.run(until: 32 * Self.second)
+            check(run, "\(later) ms")
+        }
+    }
+
+    /// Two gaps, with a moment of video between them.
+    func testOneGapAfterTheOther() {
+        let run = session()
+        run.cutOff(from: 10 * Self.second, to: 22 * Self.second)
+        run.at(23 * Self.second) { $0.cutOff(from: 23 * Self.second, to: 45 * Self.second) }
+        run.run(until: 50 * Self.second)
+        check(run)
+        XCTAssertEqual(run.requests.count, 2)
+    }
+
+    /// The app is stopped in the middle of it.
+    func testAPauseInsideAGap() {
+        for asleep in [12...19, 12...40, 8...19] as [ClosedRange<UInt64>] {
+            let run = session()
+            run.cutOff(from: 10 * Self.second, to: 30 * Self.second)
+            run.isAsleep = { $0 > MediaRun.begin + asleep.lowerBound * Self.second
+                && $0 < MediaRun.begin + asleep.upperBound * Self.second }
+            run.run(until: 50 * Self.second)
+            check(run, "\(asleep)")
+        }
+    }
+
+    /// No picture has come yet, or none of a new size: these waits stand still
+    /// as well. The first one's Mac is known to give signs, because the key
+    /// pictures take so long.
+    func testAGapBeforeTheFirstPicture() {
+        let run = session()
+        run.road = Road { datagram, time in
+            guard case .strip(_, 2, _, _, _) = datagram.label else { return .arrives }
+            return time < MediaRun.begin + 6 * Self.second ? .lost : .arrives
+        }
+        run.cutOff(from: 5 * Self.second, to: 30 * Self.second)
+        run.run(until: 34 * Self.second)
+        check(run)
+        XCTAssertTrue(run.shown.first?.isFirst == true)
+
+        let resized = session()
+        let size = RemotePixelSize(width: 128, height: 192)
+        resized.at(10 * Self.second) { run in
+            run.act { run, _ in run.rules.displayChanges(true, at: run.now) }
+            run.mac.restart(film: .long, seed: 77, at: run.now + 110 * Self.ms)
+            run.offer(names: false, size: size)
+        }
+        resized.cutOff(from: 10_050 * Self.ms, to: 40 * Self.second)
+        resized.run(until: 44 * Self.second)
+        check(resized)
+        XCTAssertEqual(resized.sizes.last, size)
+    }
+
+    // MARK: Only the video is blocked
+
+    /// The main connection goes on, so nothing is wrong with the network:
+    /// video ends within about 7 seconds of its last packet, whenever the last
+    /// sign of life had come.
+    func testVideoThatIsBlockedAloneEnds() throws {
+        for tenth in 0..<21 as Range<UInt64> {
+            for isStill in [false, true] {
+                let run = session { mac in
+                    if isStill { mac.standsStill = { $0 > MediaRun.begin + 7 * Self.second } }
+                }
+                let last = 10 * Self.second + tenth * 100 * Self.ms
+                run.road = Road { _, time in time > MediaRun.begin + last ? .lost : .arrives }
+                let (time, reason) = try end(run, until: 30 * Self.second)
+                XCTAssertEqual(reason, .stopped)
+                let wait = time - Int(last / Self.ms)
+                XCTAssertTrue((4_950...7_000).contains(wait), "\(wait) ms, \(tenth), still \(isStill)")
+            }
+        }
+    }
+
+    /// The network was gone, and only the main connection comes back.
+    func testVideoStaysBlockedBehindAGap() throws {
+        let run = session()
+        run.cutOff(from: 10 * Self.second, to: 30 * Self.second)
+        let there = run.road.fate
+        run.road.fate = { $1 > MediaRun.begin + 10 * Self.second ? .lost : there($0, $1) }
+        let (time, reason) = try end(run, until: 60 * Self.second)
+        XCTAssertEqual(reason, .stopped)
+        XCTAssertTrue((30_000...36_000).contains(time), "\(time)")
+    }
+
+    /// The same while a new size is waited for: its own wait begins anew when
+    /// the main connection is there again.
+    func testANewSizeThatIsBlockedBehindAGap() throws {
+        let run = session()
+        run.at(10 * Self.second) { run in
+            run.act { run, _ in run.rules.displayChanges(true, at: run.now) }
+            run.mac.restart(film: .long, seed: 77, at: run.now + 110 * Self.ms)
+            run.offer(names: false, size: RemotePixelSize(width: 128, height: 192))
+        }
+        run.cutOff(from: 10_050 * Self.ms, to: 40 * Self.second)
+        let there = run.road.fate
+        run.road.fate = { $1 > MediaRun.begin + 10_050 * Self.ms ? .lost : there($0, $1) }
+        let (time, reason) = try end(run, until: 70 * Self.second)
+        XCTAssertEqual(reason, .stopped)
+        XCTAssertTrue((50_000...54_000).contains(time), "\(time)")
+    }
+
+    // MARK: A Mac of which no sign is known
+
+    /// One that says nothing on the main connection while video runs says
+    /// nothing with its silence either: the 5 seconds stay. The same holds for
+    /// the first seconds of a video, before the first sign.
+    func testAMacWithoutSigns() throws {
+        let never = session { $0.signOfLife = nil }
+        never.cutOff(from: 10 * Self.second, to: 30 * Self.second)
+        let (time, reason) = try end(never, until: 40 * Self.second)
+        XCTAssertEqual(reason, .stopped)
+        XCTAssertEqual(time, 15_000, accuracy: 25)
+
+        let early = session()
+        early.cutOff(from: 1_500 * Self.ms, to: 30 * Self.second)
+        let (first, why) = try end(early, until: 40 * Self.second)
+        XCTAssertEqual(why, .stopped)
+        XCTAssertEqual(first, 6_500, accuracy: 25)
+
+        // From the first sign on it is known.
+        let known = session()
+        known.cutOff(from: 2_400 * Self.ms, to: 30 * Self.second)
+        known.run(until: 34 * Self.second)
+        check(known)
+    }
+
+    /// What comes right behind the first packet, as the answer to the offer
+    /// may, is no sign of life; and what comes in one moment is one.
+    func testWhatCountsAsASign() {
+        var signs = LifeSigns(limits: .standard)
+        signs.mediaCame(at: 0)
+        _ = signs.came(at: 900 * Self.ms)
+        XCTAssertFalse(signs.isKnown)
+        _ = signs.came(at: 2 * Self.second)
+        XCTAssertTrue(signs.isKnown)
+        XCTAssertNil(signs.provedAt)
+        for piece in 0..<9 as Range<UInt64> { _ = signs.came(at: 2 * Self.second + piece * 100 * Self.ms) }
+        XCTAssertNil(signs.provedAt)
+        // A connection that never stops speaking gives one a second.
+        _ = signs.came(at: 3 * Self.second)
+        XCTAssertEqual(signs.provedAt, 3 * Self.second)
+        _ = signs.came(at: 5 * Self.second)
+        XCTAssertEqual(signs.provedAt, 3 * Self.second)
+        signs.mediaCame(at: 6 * Self.second)
+        XCTAssertNil(signs.provedAt)
+        XCTAssertTrue(signs.isKnown)
+    }
+}

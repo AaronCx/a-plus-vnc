@@ -163,6 +163,7 @@ final class StandardSession: SessionDriver {
     }
 
     func framed(_ item: SessionItem, _ context: SessionContext) -> [SessionEffect] {
+        director?.macSpoke()
         switch item {
         case .framed:
             // `.resize`: the context has the newest size already.
@@ -195,6 +196,7 @@ final class StandardSession: SessionDriver {
     }
 
     func pictureBegan(_ context: SessionContext) -> [SessionEffect] {
+        director?.macSpoke()
         unreadInARow = 0
         sameInARow = 0
         var effects: [SessionEffect] = []

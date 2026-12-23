@@ -104,7 +104,7 @@ package struct ARDLimits: Sendable, Equatable {
     /// Row 90: what is read before the rest of the queue has its turn.
     var flowReadings = 256
     var flowBytesRead = 512 * 1_024
-    /// Row 91: from the first refused send on, with nothing heard.
+    /// Row 91: from the first refused send on, on a flow that has heard nothing.
     var flowRefusedWait: UInt64 = 5_000_000_000
 
     // MARK: The Standard session (32.2, 32.5)
@@ -224,6 +224,11 @@ package struct ARDLimits: Sendable, Equatable {
     var mediaAnswerWait: UInt64 = 10_000_000_000
     var firstMediaPacketWait: UInt64 = 10_000_000_000
     var mediaSilenceWait: UInt64 = 5_000_000_000
+    /// Row 101: two signs of life on the main connection count as two when so
+    /// much lies between them, and so long behind the second one the media
+    /// still have to come.
+    var lifeSignSpacing: UInt64 = 1_000_000_000
+    var lifeSignWait: UInt64 = 2_000_000_000
     /// Section 29.4 and row 74: from the first packet to the first whole
     /// picture, and from an offer for another size to the first one of it.
     var firstVideoPictureWait: UInt64 = 10_000_000_000

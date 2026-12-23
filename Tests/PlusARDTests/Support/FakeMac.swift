@@ -27,7 +27,8 @@ import PlusRFB
 /// seen to do with encoding 1010 (ard.md 33.15): while the client's newest
 /// list has it, no request is answered with a picture; when it has gone from
 /// the list after an offer, a few rectangles come and then none; and the end of
-/// the connection ends the video only if it was listed.
+/// the connection ends the video only if it was listed. While it sends video, a
+/// sign of life goes over this connection every 2.1 seconds (33.16).
 final class FakeMac: RemoteByteStream, @unchecked Sendable {
     enum Fault: Equatable {
         case none
@@ -187,6 +188,13 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     /// nobody can read (ard.md 10.3); set before the connection.
     var unreadableAnswer = 0
     private var answers = 0
+    /// While set, nothing gets through in either direction: what was written
+    /// waits, on both sides, as TCP keeps it.
+    private var isCutOff = false
+    /// The client went while the network was away.
+    private var hasGoneUnseen = false
+    /// The connection has ended, as the Mac sees it.
+    var onEnd: (@Sendable () -> Void)?
     /// While set, no write of the client's is reported as sent, as on a
     /// link that is held up. Only with the lock held.
     private var isHeldUp = false
@@ -195,6 +203,41 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         isHeldUp = true
+    }
+
+    /// The network is gone, for the media too, or there again.
+    func cutOff(_ isCutOff: Bool) {
+        media?.fake.cutOff(isCutOff)
+        lock.lock()
+        defer { lock.unlock() }
+        self.isCutOff = isCutOff
+        guard !isCutOff else { return }
+        while !closing, step() {}
+        flush()
+        if hasGoneUnseen {
+            hasGoneUnseen = false
+            clientIsGone()
+        }
+    }
+
+    /// The network's end of the connection, which nobody has closed: what TCP
+    /// finds out in the end when nothing gets through.
+    func breakOff() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !ended, let queue, let handler else { return }
+        ended = true
+        hasGoneUnseen = true
+        queue.async { handler(.ended(.failed("Operation timed out"))) }
+    }
+
+    /// 10.5, in a record of 34 bytes as a real one sends it.
+    private func sendSignOfLife() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard stage == 7, !ended, !closing else { return }
+        sendInRecords([0x14, 0, 0, 4, 0, 1, 0, 4])
+        flush()
     }
 
     /// Whether it answers requests for a picture from here on.
@@ -265,6 +308,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     // MARK: RemoteByteStream
 
     func start(queue: DispatchSerialQueue, handler: @escaping @Sendable (RemoteByteStreamEvent) -> Void) {
+        media?.fake.onSign { [weak self] in self?.sendSignOfLife() }
         lock.lock()
         self.queue = queue
         self.handler = handler
@@ -296,7 +340,7 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         record.writes.append(piece)
         if let queue, let handler, !ended, !isHeldUp { queue.async { handler(.sent(piece.count)) } }
         inbox += piece
-        while !closing, step() {}
+        while !closing, !isCutOff, step() {}
         flush()
         lock.unlock()
     }
@@ -312,12 +356,18 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
     /// With the lock held: the connection has ended.
     private func over() {
         ended = true
+        if isCutOff { hasGoneUnseen = true } else { clientIsGone() }
+    }
+
+    /// With the lock held: the Mac has learnt of the end.
+    private func clientIsGone() {
         if list.contains(1010) { media?.connectionEnded() }
+        onEnd?()
     }
 
     /// Hands what waits to the client, one piece per receive; then the end.
     private func flush() {
-        guard !ended, let queue, let handler else { return }
+        guard !ended, !isCutOff, let queue, let handler else { return }
         if wanted > 0, !outbox.isEmpty {
             let piece = Array(outbox.prefix(wanted))
             outbox.removeFirst(piece.count)
@@ -626,7 +676,16 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
             guard let media else { return }
             // The video does not follow the host scale (24.3).
             let rows = 2 * shownSize.height / (scaleAsked < 1 ? 1 : 2)
-            for data in media.offered(message, rows: rows) { sendRectangle(1010, data) }
+            let replies = media.offered(message, rows: rows)
+            switch media.habits.endsAtOffer {
+            case .close: return close()
+            case .network: return breakTheNetwork()
+            case nil: break
+            }
+            guard media.habits.answersAfter > 0 else { return replies.forEach { sendRectangle(1010, $0) } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + media.habits.answersAfter) { [weak self] in
+                replies.forEach { self?.announce($0) }
+            }
         case 29 where makesDisplays && message.count >= 32:
             // The last 28 bytes are the only size it is asked for: its pixels
             // and its points (18.2).

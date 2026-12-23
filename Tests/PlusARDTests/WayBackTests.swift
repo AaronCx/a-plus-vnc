@@ -18,6 +18,7 @@ final class WayBackTests: XCTestCase {
     private static var limits: ARDLimits {
         var limits = ARDLimits.patient
         limits.mediaSilenceWait = 3_000_000_000
+        limits.lifeSignWait = 100_000_000
         limits.videoReturnPause = 1_000_000
         return limits
     }
