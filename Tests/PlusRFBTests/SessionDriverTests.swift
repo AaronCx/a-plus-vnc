@@ -233,8 +233,10 @@ final class SessionDriverTests: XCTestCase {
                                      session: { HostDrivenSession(log: log) })
         backend.delegate = delegate
         backend.connect()
-        wait { log.all.count >= 4 }
-        XCTAssertEqual(Array(log.all.dropFirst()), ["unit message(80) 6", "skipped 153 2", "misaligned 2 1"])
+        // The driver's timer of 10 ms may fire at any time meanwhile.
+        let items = { log.all.filter { !$0.hasPrefix("timer") } }
+        wait { items().count >= 4 }
+        XCTAssertEqual(Array(items().dropFirst()), ["unit message(80) 6", "skipped 153 2", "misaligned 2 1"])
         // The driver's message, sealed in a record of its own.
         XCTAssertEqual(Array(stream.written.prefix(3)), [0, 1, 0xaa])
         backend.disconnect()
