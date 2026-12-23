@@ -317,6 +317,30 @@ final class MediaGapTests: XCTestCase {
         }
     }
 
+    /// The display woke, and slept again before there was an offer: the Mac has
+    /// ended its media, and only its signs of life come. Behind the next offer
+    /// they say nothing any more, and a gap is a gap, however long it slept.
+    func testAGapBehindTheOfferOfADisplayThatSleptTwice() {
+        for asleep in [3, 9, 200] as [UInt64] {
+            for gap in [0, 4, 11, 40] as [UInt64] {
+                let text = "asleep for \(asleep) s, a gap of \(gap) s"
+                let (woke, offer) = (12 * Self.second, (14 + asleep) * Self.second)
+                let run = session { mac in
+                    mac.isSilent = { $0 > MediaRun.begin + woke && $0 < MediaRun.begin + offer + 110 * Self.ms }
+                }
+                run.at(10 * Self.second) { $0.act { run, _ in run.rules.displayChanges(true, at: run.now) } }
+                run.at(offer) { run in
+                    run.mac.restart(film: .long, seed: 77, at: run.now + 110 * Self.ms)
+                    run.offer(names: false)
+                }
+                run.cutOff(from: offer + 50 * Self.ms, to: offer + 50 * Self.ms + gap * Self.second)
+                run.run(until: offer + (gap + 8) * Self.second)
+                check(run, text)
+                XCTAssertEqual(run.shown.last?.picture.round, 1, text)
+            }
+        }
+    }
+
     /// An offer is out, and the display falls asleep before the answer, before
     /// the first packet, or before the first picture. What it waits for begins
     /// anew when it is awake.

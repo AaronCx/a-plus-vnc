@@ -7205,14 +7205,20 @@ observation, 2026-12-22, our own Swift client]
   (section 32, row 102). A gap that begins sooner is taken for one: in one that
   came 4 seconds after the first picture, before the first sign, our client
   left, and met the refusals of a Mac that was still busy with the end of the
-  last session (section 29.5). [own observation, 2026-12-23, our own Swift
-  client; our choice]
+  last session (section 29.5). With this rule it stayed through one of 35
+  seconds that began 3 seconds after the first picture. [own observation,
+  2026-12-23, our own Swift client; our choice]
 
-A packet, on whichever flow, sets all of this back. What the person types
-during a gap goes the way of the main connection, as in Standard mode: TCP
-keeps it. The owner is told nothing. [our choice; own observation, 2026-12-22,
-our own Swift client, and own observation, 2026-12-23, our own Swift client, for
-the times behind a gap]
+A packet, on whichever flow, sets all of this back, and so does another offer.
+What the Mac said before that one, while its display slept and no video was
+due, shows nothing about a silence behind it: a client that let it count gave
+video up 10 seconds behind such an offer when a gap began with it. What the
+person types during a gap goes the way of the main connection, as in Standard
+mode: TCP keeps it. The owner is told nothing. [our choice; own observation,
+2026-12-22, our own Swift client, and own observation, 2026-12-23, our own
+Swift client, for the times behind a gap; inferred, for TCP and the probes;
+scratch check, 2026-12-23, with our own receiver in a model, for a gap behind
+another offer]
 
 **The picture's flow has a limit of its own.** With the sound's packets coming
 all the time, the 5 seconds above say nothing about the picture's flow: when
@@ -7858,7 +7864,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 97 | a key picture is needed and no packet of one comes (section 29.4) | 10 seconds | fall back |
 | 98 | after video, or for a display that turns, tries to connect while the Mac cannot be reached, or the network breaks before the first picture (section 29.5) | one at a time, 2 seconds after the end of the last; none begins later than 45 seconds after the end of video, which is as long as Standard lasts without a network by rfb.md, section 19, row 35. The tries of row 37 there, for a Mac that closes before it answers, are inside one of these and can go on for 20 seconds more | the end, with the reason of the last try |
 | 99 | video that worked: how long it ran in one connection before it stopped, gaps, pauses and a display that sleeps not counted (section 29.5) | 1 minute | no other offer before the app connects anew, and the next login counts |
-| 101 | signs of life on the main connection while both flows are silent (section 29.4) | whatever comes counts, once a second at most; two of them since the last packet of the media show that the network is there | video ends 5 seconds after that packet, and 2 behind the second sign at the earliest. Without them the session waits |
+| 101 | signs of life on the main connection while both flows are silent (section 29.4) | whatever comes counts, once a second at most; two of them since the last packet of the media, or since the last offer if that was later, show that the network is there | video ends 5 seconds after that packet, and 2 behind the second sign at the earliest. Without them the session waits |
 | 102 | video so short that a Mac's first signs of life may still have to come (section 29.4) | less than 6 seconds from its first packet to its last; two signs are due within 4.8 | silence on everything is taken for a gap; behind longer video without a sign it ends the video after 5 seconds |
 | 103 | a gap in the network: nothing from the Mac, on either flow or the main connection (section 29.4) | 55 seconds behind the 5 of silence, so a minute. The keep-alive of rfb.md, section 19, row 35, ends sooner whatever has no network | fall back |
 | 104 | the video has just been away: nothing of it was heard for so long, up to now or to less than the same time ago (section 29.5) | 10 seconds | not an error: the end of the main connection then is the way back, whoever ended it |
