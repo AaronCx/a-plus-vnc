@@ -124,9 +124,11 @@ package actor RFBLink {
     private var encodings: [Int32] = []
     /// The open update has had a pixel rectangle.
     private var pictureInUpdate = false
-    /// The number each of the session driver's timers is armed with now.
-    private var sessionTimers: [Int: Int] = [:]
-    private var lastSessionTimer = 0
+    /// When each of the session driver's timers is due.
+    private var sessionTimers: [Int: DispatchTime] = [:]
+    /// The wake-ups that are armed for them: one for each timer, and another
+    /// only when it is armed again for an earlier moment.
+    private(set) var sessionWakeUps: [(timer: Int, due: DispatchTime)] = []
     private var framer: ServerMessageFramer?
     private var flow: FlowController
     private(set) var decoder: RFBDecoder?
@@ -679,12 +681,9 @@ package actor RFBLink {
                 encodings = list
                 framer?.listed = ListedExtensions(encodings: list)
             case .timer(let timer, let nanoseconds):
-                lastSessionTimer += 1
-                let armed = lastSessionTimer
-                sessionTimers[timer] = armed
-                queue.asyncAfter(deadline: .now() + .nanoseconds(Int(clamping: nanoseconds))) { [weak self] in
-                    self?.assumeIsolated { $0.sessionTimerFired(timer, armed: armed) }
-                }
+                let due = DispatchTime.now() + .nanoseconds(Int(clamping: nanoseconds))
+                sessionTimers[timer] = due
+                wakeSession(timer, at: due)
             case .cancelTimer(let timer):
                 sessionTimers[timer] = nil
             case .flow(.started):
@@ -707,8 +706,21 @@ package actor RFBLink {
         }
     }
 
-    private func sessionTimerFired(_ timer: Int, armed: Int) {
-        guard phase == .running, sessionTimers[timer] == armed else { return }
+    /// A wake-up that is armed for this timer and comes no later will do: it
+    /// finds that it came too early, and arms the next. A host can have the
+    /// driver arm a timer again with every message it sends.
+    private func wakeSession(_ timer: Int, at due: DispatchTime) {
+        guard !sessionWakeUps.contains(where: { $0.timer == timer && $0.due <= due }) else { return }
+        sessionWakeUps.append((timer, due))
+        queue.asyncAfter(deadline: due) { [weak self] in
+            self?.assumeIsolated { $0.sessionWokeUp(timer, due) }
+        }
+    }
+
+    private func sessionWokeUp(_ timer: Int, _ armed: DispatchTime) {
+        sessionWakeUps.removeAll { $0.timer == timer && $0.due == armed }
+        guard phase == .running, let due = sessionTimers[timer] else { return }
+        guard due <= .now() else { return wakeSession(timer, at: due) }
         sessionTimers[timer] = nil
         carryOut(session.timerFired(timer, context))
         write()

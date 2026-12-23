@@ -49,6 +49,8 @@ listed here.
 - `PlusRFB` and `PlusARD`: a `disconnect()` that meets a failure on its way ends
   with `.disconnected(nil)`, as `RemoteConnectionState` says, and not with that
   failure's error.
+- `PlusARD`: a Mac that sends the same status notice again and again makes the
+  client keep one timer for it, and no longer one for each.
 
 ## 0.1.1 (2026-12-22)
 
