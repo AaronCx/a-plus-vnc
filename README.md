@@ -370,14 +370,15 @@ client makes by itself: the delegate is asked for the credential again and
 hears `.connecting` and `.connected`, and the login counts as one of the three
 of a `connect()`. It begins 1.2 seconds after the end of the old one, because a
 Mac needs a moment between two. While the Mac cannot be reached it goes on
-trying, for about 45 seconds after the end of video, and so it does when the
-network breaks before the new connection has a picture. A try that begins later
-than the first is not announced, and it counts only if the one before it had
-got as far as the login. Video is not offered again, with one exception: when
-it had run for a minute or more, without the time of gaps and pauses, and then
-stopped, the new connection offers it once more, and its login does not count.
-The login for a display that turns (below) does not count either.
-`docs/protocol/ard.md` 29.4 and 29.5 have every step, wait and reason.
+trying, for about 45 seconds after the end of video, in which the app has to
+run, and so it does when the network breaks before the new connection has a
+picture. A try that begins later than the first is not announced, and it counts
+only if the one before it had got as far as the login. Video is not offered
+again, with one exception: when it had run for a minute or more, without the
+time of gaps and pauses, and then stopped, the new connection offers it once
+more, and its login does not count. The login for a display that turns (below)
+does not count either. `docs/protocol/ard.md` 29.4 and 29.5 have every step,
+wait and reason.
 
 What the client proposes to the Mac, for the sound and for the picture, it
 makes itself (`docs/protocol/ard.md` 20.6): fixed numbers, and random

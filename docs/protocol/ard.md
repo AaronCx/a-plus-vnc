@@ -7285,6 +7285,7 @@ the loopback and in a model; our choice]
 | 93 | | the second itself |
 | 94 | the decoder shows a picture after it reported trouble: 200 milliseconds | the clock, 50 milliseconds of each gap, because a second would be more than all of it |
 | 96, 97 | a packet on the picture's flow, a packet of a key picture that is needed: 10 seconds | the clock, 1 second of each gap |
+| 98 | tries to connect while the Mac cannot be reached: 45 seconds | the clock, 1 second of each gap. No try is made while the app is stopped, so that time is not used up |
 | 99 | not a wait: for how long the video has run | the clock from one valid packet to the next, 1 second of each gap, and nothing of a display that sleeps or changes |
 | 103 | a packet on either flow while the main connection says nothing: 55 seconds behind the 5 | the clock, 1 second of each gap |
 | 104 | not a wait: whether the Mac has just been away | a clock that goes on while the device sleeps, all of it. The other rows go by one that stands still then |
@@ -7522,10 +7523,12 @@ that turns (section 27): [our choice]
 
 - One try at a time, with 2 seconds between the end of one and the beginning of
   the next, and none begins later than 45 seconds after the end of video
-  (section 32, row 98). A try that finds no route ends at once; one whose
-  packets are lost takes the 15 seconds of rfb.md, section 19, row 33. One that
-  meets a Mac which closes before it answers holds the tries of row 37 there,
-  so the last of those can begin 20 seconds later still.
+  (section 32, row 98). Those are seconds in which the app runs: when the
+  system stops it on the way back, there is a try when it goes on. A try that
+  finds no route ends at once; one whose packets are lost takes the 15 seconds
+  of rfb.md, section 19, row 33. One that meets a Mac which closes before it
+  answers holds the tries of row 37 there, so the last of those can begin 20
+  seconds later still.
 - What is tried again: no route, a time-out, a connection that is refused, a
   network that breaks at any point of the login, a Mac that closes before it
   answers when the tries of rfb.md, section 19, row 37, are used up, and
@@ -7870,7 +7873,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 95 | gone: the wait for rectangles after video (section 29.5, "What went, and why") | | |
 | 96 | the picture's flow without a valid packet, reports included, whatever comes on the other one (section 29.4) | 10 seconds | fall back |
 | 97 | a key picture is needed and no packet of one comes (section 29.4) | 10 seconds | fall back |
-| 98 | after video, or for a display that turns, tries to connect while the Mac cannot be reached, or the network breaks before the first picture (section 29.5) | one at a time, 2 seconds after the end of the last; none begins later than 45 seconds after the end of video, which is as long as Standard lasts without a network by rfb.md, section 19, row 35. The tries of row 37 there, for a Mac that closes before it answers, are inside one of these and can go on for 20 seconds more | the end, with the reason of the last try |
+| 98 | after video, or for a display that turns, tries to connect while the Mac cannot be reached, or the network breaks before the first picture (section 29.5) | one at a time, 2 seconds after the end of the last; none begins later than 45 seconds after the end of video, which is as long as Standard lasts without a network by rfb.md, section 19, row 35. Of a gap in which the app did not run 1 second counts, as in row 93. The tries of row 37 there, for a Mac that closes before it answers, are inside one of these and can go on for 20 seconds more | the end, with the reason of the last try |
 | 99 | video that worked: how long it ran in one connection before it stopped, gaps, pauses and a display that sleeps not counted (section 29.5) | 1 minute | no other offer before the app connects anew, and the next login counts |
 | 101 | signs of life on the main connection while both flows are silent (section 29.4) | whatever comes counts, once a second at most; two of them since the last packet of the media, or since the last offer if that was later, show that the network is there | video ends 5 seconds after that packet, and 2 behind the second sign at the earliest. Without them the session waits |
 | 102 | video so short that a Mac's first signs of life may still have to come (section 29.4) | less than 6 seconds from its first packet to its last; two signs are due within 4.8 | silence on everything is taken for a gap; behind longer video without a sign it ends the video after 5 seconds |

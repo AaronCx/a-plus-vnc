@@ -63,9 +63,12 @@ final class ARDAttempts: AttemptPolicy {
     /// ... and in the attempt in hand.
     private var provedThisAttempt = false
     /// Video has ended, or the display turns, and no connection has had a
-    /// picture since: until this time one that does not reach the Mac, or that
-    /// the network breaks, is made again (29.5, row 98).
-    private var wayBackEnds: UInt64?
+    /// picture since: for so long, in nanoseconds, one that does not reach the
+    /// Mac, or that the network breaks, is made again (29.5, row 98).
+    private(set) var wayBackLeft: UInt64?
+    /// When that was looked at last, and how often there was a way back.
+    private var wayBackSeen: UInt64 = 0
+    private var waysBack = 0
     private(set) var seen = LoginSeen()
 
     init(configuration: PlusARDConfiguration, limits: ARDLimits, options: RFBOptions,
@@ -196,8 +199,9 @@ final class ARDAttempts: AttemptPolicy {
         }
         // A plain VNC attempt ends the backend with its own sentence.
         guard case .encrypted = current else { return end(failure) }
-        if memory.now.hasPicture { wayBackEnds = nil }
-        if let wayBackEnds, isOutOfReach(failure) { return tryAgainAfterVideo(failure, until: wayBackEnds) }
+        if memory.now.hasPicture { wayBackLeft = nil }
+        wayBackGoesOn()
+        if let wayBackLeft, isOutOfReach(failure) { return tryAgainAfterVideo(failure, within: wayBackLeft) }
         let listOffers = seen.offered.map { $0.contains(ARDNumbers.LoginType.accountLogin)
             || $0.contains(ARDNumbers.LoginType.none) } ?? true
         guard let ard = ARDFailure(failure) else {
@@ -312,7 +316,36 @@ final class ARDAttempts: AttemptPolicy {
 
     private func beginWayBack() {
         memory.change { $0.hasPicture = false }
-        wayBackEnds = clock() &+ UInt64(max(0, rfbLimits.silentPathSeconds)) * 1_000_000_000
+        wayBackLeft = UInt64(max(0, rfbLimits.silentPathSeconds)) * 1_000_000_000
+        wayBackSeen = clock()
+        waysBack += 1
+        lookAgain(waysBack)
+    }
+
+    /// Time passes on the way back. Of a gap in which nobody looked only so much
+    /// counts as for the waits of 29.4 (row 93): the system had stopped the app,
+    /// and no try was made.
+    func wayBackGoesOn() {
+        guard let left = wayBackLeft else { return }
+        let now = clock()
+        let passed = now > wayBackSeen ? now - wayBackSeen : 0
+        wayBackSeen = now
+        wayBackLeft = left - min(left, passed, limits.unattendedGap)
+    }
+
+    /// Looks at the clock twice in the time that counts of a gap, for as long as
+    /// this way back takes.
+    private func lookAgain(_ number: Int) {
+        let wait = Int(clamping: limits.unattendedGap / 2)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .nanoseconds(wait)) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, number == self.waysBack, self.wayBackLeft ?? 0 > 0, !self.memory.now.hasPicture else {
+                    return
+                }
+                self.wayBackGoesOn()
+                self.lookAgain(number)
+            }
+        }
     }
 
     /// The connection after video did not reach the Mac: once more after a
@@ -320,9 +353,9 @@ final class ARDAttempts: AttemptPolicy {
     /// network (29.5, row 98). The owner is told nothing, because nothing has
     /// changed since the first try. A try that has read the Mac's list has
     /// begun a login, however far it got, and the next one counts as one more.
-    private func tryAgainAfterVideo(_ failure: RFBFailure, until end: UInt64) -> AttemptDecision {
+    private func tryAgainAfterVideo(_ failure: RFBFailure, within left: UInt64) -> AttemptDecision {
         let counts = seen.offered != nil
-        guard clock() &+ limits.videoReturnPause <= end, !counts || logins < Self.maximumLogins else {
+        guard limits.videoReturnPause <= left, !counts || logins < Self.maximumLogins else {
             // The network's end, so without the offer (4.12).
             return .end(failure.backendError(host: configuration.host, port: configuration.port))
         }

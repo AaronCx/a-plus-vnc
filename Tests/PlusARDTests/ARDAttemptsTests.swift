@@ -44,6 +44,16 @@ final class ARDAttemptsTests: XCTestCase {
         /// Whether a session with these parts would ask for video.
         var hasVideo: Bool { (parts.makeSession() as? StandardSession)?.director != nil }
 
+        /// Time passes, up to then, and the app runs: it looks at its clock
+        /// twice a second.
+        @MainActor
+        func run(until end: Int) {
+            while clock.now < end {
+                clock.now = min(end, clock.now + 500)
+                attempts.wayBackGoesOn()
+            }
+        }
+
         /// The connection in hand has ended. Its successor's pause in
         /// milliseconds, or the end's error.
         @MainActor
@@ -103,7 +113,7 @@ final class ARDAttemptsTests: XCTestCase {
     /// and when each try began.
     private func play(_ gap: Gap, ended: Int = ofTheConnection, until end: Int) -> (reached: Int?, tries: [Int]) {
         var bench = Bench()
-        bench.clock.now = ended
+        bench.run(until: ended)
         var (pause, error) = bench.videoEnded()
         var next = bench.clock.now + Self.rest
         var tries: [Int] = []
@@ -114,7 +124,7 @@ final class ARDAttemptsTests: XCTestCase {
                 XCTAssertNil(error)
                 return (max(end, next), tries)
             }
-            bench.clock.now = fails
+            bench.run(until: fails)
             (pause, error) = bench.ended(.transport(.unreachable(gap == .noRoute ? "No route to host" : "Operation timed out")))
             next = fails + (pause ?? 0)
         }
@@ -154,6 +164,53 @@ final class ARDAttemptsTests: XCTestCase {
         }
     }
 
+    /// The system stops the app at some moment of the way back, for as long as
+    /// it likes, while the device's clock goes on. That time is none of the 45
+    /// seconds: when the app runs again there is a try as if nothing had been.
+    func testTimeInWhichTheAppIsStoppedIsNoTimeForTries() {
+        let noRoute = RFBFailure.transport(.unreachable("No route to host"))
+        for before in [0, 10, 30, 42] {
+            for stopped in [60, 3_600] {
+                let name = "\(before) s, then stopped for \(stopped) s"
+                var bench = Bench()
+                XCTAssertEqual(bench.videoEnded().pause, 0)
+                for _ in 0..<(before / 2) {
+                    bench.run(until: bench.clock.now + 2_000)
+                    XCTAssertEqual(bench.ended(noRoute).pause, 2_000, name)
+                }
+                bench.clock.now += stopped * 1_000
+                XCTAssertEqual(bench.ended(noRoute).pause, 2_000, name)
+                // What is left of the time is left, and no more.
+                var more = 0
+                repeat {
+                    bench.run(until: bench.clock.now + 2_000)
+                    more += 2
+                } while bench.ended(noRoute).pause != nil && more < 100
+                XCTAssertEqual(before + more, 44, accuracy: 2, name)
+            }
+        }
+    }
+
+    /// While the app runs it looks at the clock by itself, whether a try fails
+    /// meanwhile or not, and it stops when there is nothing left to look for.
+    func testTheTimeForTriesPassesByItself() {
+        var limits = ARDLimits.standard
+        limits.unattendedGap = 20_000_000
+        var options = RFBOptions.standard
+        options.limits.keepAliveIdleSeconds = 1
+        options.limits.keepAliveProbes = 0
+        let attempts = ARDAttempts(configuration: PlusARDConfiguration(host: "example.invalid"), limits: limits,
+                                   options: options)
+        attempts.hostProved(publicKeyDigest: [1])
+        _ = attempts.next(after: ARDFailure(.displayTurns, .hostProved).rfb, wasConnected: true)
+        XCTAssertGreaterThan(attempts.wayBackLeft ?? 0, 900_000_000)
+        let deadline = Date().addingTimeInterval(60)
+        while attempts.wayBackLeft ?? 0 > 0, Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertEqual(attempts.wayBackLeft, 0)
+    }
+
     /// Behind such a gap the old connection's end and the new connection can
     /// reach the Mac together. Then it closes that one and every other until 15
     /// seconds have passed (33.16), and the tries, those before a greeting
@@ -175,7 +232,7 @@ final class ARDAttemptsTests: XCTestCase {
             time += wait
             return service.takes(at: at(time))
         }) {
-            bench.clock.now = time
+            bench.run(until: time)
             guard let pause = bench.ended(.closedUnanswered).pause else {
                 return XCTFail("the end at \(time - begin), a turn: \(isTurn)")
             }
