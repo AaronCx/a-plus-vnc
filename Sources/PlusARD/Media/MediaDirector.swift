@@ -72,6 +72,8 @@ final class MediaDirector {
     enum Timer {
         /// Row 70: another display that came too soon after the last.
         static let nextRound = 21
+        /// Row 106: the display is awake, and nothing has followed.
+        static let waking = 22
     }
 
     enum News: Sendable {
@@ -92,6 +94,16 @@ final class MediaDirector {
         case showing
         /// No video in this connection, or no more.
         case over
+    }
+
+    /// What the Mac has said of its display last (10.5).
+    private enum Rest {
+        case none
+        /// No picture comes, and none is owed.
+        case asleep
+        /// It is awake. Now the Mac ends its media and says that it waits for
+        /// another offer, or it does neither (27).
+        case waking
     }
 
     private let proposals: MediaProposals?
@@ -121,6 +133,13 @@ final class MediaDirector {
     private var isNewDisplayExpected = false
     /// When offers for a display that changed were made, for row 70.
     private var rounds: [UInt64] = []
+    private var rest = Rest.none
+    /// The display has woken since the last offer, so an announcement of the
+    /// ports says that the Mac waits for one. At any other time it says nothing,
+    /// or a Mac that repeats it would get offer after offer.
+    private var mayWaitForOffer = false
+    /// It does.
+    private var waitsForOffer = false
 
     init(proposals: MediaProposals?, tools: MediaTools, memory: SessionMemory, limits: ARDLimits,
          rfbLimits: RFBLimits) {
@@ -244,6 +263,7 @@ final class MediaDirector {
         self.size = size
         display = shownDisplay
         isNewDisplayExpected = false
+        (rest, mayWaitForOffer, waitsForOffer) = (.none, false, false)
         return [Self.note("media.offer", "\(offer), for \(size.width)x\(size.height)")] + list + [.sendSecret(message)]
     }
 
@@ -257,8 +277,13 @@ final class MediaDirector {
 
     /// Encoding 1010: the Mac's answer to an offer. The session has noted it.
     func announced(_ said: MediaAnnouncement, _ context: SessionContext) -> [SessionEffect] {
-        // The ports are too late for the sockets, which are open (20.1).
-        if case .ports = said { return [] }
+        // The ports are too late for the sockets, which are open (20.1). Behind
+        // a display that has woken they are the Mac's word that it waits (27).
+        if case .ports = said {
+            guard mayWaitForOffer, stage == .offered || stage == .showing else { return [] }
+            waitsForOffer = true
+            return follow(context)
+        }
         guard let receiver else { return [] }
         answers += 1
         // Row 54.
@@ -281,6 +306,8 @@ final class MediaDirector {
     func layoutCame(_ context: SessionContext) -> [SessionEffect] {
         switch stage {
         case .waiting, .probing:
+            // To a display that sleeps nothing is offered.
+            guard rest != .asleep else { return [] }
             isNewDisplayExpected = false
             return consider(context)
         case .offered, .showing:
@@ -300,10 +327,13 @@ final class MediaDirector {
 
     /// Video of the display in the newest layout (27).
     private func follow(_ context: SessionContext) -> [SessionEffect] {
+        // Not before it is awake: then this comes again, whatever follows.
+        guard rest != .asleep else { return [] }
         hasLayoutWaiting = false
         guard let wanted = videoSize else { return displayStays(context) }
         // The same size says nothing: with its display the Mac ends its video.
-        guard wanted != size || shownDisplay != display || isWithoutPicture && isNewDisplayExpected else {
+        guard wanted != size || shownDisplay != display || waitsForOffer
+            || isWithoutPicture && isNewDisplayExpected else {
             return displayStays(context) + [.cancelTimer(Timer.nextRound)]
         }
         // From here to the picture of the new display nothing has to come.
@@ -330,12 +360,39 @@ final class MediaDirector {
     }
 
     /// It has sent no layout in time, or one that changes nothing for the
-    /// video.
+    /// video. While the display sleeps or wakes that says nothing.
     func displayStays(_ context: SessionContext) -> [SessionEffect] {
-        guard isNewDisplayExpected else { return [] }
+        guard isNewDisplayExpected, rest == .none else { return [] }
         isNewDisplayExpected = false
         receiver?.keepDisplay()
         return consider(context)
+    }
+
+    /// The Mac's display goes to sleep. Until it is awake no picture comes, and
+    /// no request for one is answered.
+    func displaySleeps() {
+        guard stage != .over else { return }
+        rest = .asleep
+        displayWillChange()
+    }
+
+    /// It is awake. The Mac ends its media now, sends a layout, and says that it
+    /// waits for an offer; or it goes on as before.
+    func displayWakes(_ context: SessionContext) -> [SessionEffect] {
+        guard stage != .over, rest != .waking else { return [] }
+        rest = .waking
+        mayWaitForOffer = hasOffered
+        displayWillChange()
+        return [.timer(Timer.waking, afterNanoseconds: limits.displayWakeWait)]
+    }
+
+    /// Row 106: neither has followed in time. `isAnswerDue`: the Mac owes the
+    /// session a display, and the end of that wait is this one's too.
+    func wakingIsOver(isAnswerDue: Bool, _ context: SessionContext) -> [SessionEffect] {
+        guard rest == .waking else { return [] }
+        rest = .none
+        guard !isAnswerDue else { return [] }
+        return stage == .offered || stage == .showing ? follow(context) : displayStays(context)
     }
 
     // MARK: The main connection

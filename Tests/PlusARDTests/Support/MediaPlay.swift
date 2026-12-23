@@ -189,6 +189,17 @@ final class MediaPlay: @unchecked Sendable {
         }
     }
 
+    /// Its display sleeps: no picture comes, and no request for one is answered,
+    /// and everything else goes on. When it wakes all of it ends until there is
+    /// another offer (27), unless it `goesOn`.
+    func displaySleeps(_ isAsleep: Bool, goesOn: Bool) {
+        fake.change { mac in
+            mac.standsStill = { _ in isAsleep }
+            mac.answers = { _ in isAsleep ? nil : 80_000_000 }
+        }
+        if !isAsleep, !goesOn { displayChanges() }
+    }
+
     /// The Mac stops at once when a client goes that had encoding 1010 on its
     /// list (20.1).
     func connectionEnded() { fake.end() }

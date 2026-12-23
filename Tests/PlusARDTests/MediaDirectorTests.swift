@@ -93,6 +93,13 @@ final class MediaDirectorTests: XCTestCase {
             session.framed(unit(ARDNumbers.Encoding.mediaAnnouncement, data), context)
         }
 
+        /// A status notice (10.5).
+        func notice(_ number: UInt8) -> [SessionEffect] {
+            let bytes: [UInt8] = [0x14, 0, 0, 4, 0, 1, 0, number]
+            return session.framed(.dialect(.extensionUnit(ExtensionUnit(
+                kind: .message(ARDNumbers.Message.statusNotice), bytes: Chunk(Data(bytes), ledger: ledger).whole))), context)
+        }
+
         func hear(_ news: News) -> [SessionEffect] { session.heard(news, context) }
         func fire(_ timer: Int) -> [SessionEffect] { session.timerFired(timer, context) }
 
@@ -559,6 +566,179 @@ final class MediaDirectorTests: XCTestCase {
                            "\(number), named \(current != nil)")
             _ = bench.hear(.firstPicture)
         }
+    }
+
+    // MARK: A display that sleeps (27)
+
+    private static let ports = MediaPlay().announcement
+    private static let waking = MediaDirector.Timer.waking
+
+    /// On waking the Mac ends its media, and says so with its ports, behind a
+    /// layout in which nothing has changed: one offer for the same size, and the
+    /// ports of a Mac that repeats them, or was not asleep, bring none.
+    func testADisplayThatWakesGetsAnOffer() {
+        let bench = Bench()
+        bench.show()
+        XCTAssertEqual(offers(bench.announce(Self.ports)), 0, "never asleep")
+        for _ in 0..<3 {
+            bench.now += 60 * Self.second
+            XCTAssertEqual(words(bench.notice(5)), [])
+            bench.now += 600 * Self.second
+            XCTAssertEqual(offers(bench.layout((1_440, 900)) + bench.announce(Self.ports)), 0, "asleep")
+            XCTAssertEqual(words(bench.notice(6)), ["timer \(Self.waking) 3000"])
+            bench.now += Self.second
+            XCTAssertEqual(offers(bench.layout((1_440, 900))), 0)
+            XCTAssertEqual(offers(bench.announce(Self.ports)), 1)
+            XCTAssertEqual(offers(bench.announce(Self.ports)), 0, "an offer is out")
+            _ = bench.hear(.firstPicture)
+            bench.now += 5 * Self.second
+            XCTAssertEqual(offers(bench.announce(Self.ports) + bench.fire(Self.waking)), 0, "the picture is here")
+        }
+        // The display was asleep before this connection began.
+        _ = bench.notice(6)
+        XCTAssertEqual(offers(bench.announce(Self.ports)), 1)
+    }
+
+    /// Neither layout nor ports follow, or they follow late.
+    func testADisplayThatWakesAndNothingFollows() {
+        let bench = Bench()
+        bench.show()
+        _ = bench.notice(5)
+        XCTAssertEqual(words(bench.fire(Self.waking)), [], "it sleeps")
+        _ = bench.notice(6)
+        bench.now += 3 * Self.second
+        XCTAssertEqual(offers(bench.fire(Self.waking)), 0)
+        XCTAssertEqual(bench.director.stage, .showing)
+        bench.now += Self.second
+        XCTAssertEqual(offers(bench.announce(Self.ports)), 1, "late, and once")
+        XCTAssertEqual(offers(bench.announce(Self.ports)), 0)
+    }
+
+    /// It wakes with another size, and the ports are behind the layout.
+    func testADisplayThatWakesWithAnotherSize() {
+        let bench = Bench()
+        bench.show()
+        _ = bench.notice(5)
+        XCTAssertEqual(offers(bench.layout((1_000, 600))), 0)
+        _ = bench.notice(6)
+        XCTAssertEqual(offers(bench.layout((1_000, 600))), 1)
+        XCTAssertEqual(offers(bench.announce(Self.ports)), 0)
+        // The layout came while it slept, and nothing after that.
+        _ = bench.hear(.firstPicture)
+        bench.now += 5 * Self.second
+        _ = bench.notice(5)
+        _ = bench.layout((900, 600))
+        _ = bench.notice(6)
+        XCTAssertEqual(offers(bench.fire(Self.waking)), 1)
+    }
+
+    /// It falls asleep again before the round is done, or with an offer under
+    /// way: what the Mac says on waking counts, and not what was before.
+    func testADisplayThatFallsAsleepAgain() {
+        for isAnswered in [false, true] {
+            let bench = Bench()
+            if isAnswered { bench.show() } else { bench.offer() }
+            _ = bench.notice(5)
+            _ = bench.notice(6)
+            _ = bench.notice(5)
+            XCTAssertEqual(offers(bench.layout((1_440, 900)) + bench.fire(Self.waking)), 0)
+            XCTAssertEqual(words(bench.announce(Self.answer)), [])
+            _ = bench.notice(6)
+            XCTAssertEqual(offers(bench.layout((1_440, 900)) + bench.announce(Self.ports)), 1, "\(isAnswered)")
+            // And with that one under way.
+            bench.now += 5 * Self.second
+            _ = bench.notice(5)
+            _ = bench.notice(6)
+            XCTAssertEqual(offers(bench.layout((1_440, 900)) + bench.announce(Self.ports)), 1, "\(isAnswered)")
+        }
+    }
+
+    /// Before any offer: Standard's picture stays, and video follows when it is
+    /// awake, whether a layout says so or nothing does.
+    func testADisplayThatSleepsBeforeTheFirstOffer() {
+        for hasLayout in [false, true] {
+            let bench = Bench()
+            bench.start()
+            _ = bench.session.pictureShown(bench.context)
+            _ = bench.notice(5)
+            XCTAssertEqual(offers(bench.hear(.probed(.yes))), 0)
+            _ = bench.layout((1_440, 900))
+            XCTAssertEqual(bench.director.stage, .waiting)
+            _ = bench.notice(6)
+            _ = hasLayout ? bench.layout((1_440, 900)) : bench.fire(Self.waking)
+            XCTAssertEqual(offers(bench.hear(.probed(.yes))), 1, "\(hasLayout)")
+            XCTAssertEqual(offers(bench.announce(Self.ports)), 0, "\(hasLayout)")
+        }
+    }
+
+    /// Row 70 holds for these offers too: one a second, and ten in a minute.
+    func testADisplayThatWakesTooOften() {
+        let bench = Bench()
+        bench.show()
+        func wake() -> [SessionEffect] {
+            _ = bench.notice(5)
+            _ = bench.notice(6)
+            return bench.announce(Self.ports)
+        }
+        XCTAssertEqual(offers(wake()), 1)
+        _ = bench.hear(.firstPicture)
+        XCTAssertEqual(words(wake()), ["timer \(MediaDirector.Timer.nextRound) 1000"])
+        _ = bench.notice(5)
+        bench.now += Self.second
+        XCTAssertEqual(offers(bench.fire(MediaDirector.Timer.nextRound)), 0, "asleep")
+        _ = bench.notice(6)
+        XCTAssertEqual(offers(bench.layout((1_440, 900))), 1, "it was owed one")
+        for number in 0..<8 {
+            _ = bench.hear(.firstPicture)
+            bench.now += Self.second
+            XCTAssertEqual(offers(wake()), 1, "\(number)")
+        }
+        _ = bench.hear(.firstPicture)
+        bench.now += Self.second
+        XCTAssertEqual(words(wake()), ["fail \(ARDFailure.Kind.videoEnded(.stopped))"])
+    }
+
+    /// The owner has asked for a display, and the Mac's sleeps before it
+    /// answers: the wait for the one does not end the other.
+    func testAChoiceBeforeADisplaySleeps() {
+        let sizes = ((1_440, 900), (1_000, 600))
+        let bench = Bench()
+        bench.show(sizes.0, sizes.1)
+        _ = bench.session.ownerRequested(.display(2), bench.context)
+        _ = bench.notice(5)
+        XCTAssertEqual(offers(bench.fire(StandardSession.Timer.displayAnswer)), 0)
+        _ = bench.notice(6)
+        XCTAssertEqual(offers(bench.layout(sizes.0, sizes.1, current: 2)), 1)
+        XCTAssertEqual(bench.director.stage, .showing)
+
+        // An offer is without its picture, and the answer is still to come.
+        let offered = Bench()
+        offered.offer(sizes.0, sizes.1)
+        _ = offered.session.ownerRequested(.display(2), offered.context)
+        _ = offered.notice(5)
+        _ = offered.notice(6)
+        XCTAssertEqual(offers(offered.fire(Self.waking)), 0)
+        XCTAssertEqual(offers(offered.layout(sizes.0, sizes.1, current: 2)), 1)
+
+        // Nothing has been offered yet, and it stays so until it is awake.
+        let early = Bench()
+        early.start(sizes.0, sizes.1)
+        _ = early.session.pictureShown(early.context)
+        _ = early.session.ownerRequested(.display(2), early.context)
+        _ = early.notice(5)
+        XCTAssertEqual(offers(early.hear(.probed(.yes))), 0)
+        XCTAssertEqual(offers(early.fire(StandardSession.Timer.displayAnswer) + early.hear(.probed(.yes))), 0)
+        _ = early.notice(6)
+        XCTAssertEqual(offers(early.fire(Self.waking) + early.hear(.probed(.yes))), 1)
+    }
+
+    /// Without video there is nothing to do.
+    func testADisplayThatSleepsInAStandardSession() {
+        let bench = Bench()
+        bench.start()
+        _ = bench.session.pictureShown(bench.context)
+        _ = bench.hear(.probed(.no(-1)))
+        XCTAssertEqual(words(bench.notice(5) + bench.notice(6)), [])
     }
 
     // MARK: A display of the owner's size

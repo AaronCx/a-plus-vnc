@@ -186,6 +186,52 @@ final class NetworkGapTests: XCTestCase {
         }
     }
 
+    // MARK: A display that sleeps
+
+    /// The display goes to sleep with a loss that nothing can make good before
+    /// it wakes, and stays asleep for longer than any wait lasts. On waking the
+    /// Mac ends its media, and the video goes on in the same session.
+    func testADisplayThatSleepsAndWakes() {
+        let session = VideoSession(limits: Self.limits {
+            ($0.keyPictureWait, $0.pictureSilenceWait) = (1_000_000_000, 1_000_000_000)
+        }, prepare: Self.often)
+        connect(session)
+        for offers in 2...3 {
+            session.play.fake.loses { if case .strip = $0.label { true } else { false } }
+            letPass(session, seconds: 0.1)
+            session.mac.sleep(true)
+            session.wait { $0.codes.filter { $0 == "notice.5" }.count == offers - 1 }
+            session.play.fake.loses { _ in false }
+            letPass(session, seconds: 2.5)
+            XCTAssertEqual(session.watcher.states, [.connecting, .connected])
+            session.mac.sleep(false)
+            session.wait { $0.play.offers == offers }
+            session.watch(20)
+        }
+        XCTAssertEqual(modes(session), ["Standard", "High Performance"])
+        XCTAssertEqual(session.shared.connections, 1)
+        session.finish()
+    }
+
+    /// A Mac that has ended nothing on waking: the video it still sends goes on,
+    /// with a key picture for what was lost.
+    func testADisplayThatWakesAndGoesOn() {
+        let session = VideoSession(limits: Self.limits { $0.displayWakeWait = 300_000_000 }, prepare: Self.often)
+        connect(session)
+        session.play.fake.loses { if case .strip = $0.label { true } else { false } }
+        letPass(session, seconds: 0.1)
+        session.mac.sleep(true)
+        session.wait { $0.codes.contains("notice.5") }
+        session.play.fake.loses { _ in false }
+        letPass(session, seconds: 0.5)
+        session.mac.sleep(false, goesOn: true)
+        session.wait { $0.codes.contains("notice.6") }
+        session.watch(20)
+        XCTAssertEqual(session.play.offers, 1)
+        XCTAssertEqual(modes(session), ["Standard", "High Performance"])
+        session.finish()
+    }
+
     // MARK: Our own word
 
     /// Row 105: nobody types, and the client says something all the same. The

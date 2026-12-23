@@ -242,6 +242,9 @@ package struct ARDLimits: Sendable, Equatable {
     /// Row 105: during video the client says something on the main connection so
     /// often.
     var clientWordSpacing: UInt64 = 20_000_000_000
+    /// Row 106: from a display that wakes to the Mac's word that it waits for an
+    /// offer.
+    var displayWakeWait: UInt64 = 3_000_000_000
     /// Section 29.4 and row 74: from the first packet to the first whole
     /// picture, and from an offer for another size to the first one of it.
     var firstVideoPictureWait: UInt64 = 10_000_000_000

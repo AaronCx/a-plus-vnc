@@ -224,10 +224,10 @@ actor MediaReceiver {
         onQueue { receiver, _ in receiver.rules.answered(at: receiver.clock()) }
     }
 
-    /// The Mac is about to be asked for another display. From here to the
-    /// first picture of the next round silence is no fault, and no key
-    /// picture is asked for. How long the layout may take is the session's
-    /// to watch (row 80).
+    /// The Mac is about to be asked for another display, or its display goes to
+    /// sleep. From here to the first picture of the next round silence is no
+    /// fault, and no key picture is asked for. How long that may take is the
+    /// session's to watch (row 80).
     nonisolated func expectNewDisplay() {
         onQueue { receiver, _ in receiver.rules.displayChanges(true, at: receiver.clock()) }
     }

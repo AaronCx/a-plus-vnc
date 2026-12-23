@@ -296,14 +296,18 @@ struct MediaRules {
         if wasCutOff, !isCutOff { beginAnew() }
     }
 
-    /// The Mac has been asked for another display, or it turned out that
-    /// there will be none.
+    /// The Mac has been asked for another display, or its display sleeps; or it
+    /// turned out that there will be no other one. What an offer waits for
+    /// stands still meanwhile, and begins again.
     mutating func displayChanges(_ isChanging: Bool, at now: UInt64) {
         advance(to: now)
         guard !isOver, isDisplayChanging != isChanging else { return }
         isDisplayChanging = isChanging
         troubledSince = nil
         startSilence()
+        if answerDue != nil { answerDue = MediaOrder.later(attended, by: limits.mediaAnswerWait) }
+        if firstPacketDue != nil { firstPacketDue = MediaOrder.later(attended, by: limits.firstMediaPacketWait) }
+        if firstPictureDue != nil { firstPictureDue = MediaOrder.later(attended, by: limits.firstVideoPictureWait) }
     }
 
     /// Nothing more is done, and the keys are wiped.
@@ -399,6 +403,7 @@ struct MediaRules {
         var waits: [(due: UInt64, failure: MediaReceiver.Failure)] = []
         // Without a network all that is waited for stands still, up to row 103.
         if isCutOff, let silenceDue { return [(MediaOrder.later(silenceDue, by: limits.networkGapWait), .stopped)] }
+        guard !isDisplayChanging else { return [] }
         let nothingValid = counted.refused > 0 ? MediaReceiver.Failure.noneValid(counted.refused) : .nothingCame
         if let answerDue { waits.append((answerDue, .noAnswer)) }
         if let firstPacketDue { waits.append((firstPacketDue, nothingValid)) }
@@ -406,7 +411,7 @@ struct MediaRules {
             let noPicture = lastRound == 1 ? MediaReceiver.Failure.noPicture : .newSizeNotShown
             waits.append((firstPictureDue, counted.packets == 0 ? nothingValid : isIncomplete ? .stopped : noPicture))
         }
-        if !isDisplayChanging, lastRound == 1 || rounds.last?.isShown == true {
+        if lastRound == 1 || rounds.last?.isShown == true {
             // Behind the sign that proves it the video has a moment more.
             let proof = signs.provedAt.map { MediaOrder.later($0, by: limits.lifeSignWait) } ?? 0
             for due in [silenceDue.map { max($0, proof) }, pictureSilenceDue, keyPictureDue] {

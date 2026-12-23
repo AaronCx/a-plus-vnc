@@ -241,6 +241,28 @@ final class FakeMac: RemoteByteStream, @unchecked Sendable {
         flush()
     }
 
+    /// Its display goes to sleep, or is awake again (10.5). On waking it ends its
+    /// media, and says a little later that it waits for an offer: a layout like
+    /// the last one, and the ports (27); unless it `goesOn`.
+    func sleep(_ isAsleep: Bool, goesOn: Bool = false) {
+        media?.displaySleeps(isAsleep, goesOn: goesOn)
+        notice(isAsleep ? 5 : 6)
+        guard !isAsleep, !goesOn, let media else { return }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.sendLayoutAgain()
+            self?.announce(media.announcement)
+        }
+    }
+
+    /// A status notice with this number.
+    private func notice(_ number: UInt8) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard stage == 7, !ended else { return }
+        sendInRecords([0x14, 0, 0, 4, 0, 1, 0, number])
+        flush()
+    }
+
     /// Whether it answers requests for a picture from here on.
     func sendsRectangles(_ does: Bool) {
         lock.lock()
