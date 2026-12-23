@@ -18,15 +18,17 @@ listed here.
   the video is there. When the Mac refuses, or video does not start, stops or
   cannot be read, the client goes back to Standard mode by itself. Once it has
   offered video it does so with a new connection, for which it goes on trying
-  for about 45 seconds while the Mac cannot be reached. Video that had been on
-  the screen for a minute and stopped is offered again. Time in which the app
-  did not run is no reason to end it, and neither is a gap in the network: the
-  session waits with its last picture for as long as the main connection lasts.
-  What the client proposes to the Mac it makes itself, from fixed numbers and
-  random identifiers; nothing in it tells the device, its system, the program
-  or the time. Sound is not played. It has run for minutes with one real Mac,
-  on one network, and never yet on a phone: the README, "High Performance",
-  says how far that goes (`docs/protocol/ard.md` 20.6, 29.4, 29.5 and 33.16).
+  for about 45 seconds while the Mac cannot be reached. Video that had run for
+  a minute and stopped is offered again. Time in which the app did not run is
+  no reason to end it, and neither is a gap in the network of up to a minute or
+  a display of the Mac's that sleeps: the session waits with its last picture.
+  If the Mac gave the connection up during a pause of the app, the client
+  connects again. What the client proposes to the Mac it makes itself, from
+  fixed numbers and random identifiers; nothing in it tells the device, its
+  system, the program or the time. Sound is not played. It has run for minutes
+  with one real Mac, on one network, and never yet on a phone: the README,
+  "High Performance", says how far that goes (`docs/protocol/ard.md` 20.6,
+  29.4, 29.5 and 33.16).
 - `RemoteCore`: `RemoteSessionMode.videoFailure`, a
   `RemoteSessionMode.VideoFailure`, says why a session shows no video although
   it was asked for, beside the sentence in `notice`. The new parameter of the
