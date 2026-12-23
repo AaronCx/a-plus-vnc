@@ -265,7 +265,8 @@ actor MediaReceiver {
         var actions: [MediaRules.Action] = []
         switch event {
         case .packets(let packets):
-            for packet in packets { rules.receive(packet, on: channel, &actions) }
+            let now = clock()
+            for packet in packets { rules.receive(packet, on: channel, at: now, &actions) }
             goOn(&actions)
         case .ended(let end):
             rules.fail(.flowEnded(channel, end), &actions)
@@ -283,8 +284,8 @@ actor MediaReceiver {
     /// What is due by now, what follows from it, and the next alarm.
     private func goOn(_ actions: inout [MediaRules.Action]) {
         guard !isOver else { return }
-        let now = readUntilNow(&actions)
-        rules.pass(to: now, at: clock(), &actions)
+        let (now, read) = readUntilNow(&actions)
+        rules.pass(at: now, readUntil: read, &actions)
         let counts = rules.counts
         shared.withLock { $0 = counts }
         carryOut(actions)
@@ -297,18 +298,19 @@ actor MediaReceiver {
 
     /// When this queue was busy with something else, packets that came long
     /// ago still wait in the sockets, and by the time alone they would be given
-    /// up as lost (21.5). Reads them, and says until when nothing is left
-    /// unread.
-    private func readUntilNow(_ actions: inout [MediaRules.Action]) -> UInt64 {
+    /// up as lost (21.5). Reads them, and says what time it is and until when
+    /// nothing is left unread.
+    private func readUntilNow(_ actions: inout [MediaRules.Action]) -> (now: UInt64, read: UInt64) {
         // Before the reading: what comes during it can be from after this.
-        var now = clock()
-        guard let flows = flows.withLock({ $0 }) else { return now }
+        let now = clock()
+        var read = now
+        guard let flows = flows.withLock({ $0 }) else { return (now, read) }
         for channel in MediaChannel.allCases {
             let (packets, isEmptied) = flows[channel].read()
-            for packet in packets { rules.receive(packet, on: channel, &actions) }
-            if !isEmptied { now = min(now, packets.last?.arrival ?? 0) }
+            for packet in packets { rules.receive(packet, on: channel, at: now, &actions) }
+            if !isEmptied { read = min(read, packets.last?.arrival ?? 0) }
         }
-        return now
+        return (now, read)
     }
 
     private func carryOut(_ actions: [MediaRules.Action]) {

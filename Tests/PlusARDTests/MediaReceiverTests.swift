@@ -401,6 +401,86 @@ final class MediaReceiverTests: XCTestCase {
         }
     }
 
+    /// An app that goes on behind a pause: what waited is read within
+    /// milliseconds, and its times are those of the pause. A key picture was
+    /// needed before it, and none is among what waited. No wait is over because
+    /// of that (29.4).
+    func testVideoGoesOnBehindAPause() throws {
+        var limits = Self.patient
+        // The pause is more than twice as long as each of these.
+        for wait in [\.mediaSilenceWait, \.pictureSilenceWait, \.keyPictureWait, \.undecodedWait]
+            as [WritableKeyPath<ARDLimits, UInt64>] { limits[keyPath: wait] = 1_500 * Self.ms }
+        limits.unattendedGap = 100 * Self.ms
+        // The first to read is a socket's own turn, or something else that was
+        // waiting on the queue.
+        for isSocketFirst in [true, false] {
+            // Until this machine is quick enough for half a second.
+            for attempt in 1... {
+                let decoder = ScriptedDecoder()
+                decoder.answer { ScriptedDecoder.pixels($0) }
+                // Ten pictures a second, so that one reading has all of them.
+                let session = try Session(film: Self.blank, limits: limits, screen: Screen(sums: false), make: decoder.maker,
+                                          starts: false, prepare: { mac in
+                    mac.answers = { _ in nil }
+                    mac.standsStill = { $0 / (MediaMac.second / 60) % 6 > 0 }
+                })
+                defer { session.end() }
+                /// What is due by now, without the first packet behind
+                /// `isLosing`.
+                var (isLosing, isLost, count) = (false, false, 0)
+                func send() {
+                    var due: [MediaMac.Datagram] = []
+                    session.mac.change { due = $0.send(until: FakeMediaMac.now()).map(\.datagram) }
+                    for datagram in due {
+                        if isLosing, !isLost, case .strip(_, _, _, _, false) = datagram.label {
+                            isLost = true
+                        } else {
+                            count += 1
+                            (datagram.flow == .picture ? session.mac.picture : session.mac.sound)
+                                .send(datagram.bytes, to: session.ports[datagram.flow])
+                        }
+                    }
+                }
+                func isSeen(_ condition: () -> Bool) -> Bool {
+                    Self.wait {
+                        send()
+                        return condition()
+                    }
+                }
+                XCTAssertTrue(isSeen { session.screen.record.shown.count > 3 })
+                isLosing = true
+                XCTAssertTrue(isSeen { isLost })
+                let start = FakeMediaMac.now()
+                XCTAssertTrue(isSeen { session.receiver.counts.keyPicturesAsked > 0 })
+                let goOn = Self.hold(session.receiver)
+                let begin = FakeMediaMac.now()
+                guard begin - start < 500 * Self.ms, session.screen.record.failures.isEmpty else {
+                    goOn()
+                    if attempt < 50 { continue }
+                    return XCTFail("half a second for some packets on the loopback, 50 times")
+                }
+                XCTAssertTrue(isSeen { FakeMediaMac.now() > begin + 4_000 * Self.ms })
+                let (screen, receiver, sent) = (session.screen, session.receiver, count)
+                let failures = Mutex<[MediaReceiver.Failure]?>(nil)
+                /// What was told by the time that all is read.
+                @Sendable func look() {
+                    let told = screen.record.failures
+                    guard told.isEmpty, receiver.counts.packets < sent else { return failures.withLock { $0 = told } }
+                    receiver.queue.async(execute: look)
+                }
+                if !isSocketFirst { receiver.keepDisplay() }
+                let wake = FakeMediaMac.now()
+                goOn()
+                receiver.queue.async(execute: look)
+                XCTAssertTrue(Self.wait { failures.withLock { $0 != nil } })
+                // Behind the pause the time counts as ever.
+                if FakeMediaMac.now() - wake > 500 * Self.ms, attempt < 50 { continue }
+                XCTAssertEqual(failures.withLock { $0 }, [], "\(isSocketFirst)")
+                break
+            }
+        }
+    }
+
     // MARK: Who sends
 
     /// Somebody else sends to our ports, and the Mac's own sockets send what

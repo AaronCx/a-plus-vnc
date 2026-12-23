@@ -33,10 +33,19 @@ final class MediaRun {
     var decoding: (MediaMac.Sent, _ place: Int) -> Decoding = { _, _ in .decodes }
     /// Never answers.
     var isDecoderGone = false
-    /// The client is not run in this time, and its sockets keep what comes.
+    /// From one picture to the next at the least, however many wait.
+    var decodingPace: UInt64 = 0
+    /// So many pictures wait for the decoder; with one more all are let go,
+    /// and what follows until a key picture comes (row 69).
+    var decoderRoom = Int.max
+    /// The client is not run in this time, and its sockets keep what comes, ...
     var isAsleep: (UInt64) -> Bool = { _ in false }
-    /// So many packets of a flow are read in one go (row 90).
-    var readings = ARDLimits.standard.flowReadings
+    /// ... as long as they have room (row 89): for so many packets of the
+    /// picture's strips, and for so many of the sound.
+    var room = PerChannel { _ in Int.max }
+    /// So far behind is all that is read, however much is: a client that is
+    /// too slow.
+    var behind: UInt64 = 0
     var keepsRecords = true
 
     private(set) var shown: [Shown] = []
@@ -45,8 +54,9 @@ final class MediaRun {
     private(set) var failure: (time: UInt64, failure: MediaReceiver.Failure)?
     private(set) var firstPacketAt: UInt64?
     private(set) var sizes: [RemotePixelSize] = []
-    /// Everything the client sent, with its time.
+    /// Everything the client sent, with its time, and the requests among it.
     private(set) var sent: [(time: UInt64, flow: MediaChannel)] = []
+    private(set) var asks: [UInt64] = []
     private(set) var problems: [String] = []
 
     /// Pictures of which a packet did not come, or came later than anybody
@@ -71,6 +81,18 @@ final class MediaRun {
     /// round it was of.
     private var lastStrip: (round: Int, index: Int)?
     private var strips = 0
+    private var skipsToKeyPicture = false
+    /// Where the last strip's picture stands in `mac.pictures`.
+    private var place = 0
+    /// What waits in the two sockets, and how many packets with `room`'s
+    /// measure are among it.
+    private struct Socket {
+        var packets: ArraySlice<(time: UInt64, datagram: MediaMac.Datagram)> = []
+        var counted = 0
+    }
+    private var sockets = [Socket](repeating: Socket(), count: MediaChannel.allCases.count)
+    /// So many packets of a flow are read in one go (row 90).
+    var readings: Int
     /// What the decoder will say, and when.
     private var said: [(time: UInt64, picture: MediaMac.Sent?)] = []
     private var plan: [(time: UInt64, work: (MediaRun) -> Void)] = []
@@ -79,6 +101,7 @@ final class MediaRun {
          road: Road = Road()) {
         self.mac = mac
         self.road = road
+        readings = limits.flowReadings
         rules = MediaRules(limits: limits, name: Array("0123456789ab".utf8), strangers: PerChannel { _ in 7 },
                            at: MediaRun.begin)
     }
@@ -108,11 +131,13 @@ final class MediaRun {
         self.back.fate = { gap.contains($1) ? .lost : back($0, $1) }
     }
 
+    /// Something that is no packet, and then what the receiver does behind
+    /// everything: it reads both sockets, and what is due by then follows.
     func act(_ work: (MediaRun, inout [MediaRules.Action]) -> Void) {
         var actions: [MediaRules.Action] = []
         work(self, &actions)
-        rules.pass(to: now, at: now, &actions)
-        carryOut(actions)
+        arrive()
+        goOn(&actions)
     }
 
     /// The Mac sends so many packets of each strip while the client does not
@@ -131,7 +156,7 @@ final class MediaRun {
             let due = isAsleep(now) ? nil : rules.deadline
             let next = [mac.next, road.next, back.next, due, said.first?.time, plan.first?.time, mac.nextSign, signs.first]
                 .compactMap { $0 }.min()!
-            guard next <= end else { break }
+            guard max(now, next) <= end else { break }
             now = max(now, next)
             while let first = plan.first, first.time <= now {
                 plan.removeFirst()
@@ -170,6 +195,8 @@ final class MediaRun {
             if let deadline = rules.deadline, deadline <= now {
                 act { _, _ in }
                 if let deadline = rules.deadline, deadline <= now {
+                    // It tries again, and that takes its time.
+                    guard behind == 0 else { now += Self.ms; continue }
                     problem("a time that does not pass")
                     return
                 }
@@ -186,24 +213,53 @@ final class MediaRun {
         if damaged.isEmpty { needless.append(Int((now - Self.begin) / Self.ms)) }
     }
 
+    /// What has arrived goes into the sockets, and each of them has its turn
+    /// until both are empty.
     private func receive() {
-        // By flows, as two sockets are read, and the time behind both.
-        let packets = road.take(until: now)
-        var waiting = PerChannel { flow in packets.filter { $0.datagram.flow == flow }[...] }
-        while MediaChannel.allCases.contains(where: { !waiting[$0].isEmpty }) {
-            var actions: [MediaRules.Action] = []
-            var readUntil = now
-            for flow in MediaChannel.allCases {
-                let part = waiting[flow].prefix(readings)
-                waiting[flow] = waiting[flow].dropFirst(readings)
-                for (time, datagram) in part {
-                    rules.receive(FlowPacket(bytes: datagram.bytes, arrival: time), on: flow, &actions)
-                }
-                if !waiting[flow].isEmpty { readUntil = min(readUntil, part.last?.time ?? 0) }
-            }
-            rules.pass(to: readUntil, at: now, &actions)
-            carryOut(actions)
+        arrive()
+        while sockets.contains(where: { !$0.packets.isEmpty }) {
+            for flow in MediaChannel.allCases where !sockets[flow.rawValue].packets.isEmpty { turn(flow) }
         }
+        for flow in MediaChannel.allCases { sockets[flow.rawValue].counted = 0 }
+    }
+
+    private func arrive() {
+        for (time, datagram) in road.take(until: now) {
+            let socket = datagram.flow.rawValue
+            var picture: Int?
+            if case .strip(let number, _, _, _, _) = datagram.label { picture = number }
+            guard sockets[socket].counted < room[datagram.flow] else {
+                if let picture { damaged.append(picture) }
+                continue
+            }
+            sockets[socket].packets.append((time, datagram))
+            if picture != nil || datagram.label == .sound { sockets[socket].counted += 1 }
+        }
+    }
+
+    /// As in `MediaReceiver`: row 90's part of this socket, then as much of
+    /// both, and the time goes no further than what was read.
+    private func turn(_ flow: MediaChannel) {
+        var actions: [MediaRules.Action] = []
+        _ = read(flow, &actions)
+        goOn(&actions)
+    }
+
+    private func goOn(_ actions: inout [MediaRules.Action]) {
+        let until = MediaChannel.allCases.map { read($0, &actions) }.min()!
+        rules.pass(at: now, readUntil: until, &actions)
+        carryOut(actions)
+    }
+
+    /// Until when nothing is left unread.
+    private func read(_ flow: MediaChannel, _ actions: inout [MediaRules.Action]) -> UInt64 {
+        let packets = sockets[flow.rawValue].packets.prefix(readings)
+        sockets[flow.rawValue].packets.removeFirst(packets.count)
+        for (time, datagram) in packets {
+            rules.receive(FlowPacket(bytes: datagram.bytes, arrival: time), on: flow, at: now, &actions)
+        }
+        // A bound that is reached says that there may be more.
+        return packets.count == readings ? packets.last!.time : now - behind
     }
 
     private func carryOut(_ actions: [MediaRules.Action]) {
@@ -216,6 +272,7 @@ final class MediaRun {
             case .send(let bytes, let flow):
                 if rules.counts.keyPicturesAsked > asked {
                     asked = rules.counts.keyPicturesAsked
+                    if keepsRecords { asks.append(now) }
                     judgeRequest()
                 }
                 if keepsRecords { sent.append((now, flow)) }
@@ -230,12 +287,7 @@ final class MediaRun {
     // MARK: The model of a decoder
 
     private func decode(_ strip: StripDecoder.Strip) {
-        // Two pictures of one time stamp do not come close to each other.
-        guard let picture = mac.last?.timeStamp == strip.timeStamp ? mac.last
-            : mac.recent.last(where: { $0.timeStamp == strip.timeStamp })
-                ?? mac.pictures.last(where: { $0.timeStamp == strip.timeStamp }) else {
-            return problem("a strip of a picture that nobody sent")
-        }
+        guard let picture = picture(strip.timeStamp) else { return problem("a strip of a picture that nobody sent") }
         let index = 4 * picture.picture + strip.place
         // The three lower strips of a key picture can do without their
         // parameter sets (23.3, item 1).
@@ -249,13 +301,33 @@ final class MediaRun {
         }
         lastStrip = (picture.round, index)
         guard !isDecoderGone else { return }
+        skipsToKeyPicture = skipsToKeyPicture && !isKey
+        guard !skipsToKeyPicture else { return said.append((now, nil)) }
         strips = isKey ? 1 : strips + 1
         guard decoding(picture, strip.place) == .decodes else {
             strips = -1_000
             damaged.append(picture.number)
             return said.append((now + decodingTime, nil))
         }
-        if strip.place == 3 { said.append((now + decodingTime, strips > 0 ? picture : nil)) }
+        guard strip.place == 3 else { return }
+        said.append((max(now + decodingTime, (said.last?.time ?? 0) + decodingPace), strips > 0 ? picture : nil))
+        guard said.count > decoderRoom else { return }
+        // Two pictures are inside, and the rest waits.
+        damaged += said.dropFirst(2).compactMap(\.picture?.number)
+        said.removeLast(said.count - 2)
+        said.append((said.last?.time ?? now, nil))
+        skipsToKeyPicture = true
+    }
+
+    /// Two pictures of one time stamp do not come close to each other.
+    private func picture(_ timeStamp: UInt32) -> MediaMac.Sent? {
+        if let last = mac.last, last.timeStamp == timeStamp { return last }
+        if let recent = mac.recent.last(where: { $0.timeStamp == timeStamp }) { return recent }
+        // They come in the order in which they were sent.
+        guard let next = mac.pictures[place...].firstIndex(where: { $0.timeStamp == timeStamp })
+            ?? mac.pictures.lastIndex(where: { $0.timeStamp == timeStamp }) else { return nil }
+        place = next
+        return mac.pictures[next]
     }
 
     private func speak(_ picture: MediaMac.Sent?) {
