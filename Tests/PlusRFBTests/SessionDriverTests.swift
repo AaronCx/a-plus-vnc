@@ -107,6 +107,35 @@ final class SessionDriverTests: XCTestCase {
         }
     }
 
+    /// Arms its timers again and again, one of them with every picture.
+    private final class RearmingSession: SessionDriver {
+        static let long: UInt64 = 600_000_000_000
+        let log: Log
+        private var armed: UInt64 = 0
+        init(log: Log) { self.log = log }
+
+        func begin(_ context: SessionContext) -> [SessionEffect] {
+            armed = DispatchTime.now().uptimeNanoseconds
+            return [.flow(.hostDrivesUpdates(canStop: false)), .connected,
+                    .timer(1, afterNanoseconds: 10_000_000), .timer(1, afterNanoseconds: Self.long),
+                    .timer(2, afterNanoseconds: Self.long), .timer(2, afterNanoseconds: 10_000_000),
+                    .timer(3, afterNanoseconds: 10_000_000), .cancelTimer(3), .timer(3, afterNanoseconds: 60_000_000)]
+        }
+
+        func framed(_ item: SessionItem, _ context: SessionContext) -> [SessionEffect] { [] }
+
+        func pictureBegan(_ context: SessionContext) -> [SessionEffect] {
+            log.add("picture")
+            return [.timer(4, afterNanoseconds: Self.long)]
+        }
+
+        func timerFired(_ timer: Int, _ context: SessionContext) -> [SessionEffect] {
+            let isEarly = timer == 3 && DispatchTime.now().uptimeNanoseconds < armed + 60_000_000
+            log.add(isEarly ? "timer \(timer) too early" : "timer \(timer)")
+            return []
+        }
+    }
+
     private final class NoteSink: RemoteStatsSink {
         let notes = Mutex<[RemoteDiagnostic]>([])
         func backendDidFinishUpdate(_ stats: RemoteUpdateStats) {}
@@ -156,6 +185,33 @@ final class SessionDriverTests: XCTestCase {
         // host drives the updates.
         wait(seconds: 0.1) { false }
         XCTAssertEqual(stream.written, [0xaa, 0xbb])
+        backend.disconnect()
+        wait { delegate.end != nil }
+    }
+
+    /// A host can have the driver arm the same timer with every message it
+    /// sends: that takes one wake-up and not one each time. The timer still comes
+    /// when it was asked for last, neither sooner nor later.
+    func testATimerThatIsArmedAgainAndAgain() {
+        let log = Log()
+        let raw = rectHeader(0, 0, 1, 1, RFBNumbers.Encoding.raw) + [1, 2, 3, 4]
+        let updates = [[UInt8]](repeating: Self.update(raw, count: 1), count: 500)
+        let host: [UInt8] = [0] + updates.joined()
+        let stream = ScriptedStream([.send(host), .quiet])
+        let delegate = RecordingDelegate()
+        let backend = PlusRFBBackend(configuration: PlusRFBConfiguration(host: "example.invalid", port: 5999),
+                                     options: .standard, factory: { stream },
+                                     opening: { _ in QuickOpening(withRecords: false) },
+                                     session: { RearmingSession(log: log) })
+        backend.delegate = delegate
+        backend.connect()
+        wait { log.all.filter { $0 == "picture" }.count == 500 && log.all.filter { $0.hasPrefix("timer") }.count == 2 }
+        XCTAssertEqual(log.all.filter { $0.hasPrefix("timer") }.sorted(), ["timer 2", "timer 3"])
+        let armed = backend.link.map { link in
+            link.queue.sync { link.assumeIsolated { $0.sessionWakeUps.map { $0.timer } } }
+        }
+        // The one for timer 2 is the long one, which nobody waits for any more.
+        XCTAssertEqual(armed?.sorted(), [1, 2, 4])
         backend.disconnect()
         wait { delegate.end != nil }
     }
