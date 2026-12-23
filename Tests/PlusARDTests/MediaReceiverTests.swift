@@ -401,6 +401,62 @@ final class MediaReceiverTests: XCTestCase {
         }
     }
 
+    /// Whichever socket the sign of life is in: the clock is looked at only
+    /// behind the reading of both. The first thing on a queue that stood still
+    /// for longer than video may be silent is neither a packet nor a report.
+    func testASignOfLifeInEitherSocket() throws {
+        for channel in MediaChannel.allCases {
+            var limits = Self.veryPatient
+            limits.mediaSilenceWait = 2_000 * Self.ms
+            // Here a pause counts in full.
+            limits.unattendedGap = 600_000_000_000
+            // Until this machine is quick enough for two seconds.
+            for attempt in 1... {
+                let decoder = ScriptedDecoder()
+                decoder.answer { ScriptedDecoder.pixels($0) }
+                let session = try Session(film: Self.blank, limits: limits, screen: Screen(sums: false), make: decoder.maker,
+                                          starts: false)
+                defer { session.end() }
+                var datagrams: [MediaMac.Datagram] = []
+                session.mac.change { mac in
+                    while Set(datagrams.map(\.flow)).count < 2 || datagrams.count < 12 {
+                        datagrams += mac.send(until: mac.next).map(\.datagram)
+                    }
+                }
+                func send(_ datagram: MediaMac.Datagram) {
+                    (datagram.flow == .picture ? session.mac.picture : session.mac.sound)
+                        .send(datagram.bytes, to: session.ports[datagram.flow])
+                }
+                let last = try XCTUnwrap(datagrams.lastIndex { $0.flow == channel })
+                let sign = datagrams.remove(at: last)
+                let start = FakeMediaMac.now()
+                datagrams.forEach(send)
+                XCTAssertTrue(session.wait {
+                    $0.receiver.counts.packets == datagrams.count || !$0.screen.record.failures.isEmpty
+                })
+                let goOn = Self.hold(session.receiver)
+                let isQuick = FakeMediaMac.now() - start < limits.mediaSilenceWait
+                    && session.screen.record.failures.isEmpty
+                // The first thing on the queue.
+                session.receiver.keepDisplay()
+                send(sign)
+                let end = FakeMediaMac.now() + limits.mediaSilenceWait + 100 * Self.ms
+                XCTAssertTrue(Self.wait { FakeMediaMac.now() > end })
+                let screen = session.screen
+                let failures = Mutex<[MediaReceiver.Failure]?>(nil)
+                session.receiver.queue.async { failures.withLock { $0 = screen.record.failures } }
+                goOn()
+                XCTAssertTrue(Self.wait { failures.withLock { $0 != nil } })
+                guard isQuick else {
+                    if attempt < 50 { continue }
+                    return XCTFail("two seconds for some packets on the loopback, 50 times")
+                }
+                XCTAssertEqual(failures.withLock { $0 }, [], "\(channel)")
+                break
+            }
+        }
+    }
+
     /// An app that goes on behind a pause: what waited is read within
     /// milliseconds, and its times are those of the pause. A key picture was
     /// needed before it, and none is among what waited. No wait is over because
