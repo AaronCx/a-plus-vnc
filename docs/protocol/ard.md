@@ -6222,7 +6222,7 @@ choice of the word]
 ### 25.2 Will an iPhone do it?
 
 **One does.** This was the question that could have stopped stage A4. An iPhone
-Duo (iPhone19,4) with iOS 27.3 made a session with hardware required for our
+Duo with iOS 27.3 made a session with hardware required for our
 own 4:4:4 streams of 8 bits, said that it used the hardware, and its pixels
 were equal, byte for byte, to a Mac's. The client still asks it on every
 other phone, because nothing public answers it. (Q44, E40) [own observation,
@@ -8053,7 +8053,7 @@ numbers are not in this package. To do it again: write the tables of section
 22 down as a program and feed it both. [scratch check, 2026-12-22]
 
 **On the phone, E40.** On 2026-12-22 the owner ran a small app of ours on an
-iPhone Duo (iPhone19,4, iOS 27.3) with low power mode off. It carried four
+iPhone Duo with iOS 27.3 and low power mode off. It carried four
 streams of 180 strips each, made by the encoder of an M4 Mac from drawn,
 moving content (a page of text that scrolls, a window that moves over
 it, a gradient, and waves with grain that no motion can predict): 3840 by 540,
