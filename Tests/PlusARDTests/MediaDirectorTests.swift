@@ -163,7 +163,9 @@ final class MediaDirectorTests: XCTestCase {
         let offer = bench.hear(.probed(.yes))
         // The list with 1010, and right behind it the offer: 36 bytes, four
         // keys of 46, and the proposals.
-        XCTAssertEqual(words(offer), ["list 14 from 1010", "offer \(36 + 4 * 46 + 90 + 170)"])
+        // And row 105 begins.
+        XCTAssertEqual(words(offer), ["list 14 from 1010", "offer \(36 + 4 * 46 + 90 + 170)",
+                                      "timer \(StandardSession.Timer.word) 20000"])
         XCTAssertEqual(bench.director.stage, .offered)
         XCTAssertEqual(words(bench.hear(.probed(.yes))), [], "a second word of the probe says nothing")
         XCTAssertEqual(words(bench.hear(.firstPacket)), [])
