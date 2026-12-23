@@ -135,8 +135,11 @@ final class NetworkGapTests: XCTestCase {
 
     /// The same behind its answer or its first packet, with no picture yet.
     func testAMacThatClosesBeforeTheFirstPicture() {
-        for code in ["media.announcement", "media.firstPacket"] {
-            let session = VideoSession(limits: Self.limits { $0.mediaSilenceWait = 600_000_000_000 })
+        for (code, replies) in [("media.announcement", [MediaPlay.Reply.answer]), ("media.firstPacket", [.answer]),
+                                ("media.firstPacket", [])] {
+            var habits = Habits()
+            habits.replies = replies
+            let session = VideoSession(habits, limits: Self.limits { $0.mediaSilenceWait = 600_000_000_000 })
             session.decoder.answer(nil)
             session.connect(code) { $0.codes.contains(code) && $0.codes.contains("media.firstPacket") }
             session.mac.hangUp()
@@ -244,6 +247,21 @@ final class NetworkGapTests: XCTestCase {
         XCTAssertEqual(Set(session.mac.seen[before...]), [[3, 1, 0, 0, 0, 0, 0, 64, 0, 64]])
         session.watch(20)
         XCTAssertEqual(session.shared.connections, 1)
+        session.finish()
+    }
+
+    /// Whatever comes on the main connection says that the network is there, a
+    /// rectangle as well.
+    func testARectangleIsASignOfLifeToo() {
+        let session = VideoSession(limits: Self.limits(), prepare: { mac, _ in mac.media?.fake.change { $0.signOfLife = nil } })
+        session.connectWithVideo()
+        session.waitUntilTheMacHearsUs()
+        func signs() -> Int { session.shared.receivers.last?.counts.lifeSigns ?? 0 }
+        let before = signs()
+        session.wait { session in
+            session.mac.paint()
+            return signs() > before + 2
+        }
         session.finish()
     }
 
