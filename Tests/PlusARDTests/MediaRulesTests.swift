@@ -511,6 +511,17 @@ final class MediaRulesTests: XCTestCase {
         }
     }
 
+    /// A payload that nobody can read, and a packet that did not come: the
+    /// network has its part in it, so it is not the format.
+    func testNoPictureAndBothReasons() throws {
+        let run = session { $0.film = Film.unknown(0x60) }
+        run.road = Self.losing { $0 == .strip(picture: 5, place: 1, piece: 0, pieces: 1, isKey: false) }
+        let (time, reason) = try XCTUnwrap(failure(run))
+        XCTAssertEqual(run.road.lost, 1)
+        XCTAssertEqual(reason, .stopped)
+        XCTAssertEqual(time, 10_202)
+    }
+
     func testAPictureAndThenSilence() throws {
         let run = session { mac in mac.isSilent = { $0 > MediaRun.begin + 3 * Self.second } }
         let (time, reason) = try XCTUnwrap(failure(run))
