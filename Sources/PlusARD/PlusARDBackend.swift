@@ -33,10 +33,14 @@ import RemoteCore
 ///   again, as for every login, and the frame sink keeps the last picture
 ///   meanwhile. A gap in the network does not end video: the last picture
 ///   stays, and it goes on by itself behind the gap, for as long as the main
-///   connection lasts. While the Mac cannot be reached after video has ended
-///   the backend goes on trying, for about 45 seconds, and tells the delegate
-///   of the first try only. Two kinds of login do not count among the three: one after
-///   video that had worked for a minute, and one for a display that turns.
+///   connection lasts and for a minute at the most. Nor does time in which the
+///   app did not run, unless the Mac or the system ended the connection
+///   meanwhile, or a display of the Mac's that sleeps, for as long as it does.
+///   While the Mac cannot be reached after video has ended the backend goes on
+///   trying, for about 45 seconds in which the app runs, and tells the delegate
+///   of the first try only. Two kinds of login do not count among the three:
+///   one after video that had worked for a minute, and one for a display that
+///   turns.
 /// - It never sends the phone's clipboard, and passes the Mac's on only with
 ///   `clipboard: .fromMac`.
 @MainActor

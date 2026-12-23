@@ -18,10 +18,13 @@ listed here.
   the video is there. When the Mac refuses, or video does not start, stops or
   cannot be read, the client goes back to Standard mode by itself. Once it has
   offered video it does so with a new connection, for which it goes on trying
-  for about 45 seconds while the Mac cannot be reached. Video that had run for
-  a minute and stopped is offered again. Time in which the app did not run is
-  no reason to end it, and neither is a gap in the network of up to a minute or
-  a display of the Mac's that sleeps: the session waits with its last picture.
+  for about 45 seconds while the Mac cannot be reached, without the time in
+  which the app does not run. Video that had run for a minute and stopped is
+  offered again. Time in which the app did not run is no reason to end it, and
+  neither is a display of the Mac's that sleeps or a gap in the network: the
+  session waits with its last picture. It waits through a gap for as long as the
+  main connection lasts, which is about 45 seconds, and for a minute at the
+  most; the longest one tried with a real Mac had 40.
   If the Mac gave the connection up during a pause of the app, the client
   connects again. What the client proposes to the Mac it makes itself, from
   fixed numbers and random identifiers; nothing in it tells the device, its
@@ -49,6 +52,15 @@ listed here.
 - `PlusRFB` and `PlusARD`: a `disconnect()` that meets a failure on its way ends
   with `.disconnected(nil)`, as `RemoteConnectionState` says, and not with that
   failure's error.
+- `PlusRFB` and `PlusARD`: when a session that was up is followed by several
+  attempts to connect again, the owner hears `.connecting` once, before the
+  first of them. It heard it before each one.
+- `PlusARD`: a login that runs out of time is no longer taken for a session that
+  ended, when there was one before it or the Mac had proved itself. Without the
+  Mac's proof in that login it ends with its own error, and
+  `offersUnencryptedRetry` is false. Behind the proof the login is made once
+  more. Both went on with the basic session, or ended with "This Mac's encrypted
+  session could not be kept going." and `offersUnencryptedRetry`.
 - `PlusARD`: a Mac that sends the same status notice again and again makes the
   client keep one timer for it, and no longer one for each.
 

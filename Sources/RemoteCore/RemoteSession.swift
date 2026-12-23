@@ -48,7 +48,9 @@ public struct RemoteSessionMode: Sendable, Equatable {
         case protocolChanged
         /// The video arrived, and no picture could be made of it.
         case unreadable
-        /// Video was on the screen, and no more came.
+        /// Video was on the screen, and no more came. Or it did not get that
+        /// far, because the connection ended behind the offer or something of
+        /// the first picture was missing all the time: the network's doing.
         case stopped
     }
 }
