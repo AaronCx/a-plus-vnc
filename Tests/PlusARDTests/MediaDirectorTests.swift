@@ -37,13 +37,15 @@ final class MediaDirectorTests: XCTestCase {
         let memory: SessionMemory
         let lane = Lane()
         var now: UInt64 = 0
+        /// For how long the receiver says that the video has run.
+        let running = Gathered<UInt64>(0)
         var size = RemotePixelSize(width: 1_440, height: 900)
         private let ledger = ChunkLedger()
 
         init(limits: ARDLimits = .standard, displaySize: RemotePixelSize? = nil) {
             memory = SessionMemory(displaySize: displaySize)
             let tools = MediaTools(loopbackCounts: true, wantedPorts: PerChannel { _ in 0 }, probe: { _ in },
-                                   makeDecoder: ScriptedDecoder().maker)
+                                   makeDecoder: ScriptedDecoder().maker, running: { [running] _ in running.value })
             director = MediaDirector(proposals: MediaPlay.proposals, tools: tools, memory: memory, limits: limits,
                                      rfbLimits: .standard)
             session = StandardSession(limits: limits, rfbLimits: .standard, quality: .balanced, memory: memory,
@@ -288,8 +290,8 @@ final class MediaDirectorTests: XCTestCase {
         }
     }
 
-    /// Row 99: only video that was on the screen for a minute, and stopped, may
-    /// be offered again in the next session.
+    /// Row 99: only video that ran for a minute, and stopped, may be offered
+    /// again in the next session.
     func testOnlyVideoThatWorkedForAMinuteAndStoppedMayComeBack() {
         for (failure, seconds, mayComeBack) in [
             (MediaReceiver.Failure.stopped, 60, true), (.stopped, 59, false), (.stopped, 6_000, true),
@@ -297,25 +299,13 @@ final class MediaDirectorTests: XCTestCase {
             (.decoderUnavailable, 6_000, false), (.noCipher, 6_000, false),
         ] as [(MediaReceiver.Failure, UInt64, Bool)] {
             let bench = Bench()
-            bench.now = 1_000 * Self.second
-            bench.offer()
-            // Time in which there was no picture does not count.
-            bench.now += 4 * Self.second
-            _ = bench.hear(.firstPacket)
-            _ = bench.hear(.firstPicture)
-            bench.now += seconds * Self.second
+            bench.show()
+            // What it counts is the receiver's to say, and not this clock's.
+            bench.now += 1_000 * Self.second
+            bench.running.change { $0 = seconds * Self.second }
             _ = bench.hear(.failed(failure))
             XCTAssertEqual(bench.memory.now.offersVideo, mayComeBack, "\(failure) after \(seconds) s")
         }
-        // Another display does not begin the minute anew.
-        let bench = Bench()
-        bench.show()
-        bench.now += 55 * Self.second
-        XCTAssertEqual(offers(bench.layout((1_000, 600))), 1)
-        _ = bench.hear(.firstPicture)
-        bench.now += 5 * Self.second
-        _ = bench.hear(.failed(.stopped))
-        XCTAssertTrue(bench.memory.now.offersVideo)
         // Without a picture there was nothing that worked.
         let never = Bench()
         never.offer()

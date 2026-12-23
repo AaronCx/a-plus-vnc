@@ -18,6 +18,8 @@ struct MediaTools: Sendable {
     var makeDecoder: DecoderMaker = VideoToolboxSession.hardware
     /// Is told of each receiver, before its first offer leaves.
     var opened: @Sendable (MediaReceiver) -> Void = { _ in }
+    /// For how long the video has run, in nanoseconds (29.5, row 99).
+    var running: @Sendable (MediaReceiver) -> UInt64 = { $0.counts.running }
     /// Makes the proposals of a connection when none are handed in.
     var propose: @Sendable () -> MediaProposals? = { .own() }
 }
@@ -109,8 +111,6 @@ final class MediaDirector {
     private var answers = 0
     /// An offer for another display is out, and no picture has come.
     private var isChanging = false
-    /// When the first picture of the first offer came.
-    private var showingSince: UInt64 = 0
     /// A layout came meanwhile.
     private var hasLayoutWaiting = false
     /// The Mac was asked for another display, or another size, and has not
@@ -378,7 +378,6 @@ final class MediaDirector {
             var effects = [Self.note("media.picture", "\(size.width)x\(size.height)")]
             if stage == .offered {
                 stage = .showing
-                showingSince = context.now
                 memory.change { $0.videoFailure = nil }
                 effects.append(.post(.mode(RemoteSessionMode(name: Self.modeName, isEncrypted: true, notice: nil))))
             }
@@ -401,7 +400,8 @@ final class MediaDirector {
     private func giveUp(_ reason: RemoteSessionMode.VideoFailure, _ detail: String,
                         _ context: SessionContext) -> [SessionEffect] {
         // Row 99.
-        let hasWorked = reason == .stopped && isShowing && context.now &- showingSince >= limits.videoThatWorked
+        let hasWorked = reason == .stopped && isShowing
+            && receiver.map(tools.running) ?? 0 >= limits.videoThatWorked
         memory.change { ($0.videoFailure, $0.offersVideo) = (reason, hasWorked) }
         stage = .over
         ended()
