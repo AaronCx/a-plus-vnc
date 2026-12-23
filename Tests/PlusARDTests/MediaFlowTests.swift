@@ -86,8 +86,19 @@ final class MediaFlowTests: XCTestCase {
         ]
         for (kind, holding, anyAddress, option) in holders {
             let what = "\(kind), held by \(holding), any address \(anyAddress), option \(option ?? 0)"
-            let holder = try XCTUnwrap(LoopbackSocket(holding, anyAddress: anyAddress, option: option), what)
             let mac = try XCTUnwrap(LoopbackSocket(kind))
+            // The system gives an IPv6 socket for every address a port at which
+            // some other program has an IPv4 one, and what is sent there goes
+            // to that one. So a holder has to show that it gets something.
+            var holders: [LoopbackSocket] = []
+            var having: LoopbackSocket?
+            while having == nil, holders.count < 50 {
+                let next = try XCTUnwrap(LoopbackSocket(holding, anyAddress: anyAddress, option: option), what)
+                holders.append(next)
+                mac.send([0], to: next.port)
+                if next.receive(seconds: holders.count < 50 ? 0.2 : 20)?.bytes == [0] { having = next }
+            }
+            let holder = try XCTUnwrap(having, what)
             let recorder = FlowRecorder()
             let flow = try recorder.open(to: mac, kind, wantedPort: holder.port)
             XCTAssertFalse(flow.hasWantedPort, what)
