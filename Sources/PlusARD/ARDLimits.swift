@@ -104,7 +104,8 @@ package struct ARDLimits: Sendable, Equatable {
     /// Row 90: what is read before the rest of the queue has its turn.
     var flowReadings = 256
     var flowBytesRead = 512 * 1_024
-    /// Row 91: from the first refused send on, on a flow that has heard nothing.
+    /// Row 91: from the first refused send on, on a flow that has heard nothing,
+    /// and of each gap no more than `unattendedGap`.
     var flowRefusedWait: UInt64 = 5_000_000_000
 
     // MARK: The Standard session (32.2, 32.5)

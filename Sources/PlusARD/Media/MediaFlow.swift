@@ -159,8 +159,9 @@ private final class MediaSocket: Sendable {
         /// Why the flow ends; the first reason counts.
         var end: MediaFlowEnd?
         var counts = MediaFlowCounts()
-        /// The first of the sends that were refused in a row (row 91).
-        var refusedSince: UInt64?
+        /// Row 91: the last of the sends that were refused in a row, and how
+        /// long that has been so.
+        var refused: (at: UInt64, wait: UInt64)?
         /// Room for one packet, its sender and the system's words about it.
         var block: [UInt8]
     }
@@ -470,7 +471,7 @@ private final class MediaSocket: Sendable {
             for _ in 0..<2 {
                 if Darwin.send(descriptor, packet, packet.count, 0) == packet.count {
                     state.counts.sent += 1
-                    state.refusedSince = nil
+                    state.refused = nil
                     return (true, false)
                 }
                 code = errno
@@ -482,11 +483,12 @@ private final class MediaSocket: Sendable {
             }
             state.counts.unsent += 1
             let now = Self.now()
-            let since = state.refusedSince ?? now
-            state.refusedSince = since
+            let before = state.refused ?? (now, 0)
+            let wait = before.wait + min(now - before.at, limits.unattendedGap)
+            state.refused = (now, wait)
             // Once the Mac was heard, this is a gap in the network, and the
             // receiver knows what to make of it.
-            if state.counts.packets == 0, now - since >= limits.flowRefusedWait { state.end = .refused(code) }
+            if state.counts.packets == 0, wait >= limits.flowRefusedWait { state.end = .refused(code) }
             return (false, state.end != nil)
         }
     }

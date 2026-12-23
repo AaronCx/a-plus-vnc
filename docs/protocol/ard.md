@@ -7182,6 +7182,7 @@ the loopback and in a model; our choice]
 | 68 | packets of the picture come, and none can be shown: 10 seconds, or the decoder's 2 | the clock from one packet of the picture to the next, at most 250 milliseconds of each gap. All that is read behind a pause counts as one gap |
 | 74, 101, and those of the table above | an answer, a first packet, a first picture: 10 seconds; a packet on either flow: 5; what the main connection says about it: 2 | the clock, 1 second of each gap |
 | 84, 92 | the next request for a key picture: 250 and 700 milliseconds | the clock. These waits hold something back and end nothing, and a request from before a pause is as old as it is. So behind one the first request goes out as soon as all is read and something is missing, and the next one no sooner than ever |
+| 91 | sends that are refused before anything has come: 5 seconds | the clock from one refused send to the next, 1 second of each gap. The first send behind a pause often meets a network that is not there yet |
 | 93 | | the second itself |
 | 94 | the decoder shows a picture after it reported trouble: 200 milliseconds | the clock, 50 milliseconds of each gap, because a second would be more than all of it |
 | 96, 97 | a packet on the picture's flow, a packet of a key picture that is needed: 10 seconds | the clock, 1 second of each gap |
@@ -7717,7 +7718,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 74 | the first picture of a video or of a new size that was agreed | 10 seconds until it is whole | fall back |
 | 89 | packets that wait in a flow's socket | 4 MiB asked for; if the system refuses, half of that, and so on down to 256 KiB. What it gave is noted | the system drops what finds no room, and says nothing |
 | 90 | packets read from a flow's socket in one go, before everything else on the queue has its turn | 256 readings, and none after 512 KiB; and as many from each flow once more before the time goes on (section 21.5). That is all of a flow that is ever in memory and not yet handed on | the rest waits in the socket. If all 256 readings failed, the flow ends: fall back |
-| 91 | sends that are refused one after the other, on a flow on which no packet has ever come | 5 seconds from the first one | the flow ends: fall back |
+| 91 | sends that are refused one after the other, on a flow on which no packet has ever come | 5 seconds from the first one, of each gap between two at most the second of row 93 | the flow ends: fall back |
 | 93 | a gap in which the receiver did not run, as far as it counts for the waits of section 29.4 | 1 second of each | the wait goes on |
 | 95 | gone: the wait for rectangles after video (section 29.5, "What went, and why") | | |
 | 96 | the picture's flow without a valid packet, reports included, whatever comes on the other one (section 29.4) | 10 seconds | fall back |
