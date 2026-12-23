@@ -329,6 +329,20 @@ final class MediaReceiverTests: XCTestCase {
 
     // MARK: A queue that stands still
 
+    /// A Mac says as much as it likes on the main connection. While the queue is
+    /// busy that is one word, and not a queue of them.
+    func testManyWordsAreOne() throws {
+        let decoder = ScriptedDecoder()
+        let session = try Session(film: Self.blank, limits: Self.veryPatient, make: decoder.maker)
+        for _ in 0..<3 {
+            let goOn = Self.hold(session.receiver)
+            XCTAssertEqual((0..<100_000).filter { _ in session.receiver.macSpoke() }.count, 1)
+            goOn()
+            session.receiver.queue.sync {}
+        }
+        session.end()
+    }
+
     /// Holds the receiver's queue until the returned call.
     static func hold(_ receiver: MediaReceiver) -> () -> Void {
         let (isIn, goOn) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
