@@ -96,6 +96,10 @@ struct MediaRules {
         var reporter: UInt32?
         /// Whether a packet has come under its keys.
         var isHeard = PerChannel { _ in false }
+        /// What the picture's flow lacked when it began, and whether there
+        /// was a payload since that nobody could read.
+        let lostBefore: Int
+        var hasUnread = false
         /// Whether the decoder has been given a strip of it, and a picture of
         /// it been shown.
         var hasBegun = false
@@ -252,7 +256,8 @@ struct MediaRules {
         lastRound += 1
         return Round(number: lastRound, size: round.size, openers: PerChannel { $0 == .picture ? picture : sound },
                      sealers: PerChannel { $0 == .picture ? pictureUp : soundUp },
-                     assembler: PictureAssembler(limits: limits), tail: TailLoss(limits: limits))
+                     assembler: PictureAssembler(limits: limits), tail: TailLoss(limits: limits),
+                     lostBefore: receptions.picture.lost)
     }
 
     /// The Mac's answer to the offer is here.
@@ -362,7 +367,7 @@ struct MediaRules {
         if let firstPacketDue { waits.append((firstPacketDue, nothingValid)) }
         if let firstPictureDue {
             let noPicture = lastRound == 1 ? MediaReceiver.Failure.noPicture : .newSizeNotShown
-            waits.append((firstPictureDue, counted.packets > 0 ? noPicture : nothingValid))
+            waits.append((firstPictureDue, counted.packets == 0 ? nothingValid : isIncomplete ? .stopped : noPicture))
         }
         if !isDisplayChanging, lastRound == 1 || rounds.last?.isShown == true {
             for due in [silenceDue, pictureSilenceDue, keyPictureDue] {
@@ -370,6 +375,14 @@ struct MediaRules {
             }
         }
         return waits
+    }
+
+    /// Something of the newest video did not come, so it is the network's
+    /// doing if there is no picture of it, and not the format's.
+    private var isIncomplete: Bool {
+        guard let newest = rounds.last else { return false }
+        return receptions.picture.lost > newest.lostBefore || newest.assembler.needsKeyPicture && !newest.hasUnread
+            || !newest.isHeard.picture
     }
 
     /// From here on nothing has been heard: on this flow, or on both.
@@ -512,7 +525,9 @@ struct MediaRules {
             switch event {
             case .strip(let strip): give(strip, index, &actions)
             case .pictureEnd: break
-            case .keyPictureNeeded(let loss): if index == rounds.count - 1 { requests.lossCame(loss) }
+            case .keyPictureNeeded(let loss):
+                if case .refused = loss { rounds[index].hasUnread = true }
+                if index == rounds.count - 1 { requests.lossCame(loss) }
             }
         }
     }
@@ -607,15 +622,16 @@ struct MediaRules {
         return newest.assembler.needsKeyPicture || newest.hasLostTail || newest.hasBegun && isChainBroken
     }
 
-    /// Row 68, seen from the packets: they come, and no picture can be shown
-    /// for too long. Before the first picture of a size, 29.4's own wait
-    /// holds.
+    /// Row 68, seen from the packets: they come, something is missing, and no
+    /// picture can be shown for too long. That is a bad network. What is whole
+    /// and cannot be decoded is the decoder's to tell, and sooner. Before the
+    /// first picture of a size, 29.4's own wait holds.
     private mutating func lookForTrouble(_ actions: inout [Action]) {
         if needsKeyPicture { troubledSince = troubledSince ?? (motion, attended) }
         guard let troubledSince, !isDisplayChanging, rounds.last?.isShown == true else { return }
         // What waited during a pause moves on the first clock alone.
-        if min(motion - troubledSince.motion, attended - troubledSince.attended) >= limits.undecodedWait {
-            fail(.unreadable, &actions)
+        if min(motion - troubledSince.motion, attended - troubledSince.attended) >= limits.noPictureWait {
+            fail(.stopped, &actions)
         }
     }
 

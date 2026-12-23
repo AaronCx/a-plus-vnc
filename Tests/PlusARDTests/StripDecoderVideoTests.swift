@@ -50,7 +50,7 @@ final class StripDecoderVideoTests: XCTestCase {
             func pick(_ count: Int) -> Int { Int(random.next() % UInt64(count)) }
             var limits = ARDLimits.standard
             limits.undecodedWait = 600_000_000_000
-            limits.firstVideoPictureWait = 600_000_000_000
+            limits.undecodedFirstWait = 600_000_000_000
             limits.decoderSessionSpacing = 0
             let run = VideoRun(height: 128, limits: limits, make: Self.software)
             for index in 0..<24 {

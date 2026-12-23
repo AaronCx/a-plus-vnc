@@ -221,9 +221,15 @@ package struct ARDLimits: Sendable, Equatable {
     var openingSpacing: UInt64 = 2_000_000_000
     /// Section 29.4: the media answer; the first packet after it that passes
     /// its check; and the longest silence after that.
-    var mediaAnswerWait: UInt64 = 5_000_000_000
-    var firstMediaPacketWait: UInt64 = 5_000_000_000
+    var mediaAnswerWait: UInt64 = 10_000_000_000
+    var firstMediaPacketWait: UInt64 = 10_000_000_000
     var mediaSilenceWait: UInt64 = 5_000_000_000
+    /// Section 29.4 and row 74: from the first packet to the first whole
+    /// picture, and from an offer for another size to the first one of it.
+    var firstVideoPictureWait: UInt64 = 10_000_000_000
+    /// Row 68, seen from the packets: they come, something is missing, and no
+    /// picture can be shown.
+    var noPictureWait: UInt64 = 10_000_000_000
     /// Row 96: the same for the picture's flow alone. Row 97: a key picture
     /// that is needed, and no packet of one comes.
     var pictureSilenceWait: UInt64 = 10_000_000_000
@@ -258,13 +264,12 @@ package struct ARDLimits: Sendable, Equatable {
     /// Row 67: how many rows a strip may have beyond its part of the
     /// picture.
     var stripPaddingRows = 64
-    /// Row 68: decoder errors in a row without one whole picture. Of a gap
-    /// between two strips at most `troubleGap` counts.
+    /// Row 68: decoder errors in a row without one whole picture, and the same
+    /// before the first one of a size. Of a gap between two strips at most
+    /// `troubleGap` counts.
     var undecodedWait: UInt64 = 2_000_000_000
+    var undecodedFirstWait: UInt64 = 5_000_000_000
     var troubleGap: UInt64 = 250_000_000
-    /// Section 29.4 and row 74: the same before the first whole picture, and
-    /// before the first one of another size.
-    var firstVideoPictureWait: UInt64 = 5_000_000_000
     /// Row 69: strips in the decoder at a time, and what waits for it.
     var stripsInDecoder = 8
     var stripsWaiting = 64
