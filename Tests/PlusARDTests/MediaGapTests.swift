@@ -77,6 +77,32 @@ final class MediaGapTests: XCTestCase {
         }
     }
 
+    /// Row 99 counts the time in which the video ran: neither a gap nor a pause
+    /// nor a display that sleeps.
+    func testWhatCountsAsVideoThatRan() {
+        for what in ["nothing", "a gap", "a pause", "a sleeping display", "a new size"] {
+            let run = session()
+            let (from, to) = (10 * Self.second, 50 * Self.second)
+            switch what {
+            case "a gap": run.cutOff(from: from, to: to)
+            case "a pause": run.isAsleep = { $0 > MediaRun.begin + from && $0 < MediaRun.begin + to }
+            case "a sleeping display":
+                run.at(from) { $0.act { run, _ in run.rules.displayChanges(true, at: run.now) } }
+                run.at(to) { $0.act { run, _ in run.rules.displayChanges(false, at: run.now) } }
+            case "a new size":
+                run.at(from) { run in
+                    run.mac.restart(film: .long, seed: 77, at: run.now + 110 * Self.ms)
+                    run.offer(names: false, size: RemotePixelSize(width: 128, height: 192))
+                }
+            default: break
+            }
+            run.run(until: 60 * Self.second)
+            check(run, what)
+            let expected: UInt64 = ["nothing", "a new size"].contains(what) ? 59_800 : 19_800
+            XCTAssertEqual(Double(run.rules.counts.running / Self.ms), Double(expected), accuracy: 1_100, what)
+        }
+    }
+
     /// The last thing before the gap was a loss: every way of asking for the
     /// key picture is over long before the network is there again, and none of
     /// these waits counts.

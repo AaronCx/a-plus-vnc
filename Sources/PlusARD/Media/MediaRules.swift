@@ -51,6 +51,10 @@ struct MediaCounts: Equatable, Sendable {
     var pictures = 0
     /// What came on the main connection and counted as a sign of life.
     var lifeSigns = 0
+    /// For how long video has run since its first picture, in nanoseconds: of a
+    /// silence of the network, or a pause of the client, a second counts, and
+    /// nothing of a display that sleeps.
+    var running: UInt64 = 0
 }
 
 /// Everything a session with video decides by itself: which packet is
@@ -191,6 +195,8 @@ struct MediaRules {
     private var keyPictureDue: UInt64?
     /// What the main connection says while both flows are silent.
     private var signs: LifeSigns
+    /// The last valid packet, on the same clock.
+    private var lastHeard: UInt64 = 0
 
     private(set) var isOver = false
     private var counted = MediaCounts()
@@ -506,6 +512,8 @@ struct MediaRules {
         }
         if isCutOff { beginAnew() }
         signs.mediaCame(at: attended)
+        if counted.pictures > 0, !isDisplayChanging { counted.running += min(attended - lastHeard, limits.unattendedGap) }
+        lastHeard = attended
         rounds[index].isHeard[channel] = true
         if !isHeard[channel] {
             isHeard[channel] = true

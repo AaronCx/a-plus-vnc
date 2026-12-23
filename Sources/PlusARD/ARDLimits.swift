@@ -264,8 +264,7 @@ package struct ARDLimits: Sendable, Equatable {
     /// Row 98: after video, from a try to connect that did not reach the Mac
     /// to the next one. How long there are tries follows from `RFBLimits`.
     var videoReturnPause: UInt64 = 2_000_000_000
-    /// Row 99: video that was on the screen for so long and stopped may be
-    /// offered again.
+    /// Row 99: video that ran for so long and stopped may be offered again.
     var videoThatWorked: UInt64 = 60_000_000_000
     /// Row 93: of a gap in which the receiver did not run at most so much
     /// counts for the waits of 29.4.

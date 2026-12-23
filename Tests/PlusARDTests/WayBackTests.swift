@@ -216,13 +216,13 @@ final class WayBackTests: XCTestCase {
     func testVideoThatWorkedAndStoppedIsOfferedAgain() {
         var limits = Self.limits
         limits.undecodedWait = 1_000_000_000
-        // Any time at all is long enough here.
-        limits.videoThatWorked = 0
+        limits.videoThatWorked = 100_000_000
         let session = VideoSession(limits: limits)
         for number in 1...4 {
             if number == 1 { session.connectWithVideo() }
             session.wait("\(number)") { $0.macs.count == number && $0.isVideoOn && $0.play.offers == 1 }
             session.watch()
+            session.wait("\(number)") { $0.shared.receivers.last!.counts.running >= limits.videoThatWorked }
             if number < 4 { cut(session) }
         }
         XCTAssertEqual(session.watcher.modes.map { $0.name + ($0.videoFailure.map { ": \($0.rawValue)" } ?? "") },
