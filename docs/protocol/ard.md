@@ -6767,8 +6767,10 @@ How the client gets from the old stream to the new one: [our choice]
 5. While one change is under way, further layouts are only remembered. The
    last one is handled when the change is done. An offer that is made all the
    same waits for the first picture of the one before it, if the decoder has
-   heard of that one; else it takes its place at once, because the Mac's video
-   follows the last offer.
+   heard of that one and it was for another size; else it takes its place at
+   once, because the Mac's video follows the last offer. For the same size there
+   is nothing to wait for, and the picture may never come: a Mac whose display
+   wakes ends the video that the offer before was for.
 6. From the display request to the first picture of the new size neither
    silence nor a missing picture is a fault, and no key picture is asked for
    before the new offer. Behind the offer a loss is one like any other.
@@ -7839,7 +7841,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 56 | UDP packet | at least the 12 bytes of the header, 1 byte of content and the 10 of the tag; at most 9,216 bytes; every part of the header inside the packet. What is longer, empty, or from another address or port than the Mac's does not get past the socket's reader (section 21.5) | drop |
 | 57 | payload type | 100 and 101 on their own flow, and the RTCP types of section 21.1 | drop |
 | 58 | sources | state is made only after a packet has passed its check; 8 for the picture and 2 for sound in one set of keys, and as many again that send RTCP packets. None of them is forgotten for a new one: whoever repeats an old packet of a forgotten source would get it accepted. What puts pictures together does not rely on that. When its 8 places are taken, a new source takes the place of the one that has been silent for longest | drop |
-| 59 | sets of keys in use | 2, the old and the new one | a third round waits |
+| 59 | sets of keys in use | 2, the old and the new one | a third round waits, if it is for another size (section 27) |
 | 60 | work for packets that fail | 2 checks per packet in one set of keys (section 22.5), 1 for an RTCP packet. The fourth of a source that is refused in a row gets 63 more, and after that no other before 64 more were refused. Failures are counted and do nothing else | drop |
 | 61 | age of a packet | not more than 1,024 sequence numbers behind the newest of its source, RTP and RTCP each on its own | drop |
 | 62 | jump ahead | less than 98,304 in one source, and after three refused packets less than 63 rounds of 65,536 and 32,768 more (section 22.5). More than 1,024 ahead throws away what was waiting and asks for a key picture | drop |

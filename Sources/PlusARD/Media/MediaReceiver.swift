@@ -212,9 +212,9 @@ actor MediaReceiver {
 
     /// An offer with these keys is about to leave. The first one begins the
     /// video; each further one a new size, whose first picture follows with
-    /// `isFirst`. Before that picture no other offer may be made: a round that
-    /// comes too early waits for it, and what the Mac sends meanwhile under
-    /// its keys is refused (27, item 5).
+    /// `isFirst`. A round of another size that comes before that picture waits
+    /// for it, and what the Mac sends meanwhile under its keys is refused (27,
+    /// item 5).
     nonisolated func begin(_ round: Round) {
         onQueue { receiver, actions in receiver.rules.begin(round, at: receiver.clock(), &actions) }
     }
