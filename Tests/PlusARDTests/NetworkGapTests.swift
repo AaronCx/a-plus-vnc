@@ -81,6 +81,85 @@ final class NetworkGapTests: XCTestCase {
         session.finish()
     }
 
+    /// The gap is too long for the main connection: then it is the way back,
+    /// with the last picture and as many tries as it takes.
+    func testAMainConnectionThatEndsInAGapTakesTheWayBack() {
+        for hasWorked in [false, true] {
+            let session = VideoSession(limits: Self.limits { $0.videoThatWorked = hasWorked ? 0 : 600_000_000_000 },
+                                       prepare: Self.often,
+                                       noWay: { (1...3).contains($0) ? .unreachable("No route to host") : nil })
+            connect(session)
+            session.mac.cutOff(true)
+            letPass(session, seconds: 0.2)
+            session.mac.breakOff()
+            session.wait("\(hasWorked)") {
+                $0.macs.count == 2 && $0.watcher.states.last == .connected
+                    && (hasWorked ? $0.isVideoOn : $0.screen.isShowingSurface)
+            }
+            XCTAssertEqual(session.shared.connections, 5)
+            XCTAssertEqual(session.watcher.states, [.connecting, .connected, .connecting, .connected])
+            XCTAssertEqual(modes(session), ["Standard", "High Performance", "Standard: stopped"]
+                + (hasWorked ? ["High Performance"] : []))
+            XCTAssertFalse(session.screen.recorded.contains(.videoEnd) || session.screen.recorded.contains(.detach))
+            session.macs[0].cutOff(false)
+            session.finish()
+        }
+    }
+
+    // MARK: A main connection that ends behind the offer
+
+    /// An older Mac may close at a message it does not know. That is a failure
+    /// of video, and the session goes on without it: once, whatever the second
+    /// connection does.
+    func testAMacThatClosesAtTheOfferIsConnectedToWithoutVideo() {
+        for (end, reason) in [(MediaPlay.End.close, RemoteSessionMode.VideoFailure.notOffered), (.network, .stopped)] {
+            var habits = Habits()
+            (habits.endsAtOffer, habits.sendsVideo) = (end, false)
+            let session = VideoSession(habits, limits: Self.limits())
+            session.connect("\(end)") {
+                $0.macs.count == 2 && $0.watcher.states.last == .connected && $0.screen.isShowingSurface
+            }
+            XCTAssertEqual(session.failure, reason, "\(end)")
+            XCTAssertEqual(session.watcher.states, [.connecting, .connected, .connecting, .connected], "\(end)")
+            XCTAssertEqual(session.macs.map { $0.seen.filter { $0.first == 28 }.count }, [1, 0], "\(end)")
+            XCTAssertFalse(session.screen.recorded.contains(.detach), "\(end)")
+            if end == .close {
+                session.mac.hangUp()
+                session.watcher.wait { session.watcher.end != nil }
+                XCTAssertEqual(session.watcher.end, .some(nil))
+                XCTAssertEqual(session.macs.count, 2, "a session without video ends as ever")
+            }
+            session.finish()
+        }
+    }
+
+    /// The same behind its answer or its first packet, with no picture yet.
+    func testAMacThatClosesBeforeTheFirstPicture() {
+        for code in ["media.announcement", "media.firstPacket"] {
+            let session = VideoSession(limits: Self.limits { $0.mediaSilenceWait = 600_000_000_000 })
+            session.decoder.answer(nil)
+            session.connect(code) { $0.codes.contains(code) && $0.codes.contains("media.firstPacket") }
+            session.mac.hangUp()
+            session.wait(code) {
+                $0.macs.count == 2 && $0.watcher.states.last == .connected && $0.screen.isShowingSurface
+            }
+            XCTAssertEqual(session.failure, .stopped, code)
+            session.decoder.finishAll()
+            session.finish()
+        }
+    }
+
+    /// Once video has been on the screen, a Mac that closes ends the session:
+    /// somebody there may have wanted that.
+    func testAMacThatClosesDuringVideoEndsTheSession() {
+        let session = VideoSession(limits: Self.limits())
+        session.connectWithVideo()
+        session.mac.hangUp()
+        session.watcher.wait { session.watcher.end != nil }
+        XCTAssertEqual(session.macs.count, 1)
+        session.finish()
+    }
+
     // MARK: The Mac's word, late
 
     /// A refusal took a real Mac up to 4 seconds. It is still heard as one, and
@@ -116,6 +195,35 @@ final class NetworkGapTests: XCTestCase {
         session.connect { $0.failure != nil && $0.watcher.states.last == .connected && $0.screen.recorded.last == .end }
         XCTAssertEqual(service.refused, 0)
         XCTAssertEqual(session.macs.count, 2)
+        session.finish()
+    }
+
+    /// Behind a gap that ended the old connection both reach the Mac together,
+    /// which no wait can help. It closes the new one and every other for 15
+    /// seconds, here of 40 milliseconds each, and the tries outlast that.
+    func testTheTriesOutlastAMacThatRefusesEverybody() {
+        let service = FakeService(second: 40_000_000)
+        var options = RFBOptions.patient
+        options.limits.greetingWaits = RFBOptions.standard.limits.greetingWaits.map { $0 / 25 }
+        let session = VideoSession(limits: Self.limits { $0.videoReturnPause = ARDLimits.standard.videoReturnPause / 25 },
+                                   options: options, prepare: { mac, number in
+            Self.often(mac, number)
+            if number == 0 { mac.onEnd = { service.left() } }
+        }, makeMac: { number in
+            // The network is back, and brings the old connection's end first.
+            if number == 1 { service.left() }
+            return FakeMac(fault: number == 0 || service.takes() ? .none : .closesUnheard)
+        })
+        connect(session)
+        session.mac.cutOff(true)
+        session.mac.breakOff()
+        session.wait { $0.watcher.states.last == .connected && $0.macs.count > 2 && $0.screen.isShowingSurface }
+        XCTAssertGreaterThan(service.refused, 0)
+        XCTAssertEqual(session.macs.count, 2 + service.refused)
+        XCTAssertEqual(session.watcher.states, [.connecting, .connected, .connecting, .connected])
+        XCTAssertFalse(session.screen.recorded.contains(.videoEnd) || session.screen.recorded.contains(.detach))
+        XCTAssertEqual(session.watcher.modes.last?.notice, Self.stopped)
+        session.macs[0].cutOff(false)
         session.finish()
     }
 }

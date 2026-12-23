@@ -32,6 +32,10 @@ package protocol SessionDriver: AnyObject {
     /// What was handed to `SessionContext.tell`, in the same order: how the
     /// media speaks to its session (docs/protocol/ard.md 29.5).
     func heard(_ news: any Sendable, _ context: SessionContext) -> [SessionEffect]
+    /// The stream has ended by itself, for this reason, while the session ran.
+    /// A session that knows better than the link what that means answers with
+    /// `.fail` (docs/protocol/ard.md 29.5).
+    func streamEnded(_ end: RemoteByteStreamEnd, _ context: SessionContext) -> [SessionEffect]
     /// The link is closing: whatever the session runs beside it, such as the
     /// media (docs/protocol/ard.md 29.5), ends now. The last call.
     func ended()
@@ -42,6 +46,7 @@ extension SessionDriver {
     package func ownerRequested(_ request: OwnerRequest, _ context: SessionContext) -> [SessionEffect] { [] }
     package func pictureShown(_ context: SessionContext) -> [SessionEffect] { [] }
     package func heard(_ news: any Sendable, _ context: SessionContext) -> [SessionEffect] { [] }
+    package func streamEnded(_ end: RemoteByteStreamEnd, _ context: SessionContext) -> [SessionEffect] { [] }
     package func ended() {}
 }
 

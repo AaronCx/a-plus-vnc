@@ -222,6 +222,10 @@ final class StandardSession: SessionDriver {
         return direct(context) { $0.heard(news, context) }
     }
 
+    func streamEnded(_ end: RemoteByteStreamEnd, _ context: SessionContext) -> [SessionEffect] {
+        direct(context) { $0.streamEnded(end, context) }
+    }
+
     func ended() { director?.ended() }
 
     func timerFired(_ timer: Int, _ context: SessionContext) -> [SessionEffect] {

@@ -108,6 +108,7 @@ source of the package reads a system pasteboard.
 | 14.2 (modifier keysyms) | `Sources/PlusRFB/Input/InputEncoder.swift`: `AppleKeyMap` |
 | 29.5 (video and rectangles take turns on one frame sink, in one order) | `Sources/PlusRFB/Session/VideoScreen.swift`: `VideoScreen`, `VideoSlot`; `Sources/PlusRFB/Session/RFBDecoder.swift`: `Showing`, `returnToTheSurface` |
 | 29.5 (when the offer goes out, and what the media says to the session) | `Sources/PlusRFB/Session/SessionDriver.swift`: `pictureShown`, `heard`, `ended`; `Sources/PlusRFB/Session/RFBLink.swift`: `updateWasShown`, `sessionHasNews` |
+| 29.5 (a main connection that ends by itself while video is wanted) | `Sources/PlusRFB/Session/SessionDriver.swift`: `streamEnded`; `Sources/PlusRFB/Session/RFBLink.swift`: `streamReported` |
 | 29.5 (the offer's message holds keys: wiped once it is sealed) | `Sources/PlusRFB/Session/SessionDriver.swift`: `SessionEffect.sendSecret`; `Sources/PlusRFB/Session/ConnectionOpening.swift`: `RecordLayer.seal(_:)` |
 | 10.3, 29.5 (another list of encodings goes out with the first offer, and only from then on is one of them read) | `Sources/PlusRFB/Session/SessionDriver.swift`: `SessionEffect.listEncodings`; `Sources/PlusRFB/Session/FramerDialect.swift`: `onlyWhenListed` |
 | 29.5 (another connection after video keeps the last picture, and is tried again after a pause while the Mac cannot be reached) | `Sources/PlusRFB/BackendCore.swift`: `keepsPicture` and `afterMilliseconds` of `AttemptDecision.attempt`; `Sources/PlusRFB/RFBLimits.swift`: `silentPathSeconds` |
