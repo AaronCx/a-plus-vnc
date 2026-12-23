@@ -5953,19 +5953,24 @@ report, and more by what is missing at the end. [inferred; our choice]
 - **That next packet can deceive.** When a report overtakes the packets it has
   counted by more than the 200 milliseconds below, the next one to come is a
   late one, and has the very next number too. A client that believed it for
-  good had a difference that was too large, and took every later loss of as many
-  packets for none: of 14 last pictures that were lost it asked for not one, and
-  the picture stood still for up to 17 seconds, until the screen moved. So the
-  difference can fall again, and rises only when nothing speaks against it. A
-  report that comes when no packet of its source has come for 50 milliseconds
-  was not overtaken by one, so it can say too much and never too little. If it
-  says no more than is expected, what it says is the right difference from then
-  on, also when that is less. And when such a report has come, the next packet
-  behind a loss that was told proves nothing the first time: one of the two was
-  wrong, and only a second one without such a report between them is believed.
-  Left is a report that comes too early before any other was right, in the first
-  seconds of a video, and a loss of just as many packets right behind it.
-  [scratch check, 2026-12-22, in a model; inferred; our choice]
+  good had a difference that was too large, and took every later loss of as
+  many packets for none: of 14 last pictures that were lost it asked for not
+  one, and the picture stood still for up to 17 seconds, until the screen
+  moved. So the difference can fall again, and rises only when nothing speaks
+  against it. A report that comes when no packet of its source has come for 50
+  milliseconds was hardly overtaken by one. If it says no more than is
+  expected, what it says is taken for the right difference from then on, also
+  when that is less. And when such a report has come, the next packet behind a
+  loss that was told proves nothing the first time: one of the two was wrong,
+  and only a second one without such a report between them is believed. Two
+  cases are left. A report comes too early before any other was right, in the
+  first seconds of a video, and just as many packets are lost right behind it:
+  that loss is missed. Or a report comes more than 50 milliseconds behind a
+  packet that was sent after it, and says too little: then a request goes out
+  that nobody needed. With one report in twenty up to 600 milliseconds late
+  there were 176 of them in two modelled hours of typing, and the picture never
+  stood still for it. [scratch check, 2026-12-22, in a model; inferred; our
+  choice]
 - That two reports in a row say the same proves nothing: each can lack as many
   packets at the end. A client that took this for the right difference missed
   the next loss of as many: in 16 modelled hours of typing, with the network
@@ -7217,10 +7222,12 @@ decoder and a slow one, and a network that came back with the client or 2.5
 seconds behind it, video ended in 2,951 of 6,720 runs while the packets' times
 counted for the waits. Now it ended in none: the picture was there again 1.52
 seconds after the network at the latest, and within 0.64 when nothing was lost,
-with no request that nothing had been lost for. A network that comes back much
-later than the client is a gap like any other. No real pause of a phone has been
-seen yet.
-(E39) [scratch check, 2026-12-22, in a model; our choice; inferred]
+with no request that nothing had been lost for. That Mac answered a request
+within 40 to 240 milliseconds; with answers after up to 620, as in section
+26.5, it was within 0.75, and within 1.37 with a slow decoder. A network that
+comes back much later than the client is a gap like any other. No real pause of
+a phone has been seen yet. (E39) [scratch check, 2026-12-22, in a model; our
+choice; inferred]
 
 **Why the receiver counts beside the decoder.** The strip decoder counts what it
 was given, and strips behind a loss do not go there any more (section 26.3, item
