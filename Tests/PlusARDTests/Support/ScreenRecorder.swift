@@ -28,8 +28,9 @@ final class ScreenRecorder: RemoteFrameSink, @unchecked Sendable {
     private var calls: [Call] = []
     private var wrong: [String] = []
     private weak var source: AnyObject?
-    /// Calls that came when the sink had been let go of.
-    private var late = 0
+    /// The sources that let go of the sink or were replaced, and the calls
+    /// that came from each of them afterwards.
+    private var gone: [(source: AnyObject, late: Int)] = []
     private weak var surface: (any RemoteFrameSurface)?
     private var isInVideo = false
     /// Behind the end of video: the whole surface has not been named yet.
@@ -71,11 +72,11 @@ final class ScreenRecorder: RemoteFrameSink, @unchecked Sendable {
 
     /// Under the lock. False when the call counts for nothing.
     private func note(_ call: Call, _ source: AnyObject) -> Bool {
-        // One call can be under way when the owner disconnects: a sink passes
-        // over it.
-        if self.source == nil {
-            late += 1
-            if late > 1 { wrong.append("\(call), the second one after the end") }
+        // One call can be under way when the owner disconnects, or when the
+        // next connection takes the sink: a sink passes over it.
+        if source !== self.source, let at = gone.firstIndex(where: { $0.source === source }) {
+            gone[at].late += 1
+            if gone[at].late > 1 { wrong.append("\(call), the second one after the end") }
             return false
         }
         calls.append(call)
@@ -88,6 +89,7 @@ final class ScreenRecorder: RemoteFrameSink, @unchecked Sendable {
     func attach(source: AnyObject) {
         locked {
             owesAPicture = self.source != nil && seen != .nothing
+            if let replaced = self.source { gone.append((replaced, 0)) }
             self.source = source
             calls.append(.attach)
             surface = nil
@@ -131,6 +133,7 @@ final class ScreenRecorder: RemoteFrameSink, @unchecked Sendable {
         locked {
             if source !== self.source { wrong.append("detach of another source") }
             calls.append(.detach)
+            gone.append((source, 0))
             self.source = nil
         }
     }

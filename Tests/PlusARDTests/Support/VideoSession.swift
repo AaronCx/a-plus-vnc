@@ -167,7 +167,11 @@ final class VideoSession {
         XCTAssertEqual(screen.recorded.filter { $0 == .detach }.count, screen.recorded.contains(.attach) ? detaches : 0,
                        file: file, line: line)
         XCTAssertEqual(screen.recorded.last, .detach, file: file, line: line)
+        // The system may have given a port to one of the Macs since: then the
+        // client had let go of it.
+        let taken = macs.compactMap { $0.media?.ports }.flatMap { [$0.sound, $0.picture] }
         let ports = shared.receivers.flatMap { receiver in MediaChannel.allCases.map { receiver.localPort($0) } }
+            .filter { !taken.contains($0) }
         for receiver in shared.receivers { receiver.queue.sync {} }
         watcher.wait(seconds: 20) { ports.allSatisfy { LoopbackSocket.descriptors(port: $0).isEmpty } }
         XCTAssertTrue(ports.allSatisfy { LoopbackSocket.descriptors(port: $0).isEmpty }, "a socket is still open",
