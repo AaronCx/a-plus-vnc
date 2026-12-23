@@ -92,15 +92,20 @@ final class ARDAttemptsTests: XCTestCase {
     /// comes back gets through.
     private enum Gap: CaseIterable { case noRoute, lost }
 
-    /// Plays a gap that begins at 0. Returns when the Mac is reached again, or
-    /// nil if the session has ended, and when each try began.
-    private func play(_ gap: Gap, until end: Int) -> (reached: Int?, tries: [Int]) {
+    /// The Mac's rest (rfb.md 19, row 38).
+    private static let rest = RFBLimits.standard.macRestMilliseconds
+    /// When video ends in a gap: only when the main connection does, by its
+    /// keep-alive (29.5).
+    private static let ofTheConnection = RFBLimits.standard.silentPathSeconds * 1_000
+
+    /// Plays a gap that begins at 0, and in which video ended at `ended`.
+    /// Returns when the Mac is reached again, or nil if the session has ended,
+    /// and when each try began.
+    private func play(_ gap: Gap, ended: Int = ofTheConnection, until end: Int) -> (reached: Int?, tries: [Int]) {
         var bench = Bench()
-        // The receiver's five seconds (29.4).
-        bench.clock.now = 5_000
+        bench.clock.now = ended
         var (pause, error) = bench.videoEnded()
-        // The Mac's rest (rfb.md 19, row 38).
-        var next = bench.clock.now + 1_000
+        var next = bench.clock.now + Self.rest
         var tries: [Int] = []
         while pause != nil {
             tries.append(next)
@@ -119,33 +124,60 @@ final class ARDAttemptsTests: XCTestCase {
         return (nil, tries)
     }
 
-    /// After 9, 20 and 40 seconds without any network the session goes on,
-    /// some seconds after the network is back at the latest.
-    func testGapsThatStandardSurvivesAreSurvivedAfterVideoToo() throws {
-        for gap in Gap.allCases {
-            for seconds in [6, 9, 20, 40, 45] {
-                let (reached, tries) = play(gap, until: seconds * 1_000)
-                let after = try XCTUnwrap(reached, "\(gap), \(seconds) s: the session has ended")
-                XCTAssertLessThanOrEqual(after - seconds * 1_000, 2_000, "\(gap), \(seconds) s")
-                // One at a time, with a pause between.
-                for (one, two) in zip(tries, tries.dropFirst()) {
-                    XCTAssertEqual(two - one, gap == .noRoute ? 2_000 : 17_000, "\(gap), \(seconds) s")
-                }
+    /// A gap that is too long for the main connection is survived all the
+    /// same, for as long again; and so is one that follows a video that was
+    /// blocked alone and had ended after 7 seconds.
+    func testGapsAreSurvivedAfterVideo() throws {
+        for (gap, ended, seconds) in Gap.allCases.flatMap({ gap in
+            [46, 50, 60, 80, 88].map { (gap, Self.ofTheConnection, $0) } + [8, 20, 40, 50].map { (gap, 7_000, $0) }
+        }) {
+            let (reached, tries) = play(gap, ended: ended, until: seconds * 1_000)
+            let after = try XCTUnwrap(reached, "\(gap), \(seconds) s: the session has ended")
+            XCTAssertLessThanOrEqual(after - seconds * 1_000, 2_000, "\(gap), \(seconds) s")
+            // One at a time, with a pause between.
+            for (one, two) in zip(tries, tries.dropFirst()) {
+                XCTAssertEqual(two - one, gap == .noRoute ? 2_000 : 17_000, "\(gap), \(seconds) s")
             }
         }
     }
 
-    /// And the tries have an end: none begins later than 45 seconds after the
+    /// The tries have an end: none begins later than 45 seconds after the
     /// end of video, which is as long as a connection of Standard's lives
     /// without its path.
     func testTheTriesHaveAnEnd() {
         XCTAssertEqual(RFBLimits.standard.silentPathSeconds, 45)
-        for (gap, count, last) in [(Gap.noRoute, 23, 50_000), (.lost, 3, 40_000)] {
+        for (gap, count, last) in [(Gap.noRoute, 22, 45_000 + 1_200 + 42_000), (.lost, 3, 45_000 + 1_200 + 34_000)] {
             let (reached, tries) = play(gap, until: 3_600_000)
             XCTAssertNil(reached, "\(gap)")
             XCTAssertEqual(tries.count, count, "\(gap)")
             XCTAssertEqual(tries.last, last, "\(gap)")
         }
+    }
+
+    /// Behind such a gap the old connection's end and the new connection can
+    /// reach the Mac together. Then it closes that one and every other until 15
+    /// seconds have passed (33.16), and the tries, those before a greeting
+    /// (rfb.md 19, row 37) and row 98's, go on for longer.
+    func testAMacThatRefusesEverybodyFor15SecondsIsReached() {
+        var bench = Bench()
+        _ = bench.videoEnded()
+        let begin = bench.clock.now + Self.rest
+        var time = begin
+        let service = FakeService()
+        func at(_ time: Int) -> UInt64 { UInt64(time) * 1_000_000 }
+        service.left(at: at(begin))
+        while !([0] + RFBLimits.standard.greetingWaits).contains(where: { wait in
+            time += wait
+            return service.takes(at: at(time))
+        }) {
+            bench.clock.now = time
+            guard let pause = bench.ended(.closedUnanswered).pause else { return XCTFail("the end at \(time - begin)") }
+            time += pause
+        }
+        XCTAssertEqual(service.refused, 5)
+        XCTAssertGreaterThanOrEqual(time - begin, 15_000)
+        XCTAssertLessThanOrEqual(time - begin, 17_000)
+        XCTAssertEqual(bench.attempts.logins, 2, "none of them was a login")
     }
 
     // MARK: Which failure is what

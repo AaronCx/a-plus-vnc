@@ -153,8 +153,9 @@ package struct RFBLimits: Sendable, Equatable {
     /// ours; what it sends meanwhile is read and dropped.
     var closeSeconds = 1
     /// Row 38: milliseconds from the end of a session with a Mac to the
-    /// next connection to the same address.
-    package var macRestMilliseconds = 1_000
+    /// next connection to the same address (docs/protocol/ard.md 29.5 and
+    /// 33.10).
+    package var macRestMilliseconds = 1_200
     /// Row 37: the waits, in milliseconds, before each new try when a host
     /// closes before it answers. As many tries as waits.
     package var greetingWaits = [1_000, 2_000, 4_000, 6_000]
