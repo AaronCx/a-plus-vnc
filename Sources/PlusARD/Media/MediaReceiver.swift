@@ -108,6 +108,8 @@ actor MediaReceiver {
     /// Nil only while `init` runs.
     private nonisolated let flows = Mutex<Flows?>(nil)
     private nonisolated let shared = Mutex(MediaCounts())
+    /// A word of the main connection waits for its turn on the queue.
+    private nonisolated let hasWord = Atomic<Bool>(false)
     /// Set by `end()` on the caller's thread, so that nothing is told after
     /// it, however much is still on its way.
     private nonisolated let isSilent = Atomic<Bool>(false)
@@ -229,9 +231,16 @@ actor MediaReceiver {
     }
 
     /// Something has come on the main connection, so the network is there
-    /// (29.4).
-    nonisolated func macSpoke() {
-        onQueue { receiver, _ in receiver.rules.macSpoke(at: receiver.clock()) }
+    /// (29.4). What comes before the queue has had its turn is one word with it,
+    /// however much a Mac says. Returns whether this one began it.
+    @discardableResult
+    nonisolated func macSpoke() -> Bool {
+        guard !hasWord.exchange(true, ordering: .sequentiallyConsistent) else { return false }
+        onQueue { receiver, _ in
+            receiver.hasWord.store(false, ordering: .sequentiallyConsistent)
+            receiver.rules.macSpoke(at: receiver.clock())
+        }
+        return true
     }
 
     /// No more video. No event begins after this returns; one that is being
