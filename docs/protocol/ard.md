@@ -8078,8 +8078,10 @@ on an M4]
 | encoder, software | The system has one for HEVC, and its list of profiles has none for 4:4:4. Without the hardware encoder no 4:4:4 stream can be made |
 | decoder, software (`EnableHardwareAcceleratedVideoDecoder` set to false) | It decodes 4:4:4, and its pixels were equal to the hardware's. A stream that is carried along can be decoded without the hardware |
 
-Whether a virtual machine has these two parts was not tried. The tests of the
-package say it when they run on one.
+A virtual machine can have the hardware's encoder and decoder too: one of
+GitHub's Macs had both, and every test of the decoder ran and passed there.
+[CI run, 2026-12-23] Whether all of them do is not known. The tests of the
+package fail and say so on one that does not.
 
 ### 33.5 A type 33 login that was refused, recorded, and the key request tried
 

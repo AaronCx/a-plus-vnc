@@ -7,8 +7,8 @@ import XCTest
 /// Whether the machine that runs the tests has what 4:4:4 video needs: an
 /// encoder that makes it and a hardware decoder that reads it.
 ///
-/// A Mac has both. A virtual machine, as a CI service rents them out, most
-/// likely has neither, and the system's software encoder makes no 4:4:4 at
+/// A Mac has both, and so had a virtual one of GitHub's. A machine without
+/// them has nothing instead: the system's software encoder makes no 4:4:4 at
 /// all (docs/protocol/ard.md 33.4). There the tests of `StripDecoderTests`,
 /// which script the decoder, and those that decode the strips carried in
 /// `CarriedStrips` in software still run. The rest cannot, and must not look
