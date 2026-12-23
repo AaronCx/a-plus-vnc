@@ -37,6 +37,13 @@ struct Film: Sendable {
     }
 
     static let long = made()
+
+    /// Every strip is one unit that begins with this byte: a form of video that
+    /// is none we know.
+    static func unknown(_ first: UInt8) -> Film {
+        let strips = (0..<2_400).map { _ in [[first, 1] + [UInt8](repeating: 0xff, count: 88)] }
+        return Film(EncodedStrips(width: 128, height: 32, sets: [], strips: strips), picturesInGroup: 600)
+    }
 }
 
 /// The sending side of a Mac's media, made from the facts of

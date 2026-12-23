@@ -339,16 +339,39 @@ final class MediaRulesTests: XCTestCase {
                              UInt64(run.requests.first?.time ?? 0) * Self.ms + 700 * Self.ms)
     }
 
-    /// The same on a moving one: row 68's two seconds.
-    func testAMacThatNeverAnswersEndsVideoOnAMovingScreen() throws {
-        let run = session { $0.answers = { _ in nil } }
+    /// The same on a moving one, also when the Mac does answer and a part of
+    /// each answer is lost: row 68's ten seconds, and it is the network that
+    /// is at fault.
+    func testAPictureThatIsNeverWholeEndsVideoOnAMovingScreen() throws {
+        for answers in [false, true] {
+            let run = session { mac in
+                mac.film = Film.made(pictures: 3_000, groups: 4)
+                if !answers { mac.answers = { _ in nil } }
+            }
+            run.road = Self.losing { label in
+                guard case .strip(let picture, let place, _, _, let isKey) = label else { return false }
+                return picture == 100 && place == 1 || picture > 100 && place == 2 && isKey
+            }
+            run.run(until: 20 * Self.second)
+            XCTAssertEqual(run.allProblems, [])
+            let failure = try XCTUnwrap(run.failure)
+            XCTAssertEqual(failure.failure, .stopped)
+            let lost = 200 + 100 * 1_000 / 60
+            XCTAssertEqual(Int((failure.time - MediaRun.begin) / Self.ms), lost + 10_050, accuracy: 60)
+        }
+    }
+
+    /// Seen at a real Mac: some packets are lost, and the request or its answer
+    /// is lost as well, more than once. That lasts for seconds, and it is no
+    /// reason to leave.
+    func testABadMomentOfSomeSecondsEndsNothing() {
+        let run = session { $0.film = Film.made(pictures: 3_000, groups: 4) }
         run.road = Self.losing { if case .strip(100, 1, _, _, _) = $0 { true } else { false } }
-        run.run(until: 10 * Self.second)
-        XCTAssertEqual(run.allProblems, [])
-        let failure = try XCTUnwrap(run.failure)
-        XCTAssertEqual(failure.failure, .unreadable)
-        let lost = 200 + 100 * 1_000 / 60
-        XCTAssertEqual(Int((failure.time - MediaRun.begin) / Self.ms), lost + 2_050, accuracy: 40)
+        run.back = Road { _, time in time < MediaRun.begin + 10 * Self.second ? .lost : .arrives }
+        run.run(until: 13 * Self.second)
+        check(run)
+        XCTAssertTrue(run.isUpToDate)
+        XCTAssertGreaterThan(run.rules.counts.keyPicturesAsked, 8)
     }
 
     // MARK: Names
@@ -437,7 +460,7 @@ final class MediaRulesTests: XCTestCase {
         run.offer(isAnswered: false)
         let (time, reason) = try XCTUnwrap(failure(run))
         XCTAssertEqual(reason, .noAnswer)
-        XCTAssertEqual(time, 5_000)
+        XCTAssertEqual(time, 10_000)
         XCTAssertEqual(run.sent.count, 0)
     }
 
@@ -447,7 +470,7 @@ final class MediaRulesTests: XCTestCase {
         run.at(700 * Self.ms) { $0.act { run, _ in run.rules.answered(at: run.now) } }
         let (time, reason) = try XCTUnwrap(failure(run))
         XCTAssertEqual(reason, .nothingCame)
-        XCTAssertEqual(time, 5_700)
+        XCTAssertEqual(time, 10_700)
     }
 
     func testPacketsAndNoneValid() throws {
@@ -461,7 +484,7 @@ final class MediaRulesTests: XCTestCase {
         run.run(until: 20 * Self.second)
         XCTAssertEqual(run.problems, [])
         let (time, reason) = try XCTUnwrap(run.failure)
-        XCTAssertEqual(time, MediaRun.begin + 5 * Self.second)
+        XCTAssertEqual(time, MediaRun.begin + 10 * Self.second)
         guard case .noneValid(let count) = reason else { return XCTFail("\(reason)") }
         XCTAssertGreaterThan(count, 1_000)
         XCTAssertNil(run.firstPacketAt)
@@ -470,13 +493,22 @@ final class MediaRulesTests: XCTestCase {
     }
 
     func testPacketsAndNoPicture() throws {
-        // The Mac's encoder never gives a whole key picture.
+        // A part of every key picture is lost: that is the network.
         let run = session()
         run.road = Self.losing { if case .strip(_, 2, _, _, true) = $0 { true } else { false } }
         let (time, reason) = try XCTUnwrap(failure(run))
-        XCTAssertEqual(reason, .noPicture)
-        XCTAssertEqual(time, 5_202)
-        XCTAssertGreaterThan(run.requests.count, 7)
+        XCTAssertEqual(reason, .stopped)
+        XCTAssertEqual(time, 10_202)
+        XCTAssertGreaterThan(run.requests.count, 14)
+
+        // Nothing is lost, and what comes has another form than the one we
+        // know: that is not.
+        for first in [0x60, 0x68] as [UInt8] {
+            let other = session { $0.film = Film.unknown(first) }
+            let (end, why) = try XCTUnwrap(failure(other))
+            XCTAssertEqual(why, .noPicture, "\(first)")
+            XCTAssertEqual(end, 10_202)
+        }
     }
 
     func testAPictureAndThenSilence() throws {
@@ -735,17 +767,18 @@ final class MediaRulesTests: XCTestCase {
         run.isDecoderGone = true
         let (time, reason) = try XCTUnwrap(failure(run))
         XCTAssertEqual(reason, .noPicture)
-        XCTAssertEqual(time, 5_202)
+        XCTAssertEqual(time, 10_202)
 
         let later = session()
         later.at(2 * Self.second) { $0.isDecoderGone = true }
-        // The strip decoder says so when too much waits (row 69).
-        for tenth in 23..<60 { later.at(UInt64(tenth) * 100 * Self.ms) { $0.act { run, _ in
+        // The strip decoder says so when too much waits (row 69), and ends
+        // video itself long before this (`StripDecoderTests`).
+        for tenth in 23..<140 { later.at(UInt64(tenth) * 100 * Self.ms) { $0.act { run, _ in
             run.rules.decoderIsInTrouble(at: run.now)
         } } }
         let (end, second) = try XCTUnwrap(failure(later))
-        XCTAssertEqual(second, .unreadable)
-        XCTAssertEqual(end, 4_300, accuracy: 60)
+        XCTAssertEqual(second, .stopped)
+        XCTAssertEqual(end, 12_300, accuracy: 60)
     }
 
     /// The pictures that a decoder has not answered for are remembered up to
@@ -957,8 +990,18 @@ final class MediaRulesTests: XCTestCase {
             return time > MediaRun.begin + 2_050 * Self.ms ? .lost : .arrives
         }
         let (time, reason) = try XCTUnwrap(failure(run))
-        XCTAssertEqual(reason, .newSizeNotShown)
-        XCTAssertEqual(time, 7_000, accuracy: 2)
+        XCTAssertEqual(reason, .stopped, "a strip of it never came")
+        XCTAssertEqual(time, 12_000, accuracy: 2)
+
+        let whole = session()
+        whole.at(2 * Self.second) { [self] run in
+            run.act { run, _ in run.rules.displayChanges(true, at: run.now) }
+            resize(run, RemotePixelSize(width: 128, height: 192), seed: 77)
+            run.isDecoderGone = true
+        }
+        let (end, why) = try XCTUnwrap(failure(whole))
+        XCTAssertEqual(why, .newSizeNotShown)
+        XCTAssertEqual(end, 12_000, accuracy: 2)
     }
 
     /// The display was asked for and stayed: the old video is watched again.
@@ -1090,11 +1133,10 @@ final class MediaRulesTests: XCTestCase {
             for (one, next) in zip(times, times.dropFirst()) { XCTAssertGreaterThanOrEqual(next - one, 229, name) }
             asked += times.count
             if let (time, reason) = run.failure {
-                // Only when nothing could be shown for two seconds, or a new
-                // size for five.
+                // Only when nothing could be shown for ten seconds.
                 ended += 1
-                XCTAssertTrue([.unreadable, .newSizeNotShown].contains(reason), "\(name): \(reason)")
-                XCTAssertGreaterThan(time - (run.lastShown?.time ?? 0), 2 * Self.second, name)
+                XCTAssertTrue([.stopped, .newSizeNotShown].contains(reason), "\(name): \(reason)")
+                XCTAssertGreaterThan(time - (run.lastShown?.time ?? 0), 10 * Self.second, name)
             } else {
                 XCTAssertTrue(run.isUpToDate, "\(name): \(run.lastShown?.picture.number ?? -1) of \(run.due.last?.number ?? -1), \(run.requests)")
             }

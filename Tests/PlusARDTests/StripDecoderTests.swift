@@ -86,21 +86,25 @@ final class StripDecoderTests: XCTestCase {
         XCTAssertEqual(run.told, ["picture 1", "key incomplete", "picture 3"])
     }
 
-    /// A host that never sends a whole picture: nothing piles up, and it is
-    /// not left at a picture that stands still.
-    func testPicturesThatAreNeverWholeEndVideo() {
-        let run = StripRun()
-        run.answerAtOnce()
-        run.send(1, key: true)
-        for picture in 2...50 {
-            run.pass(milliseconds: 50)
-            run.send(picture, [0, 1, 2])
-            XCTAssertLessThanOrEqual(run.decoder.queue.sync { run.decoder.assumeIsolated { $0.openPictures } }, 1)
+    /// A strip that never came cannot be called unreadable: how long that may
+    /// go on is the receiver's to say, which knows the packets (row 68).
+    /// Nothing piles up here meanwhile, and a key picture is asked for with
+    /// each. Nor does it add to the time of a strip that did fail.
+    func testPicturesWithAHoleAreNotUnreadable() {
+        for hasError in [false, true] {
+            let run = StripRun()
+            run.answerAtOnce { hasError && $0.tag == StripRun.tag(2, 0) ? .failed(-12909) : ScriptedDecoder.pixels($0) }
+            run.send(1, key: true)
+            for picture in 2...60 {
+                run.pass(milliseconds: 50)
+                run.send(picture, [0, 1, 2])
+                XCTAssertLessThanOrEqual(run.decoder.queue.sync { run.decoder.assumeIsolated { $0.openPictures } }, 1)
+            }
+            run.send(61, key: true)
+            // The hole of picture 2 shows when picture 3 comes.
+            XCTAssertEqual(run.told, ["picture 1"] + (hasError ? ["key decoder(-12909)"] : [])
+                + Array(repeating: "key incomplete", count: 59) + ["picture 61"])
         }
-        // The hole of picture 2 shows when picture 3 comes, and two seconds
-        // later it is over.
-        XCTAssertEqual(run.told, ["picture 1"] + Array(repeating: "key incomplete", count: 40)
-            + ["failed unreadable(PlusARD.StripDecoder.Trouble.incomplete)"])
     }
 
     /// The system may answer in another order than it was asked. A picture

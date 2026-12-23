@@ -24,7 +24,8 @@ final class MediaReceiverTests: XCTestCase {
     private static var patient: ARDLimits {
         var limits = ARDLimits.standard
         for wait in [\.mediaAnswerWait, \.firstMediaPacketWait, \.mediaSilenceWait, \.pictureSilenceWait,
-                     \.keyPictureWait, \.firstVideoPictureWait, \.undecodedWait]
+                     \.keyPictureWait, \.firstVideoPictureWait, \.noPictureWait, \.undecodedWait,
+                     \.undecodedFirstWait]
             as [WritableKeyPath<ARDLimits, UInt64>] { limits[keyPath: wait] = 600_000_000_000 }
         return limits
     }

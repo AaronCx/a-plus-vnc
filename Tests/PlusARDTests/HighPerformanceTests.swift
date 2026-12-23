@@ -318,7 +318,7 @@ final class HighPerformanceTests: XCTestCase {
 
     private let didNotOffer = "This Mac did not offer High Performance; using Standard"
 
-    /// Row "did not answer": 5 seconds without an answer that can be read and
+    /// Row "did not answer": 10 seconds without an answer that can be read and
     /// has a picture in it, and without a packet. The Mac has 1010 on its list
     /// and sends no rectangles any more, whether it has said anything or not.
     func testAMacThatDoesNotAnswerIsConnectedToAgainWithoutVideo() {
@@ -586,14 +586,14 @@ final class HighPerformanceTests: XCTestCase {
         session.finish()
     }
 
-    /// Row 74: no picture of the new size.
+    /// Row 74: no picture of the new size, and no packet either.
     func testANewSizeThatIsNeverShownEndsVideo() {
         let session = VideoSession(Self.habits { $0.offersTaken = 1 },
                                    limits: Self.limits(\.firstVideoPictureWait, seconds: 3))
         session.connectWithVideo()
         session.waitUntilTheMacHearsUs()
         session.mac.sendLayoutAgain(points: (64, 96))
-        assertTheWayBack(session, .unreadable, "High Performance video could not be read; using Standard")
+        assertTheWayBack(session, .stopped, "High Performance stopped; using Standard")
         XCTAssertEqual(session.macs[0].media?.offers, 2)
         session.finish()
     }

@@ -68,7 +68,8 @@ actor StripDecoder {
         /// A new session is due, and the last one is too young (25.4).
         case sessionPause
         /// The next picture has begun, and one of this picture's strips
-        /// never came.
+        /// never came. A reason to ask for a key picture, and never one to end
+        /// video.
         case incomplete
         /// Strips came faster than they were decoded (row 69).
         case fellBehind
@@ -413,8 +414,12 @@ actor StripDecoder {
         guard !older.isEmpty else { return }
         pictures.removeAll { $0.number < number && $0.inside == 0 }
         // For a strip that came and failed, the decoder's error is told; one
-        // that was withheld is no trouble by itself.
-        if older.contains(where: { $0.given.count < $0.shape.count && !$0.isPassedOver }) { trouble(.incomplete) }
+        // that was withheld is no trouble by itself. And one that never came is
+        // none of row 68's: nothing here could not be read. How long a network
+        // may lose them the receiver says.
+        if older.contains(where: { $0.given.count < $0.shape.count && !$0.isPassedOver }) {
+            say(.needsKeyPicture(.incomplete))
+        }
     }
 
     private func deliver(_ whole: OpenPicture) {
@@ -484,14 +489,14 @@ actor StripDecoder {
         say(.needsKeyPicture(trouble))
     }
 
-    /// Row 68: whether there has been trouble for too long without a whole
-    /// picture, and video is over. The first one of a size has longer (29.4
-    /// and row 74). Without a timer: when no strips come at all, the session's
-    /// own waits are what ends video (29.4).
+    /// Row 68: whether strips that did come have been in trouble for too long
+    /// without a whole picture, and video is over. The first one of a size has
+    /// longer. Without a timer: when no strips come at all, or some are lost,
+    /// the receiver's own waits are what ends video (29.4).
     private func isTooMuch(_ trouble: Trouble) -> Bool {
         let since = troubleSince ?? stripTime
         troubleSince = since
-        let wait = isBeginning || nextSize != nil ? limits.firstVideoPictureWait : limits.undecodedWait
+        let wait = isBeginning || nextSize != nil ? limits.undecodedFirstWait : limits.undecodedWait
         guard stripTime - since >= wait else { return false }
         finish(.unreadable(trouble))
         return true
