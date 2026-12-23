@@ -510,6 +510,28 @@ final class MediaFlowTests: XCTestCase {
         XCTAssertEqual(patient.record.ends, [], "five seconds have not gone by")
     }
 
+    /// Of the time between two refusals only so much counts as the program ran
+    /// for sure (row 93): the network of a phone that wakes up is not there
+    /// yet.
+    func testRefusalsOnBothSidesOfAPause() throws {
+        let mac = try XCTUnwrap(LoopbackSocket())
+        let recorder = FlowRecorder()
+        var limits = ARDLimits.standard
+        limits.flowRefusedWait = 60_000_000
+        limits.unattendedGap = 20_000_000
+        let flow = try recorder.open(to: mac, limits: limits)
+        let tooLong = [UInt8](repeating: 0, count: 100_000)
+        XCTAssertFalse(flow.send(tooLong))
+        for pause in 1...3 {
+            recorder.queue.sync {}
+            XCTAssertEqual(recorder.record.ends, [], "\(pause)")
+            usleep(80_000)
+            XCTAssertFalse(flow.send(tooLong))
+        }
+        XCTAssertTrue(recorder.waitForEnd())
+        XCTAssertEqual(recorder.record.ends, [.refused(EMSGSIZE)])
+    }
+
     func testAFlowThatCannotBeOpened() throws {
         let mac = try XCTUnwrap(LoopbackSocket())
         let before = LoopbackSocket.descriptors().count
