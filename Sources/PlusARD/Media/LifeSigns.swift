@@ -12,8 +12,7 @@
 /// It has no clock: every time is the caller's, in nanoseconds.
 struct LifeSigns {
     private let limits: ARDLimits
-    /// A sign has come while there was video, so this Mac gives them. The
-    /// silence of one that never does says nothing.
+    /// A sign has come while there was video, so this Mac gives them.
     private(set) var isKnown = false
     /// When the second one since the last packet of the video came.
     private(set) var provedAt: UInt64?
@@ -22,12 +21,22 @@ struct LifeSigns {
     /// The last one that counted. Before there is one: the first packet,
     /// because the answer to the offer can come right behind it.
     private var last: UInt64?
+    /// The first and the last valid packet.
+    private var media: ClosedRange<UInt64>?
 
     init(limits: ARDLimits) { self.limits = limits }
+
+    /// Whether the main connection's silence says something, now that the flows
+    /// are silent. That of a Mac which gives no signs does not, and it is taken
+    /// for one when there was video for long enough and none has come.
+    var areExpected: Bool {
+        isKnown || media.map { $0.upperBound - $0.lowerBound < limits.firstLifeSignsWait } ?? false
+    }
 
     /// A valid packet has come on one of the flows.
     mutating func mediaCame(at now: UInt64) {
         last = last ?? now
+        media = min(media?.lowerBound ?? now, now)...now
         count = 0
         provedAt = nil
     }
