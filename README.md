@@ -362,8 +362,8 @@ gets whole, the last one stands, for 10 seconds at most. A Mac has 10 seconds
 to answer the offer, during which the screen stands still as well.
 
 When the Mac's display goes to sleep the last picture stands for as long as it
-sleeps. When it wakes, the Mac ends its video, and the client offers it again in
-the same session.
+sleeps. When it wakes, the Mac ends its video and says that it waits, and the
+client offers it again in the same session.
 
 Once video was offered, the way back is a new connection without it, which the
 client makes by itself: the delegate is asked for the credential again and
@@ -409,26 +409,29 @@ What it needs and does not do:
 display, on 2026-12-22 and 23: PlusARD on another Mac, on the same Wi-Fi
 network with a weak signal, with the proposals it makes itself
 (`docs/protocol/ard.md` 33.16). Video of 2880 by 1800 pixels came 0.7 to 3.2
-seconds after the offer, with 60 pictures a second in good moments. In four
-minutes of a bad quarter of an hour it was 56.8 a second, with 0.5 percent of
-the packets lost and standstills of up to 2.3 seconds. Behind gaps of 9, 20 and
-40 seconds without any network, and behind pauses of the client of 35 and 75
-seconds, the video went on by itself within 0.6 seconds. In a pause of 120
-seconds the Mac hung up, and the client connected again. The Mac's refusal, the
-new connection behind video, and the end of the Mac's packets when the client
-leaves were seen too.
+seconds after the offer, and once, in a bad moment, after 6.8, with 60 pictures
+a second in good moments. In four minutes of a bad quarter of an hour it was
+56.8 a second, with 0.5 percent of the packets lost and standstills of up to
+2.3 seconds; with a quarter of them lost, for 42 seconds, it was still 35.7.
+Behind gaps of 9 to 40 seconds without any network, one of which began 3
+seconds after the first picture, and behind pauses of the client of 35, 75 and
+120 seconds, the video went on by itself within 0.6 seconds. In another pause
+of 120 seconds the Mac hung up, and the client connected again. When the Mac's
+display had slept and woke, the video was back within 2 seconds, also with a
+gap in the network during the sleep. 100 seconds without any input ended
+nothing. The Mac's refusal, the new connection behind video, and the end of the
+Mac's packets when the client leaves were seen too.
 
-**Built from what was seen, and tried only with a Mac that the tests play:** what
-happens around a display that sleeps, but for a first form of it, which brought
-the video back 2 seconds after the display woke; a gap that begins in the first
-seconds of video; the new connection after a pause in which the Mac closed in
-order; and the word that the client says every 20 seconds during video, so that
-the Mac hears of it.
+**Built from what was seen, and tried only with a Mac that the tests play:** the
+new connection after a pause in which the Mac closed in order; a display that
+wakes with another size; and what happens in a gap longer than 40 seconds.
 
 **Not proved:** a phone, on which it has never run against a Mac, and so a pause
-of the app there; another Mac or version of macOS, and what one says that cannot
-do it; several displays; any other network, a router or a tunnel; sessions
-longer than some minutes, and the memory they take.
+of the app there; a Mac whose display is dark before the session begins: if it
+does not answer the offer, the session stays in Standard mode; another Mac or
+version of macOS, and what one says that cannot do it; several displays; any
+other network, a router or a tunnel; sessions longer than some minutes, and the
+memory they take.
 
 ### Trying it against a real Mac
 
