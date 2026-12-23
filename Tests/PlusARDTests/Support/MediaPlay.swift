@@ -21,6 +21,8 @@ final class MediaPlay: @unchecked Sendable {
         case bare
     }
 
+    enum End: Sendable { case close, network }
+
     /// Set before the connection.
     struct Habits: Sendable {
         /// What it says to each offer; an empty list for nothing.
@@ -35,6 +37,12 @@ final class MediaPlay: @unchecked Sendable {
         /// The client makes its proposals itself. Then they are read as a Mac
         /// would read them, and it listens to the identifiers they name.
         var readsProposals = false
+        /// So many seconds after an offer it says what it says. A real one was
+        /// seen to take up to 4 for a refusal (33.16).
+        var answersAfter = 0.0
+        /// The connection ends in place of an answer: the Mac closes it, or
+        /// the network breaks.
+        var endsAtOffer: End?
     }
 
     /// For a client that is handed no proposals.

@@ -70,10 +70,12 @@ actor MediaReceiver {
         case noneValid(Int)
         /// Packets passed, and no whole picture came of them.
         case noPicture
-        /// Nothing valid has come for too long, reports included, or nothing
-        /// of a key picture that is needed.
+        /// Nothing valid has come for too long, reports included, and the main
+        /// connection says that the network is there; or nothing of a key
+        /// picture that is needed; or so much was lost that no picture could be
+        /// shown for too long (row 68).
         case stopped
-        /// Row 68: packets of the picture come, and none can be shown.
+        /// Row 68, by the decoder: strips come whole, and none can be decoded.
         case unreadable
         /// No whole picture of a new size (row 74).
         case newSizeNotShown
@@ -224,6 +226,12 @@ actor MediaReceiver {
     /// The display, or at least the size of the video, stays as it was.
     nonisolated func keepDisplay() {
         onQueue { receiver, _ in receiver.rules.displayChanges(false, at: receiver.clock()) }
+    }
+
+    /// Something has come on the main connection, so the network is there
+    /// (29.4).
+    nonisolated func macSpoke() {
+        onQueue { receiver, _ in receiver.rules.macSpoke(at: receiver.clock()) }
     }
 
     /// No more video. No event begins after this returns; one that is being

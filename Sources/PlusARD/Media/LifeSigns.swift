@@ -1,0 +1,44 @@
+/// What the main connection says about the network while nothing comes on the
+/// two flows (docs/protocol/ard.md 29.4). A Mac gives a sign of life there
+/// every 2 to 2.4 seconds for as long as it sends video. If two have come since
+/// the flows fell silent, only the video is blocked; if none comes, the
+/// network is gone, and the video behind it can go on when it is back.
+///
+/// Why two: one can have been under way when the network went. When it is back,
+/// TCP hands over in one moment all that the Mac has said meanwhile, perhaps
+/// before the first packet of the video. So what comes together counts once,
+/// and behind the second sign the video has a moment more.
+///
+/// It has no clock: every time is the caller's, in nanoseconds.
+struct LifeSigns {
+    private let limits: ARDLimits
+    /// A sign has come while there was video, so this Mac gives them. The
+    /// silence of one that never does says nothing.
+    private(set) var isKnown = false
+    /// When the second one since the last packet of the video came.
+    private(set) var provedAt: UInt64?
+    /// Those since that packet.
+    private var count = 0
+    /// The last one that counted. Before there is one: the first packet,
+    /// because the answer to the offer can come right behind it.
+    private var last: UInt64?
+
+    init(limits: ARDLimits) { self.limits = limits }
+
+    /// A valid packet has come on one of the flows.
+    mutating func mediaCame(at now: UInt64) {
+        last = last ?? now
+        count = 0
+        provedAt = nil
+    }
+
+    /// Something has come on the main connection. Returns whether it counts.
+    mutating func came(at now: UInt64) -> Bool {
+        guard let last, now >= MediaOrder.later(last, by: limits.lifeSignSpacing) else { return false }
+        self.last = now
+        isKnown = true
+        count += 1
+        if count == 2 { provedAt = now }
+        return true
+    }
+}

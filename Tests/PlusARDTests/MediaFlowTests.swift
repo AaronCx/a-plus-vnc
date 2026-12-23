@@ -481,10 +481,7 @@ final class MediaFlowTests: XCTestCase {
         let flow = try recorder.open(to: mac, limits: limits)
         let tooLong = [UInt8](repeating: 0, count: 100_000)
         XCTAssertFalse(flow.send(tooLong))
-        // A packet of the Mac's, or one of ours that leaves, begins anew.
-        mac.send([1], to: flow.localPort)
-        XCTAssertTrue(recorder.wait { $0.packets.count == 1 })
-        XCTAssertFalse(flow.send(tooLong))
+        // One of ours that leaves begins anew.
         XCTAssertTrue(flow.send([2]))
         XCTAssertFalse(flow.send(tooLong))
         recorder.queue.sync {}
@@ -492,7 +489,19 @@ final class MediaFlowTests: XCTestCase {
         XCTAssertFalse(flow.send(tooLong))
         XCTAssertTrue(recorder.waitForEnd())
         XCTAssertEqual(recorder.record.ends, [.refused(EMSGSIZE)])
-        XCTAssertEqual(flow.counts.unsent, 4)
+        XCTAssertEqual(flow.counts.unsent, 3)
+
+        // A flow on which the Mac was heard once is one the system lets us
+        // have. That there is no way out now is a gap in the network, and what
+        // that means is the receiver's to say (29.4).
+        let heard = FlowRecorder()
+        let known = try heard.open(to: mac, limits: limits)
+        mac.send([1], to: known.localPort)
+        XCTAssertTrue(heard.wait { $0.packets.count == 1 })
+        for _ in 0..<100 { XCTAssertFalse(known.send(tooLong)) }
+        heard.queue.sync {}
+        XCTAssertEqual(heard.record.ends, [])
+        XCTAssertEqual(known.counts.unsent, 100)
 
         let patient = FlowRecorder()
         let other = try patient.open(to: mac)

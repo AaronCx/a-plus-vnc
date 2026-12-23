@@ -28,7 +28,7 @@ enum MediaFlowEnd: Equatable, Sendable {
     /// background. The number is the system's error, 0 when it named none.
     case socketTaken(Int32)
     /// Row 91: no send was let out for so long, with this error the last
-    /// time, and nothing came.
+    /// time, and nothing had ever come.
     case refused(Int32)
 }
 
@@ -159,8 +159,7 @@ private final class MediaSocket: Sendable {
         /// Why the flow ends; the first reason counts.
         var end: MediaFlowEnd?
         var counts = MediaFlowCounts()
-        /// The first of the sends that were refused in a row, with nothing
-        /// heard since (row 91).
+        /// The first of the sends that were refused in a row (row 91).
         var refusedSince: UInt64?
         /// Room for one packet, its sender and the system's words about it.
         var block: [UInt8]
@@ -384,7 +383,6 @@ private final class MediaSocket: Sendable {
             state.counts.bytes += bytes
             state.counts.passingErrors += failures
             if !isEmptied, state.end == nil { state.counts.fullTurns += 1 }
-            if !packets.isEmpty { state.refusedSince = nil }
             return (packets, isEmptied, state.end != nil)
         }
     }
@@ -486,7 +484,9 @@ private final class MediaSocket: Sendable {
             let now = Self.now()
             let since = state.refusedSince ?? now
             state.refusedSince = since
-            if now - since >= limits.flowRefusedWait { state.end = .refused(code) }
+            // Once the Mac was heard, this is a gap in the network, and the
+            // receiver knows what to make of it.
+            if state.counts.packets == 0, now - since >= limits.flowRefusedWait { state.end = .refused(code) }
             return (false, state.end != nil)
         }
     }

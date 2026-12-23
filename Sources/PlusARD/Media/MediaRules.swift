@@ -49,6 +49,8 @@ struct MediaCounts: Equatable, Sendable {
     var keyPicturesCame = 0
     /// Whole pictures out of the decoder.
     var pictures = 0
+    /// What came on the main connection and counted as a sign of life.
+    var lifeSigns = 0
 }
 
 /// Everything a session with video decides by itself: which packet is
@@ -184,6 +186,8 @@ struct MediaRules {
     /// needed and of which nothing comes.
     private var pictureSilenceDue: UInt64?
     private var keyPictureDue: UInt64?
+    /// What the main connection says while both flows are silent.
+    private var signs: LifeSigns
 
     private(set) var isOver = false
     private var counted = MediaCounts()
@@ -197,6 +201,7 @@ struct MediaRules {
         reportNumbers = PerChannel { _ in ReportNumbers(limits: limits) }
         receptions = PerChannel { Reception(clockRate: $0.clockRate, limits: limits) }
         requests = KeyPictureRequests(limits: limits)
+        signs = LifeSigns(limits: limits)
     }
 
     var counts: MediaCounts {
@@ -274,6 +279,15 @@ struct MediaRules {
         }
     }
 
+    /// Something has come on the main connection.
+    mutating func macSpoke(at now: UInt64) {
+        advance(to: now)
+        guard !isOver else { return }
+        let wasCutOff = isCutOff
+        if signs.came(at: attended) { counted.lifeSigns += 1 }
+        if wasCutOff, !isCutOff { beginAnew() }
+    }
+
     /// The Mac has been asked for another display, or it turned out that
     /// there will be none.
     mutating func displayChanges(_ isChanging: Bool, at now: UInt64) {
@@ -309,7 +323,7 @@ struct MediaRules {
         if let newest = rounds.last {
             first = min(first, newest.tail.deadline ?? .max)
             if names.picture != nil, needsKeyPicture, let source = newest.source {
-                first = min(first, requests.due(for: source))
+                first = min(first, requestDue(for: source))
             }
         }
         for channel in MediaChannel.allCases {
@@ -365,16 +379,35 @@ struct MediaRules {
         let nothingValid = counted.refused > 0 ? MediaReceiver.Failure.noneValid(counted.refused) : .nothingCame
         if let answerDue { waits.append((answerDue, .noAnswer)) }
         if let firstPacketDue { waits.append((firstPacketDue, nothingValid)) }
+        // Without a network all that follows stands still.
+        guard !isCutOff else { return waits }
         if let firstPictureDue {
             let noPicture = lastRound == 1 ? MediaReceiver.Failure.noPicture : .newSizeNotShown
             waits.append((firstPictureDue, counted.packets == 0 ? nothingValid : isIncomplete ? .stopped : noPicture))
         }
         if !isDisplayChanging, lastRound == 1 || rounds.last?.isShown == true {
-            for due in [silenceDue, pictureSilenceDue, keyPictureDue] {
+            // Behind the sign that proves it the video has a moment more.
+            let proof = signs.provedAt.map { MediaOrder.later($0, by: limits.lifeSignWait) } ?? 0
+            for due in [silenceDue.map { max($0, proof) }, pictureSilenceDue, keyPictureDue] {
                 if let due { waits.append((due, .stopped)) }
             }
         }
         return waits
+    }
+
+    /// Nothing comes on the flows, and nothing on the main connection, where
+    /// this Mac has something to say all the time: the network is gone, and
+    /// what is waited for can come when it is back (29.4).
+    private var isCutOff: Bool {
+        guard signs.isKnown, signs.provedAt == nil, let silenceDue else { return false }
+        return attended >= silenceDue
+    }
+
+    /// The network is back: these waits begin again.
+    private mutating func beginAnew() {
+        if firstPictureDue != nil { firstPictureDue = MediaOrder.later(attended, by: limits.firstVideoPictureWait) }
+        if pictureSilenceDue != nil { pictureSilenceDue = MediaOrder.later(attended, by: limits.pictureSilenceWait) }
+        keyPictureDue = nil
     }
 
     /// Something of the newest video did not come, so it is the network's
@@ -455,6 +488,8 @@ struct MediaRules {
             if lastRound == 1 { firstPictureDue = MediaOrder.later(attended, by: limits.firstVideoPictureWait) }
             actions.append(.firstPacket)
         }
+        if isCutOff { beginAnew() }
+        signs.mediaCame(at: attended)
         rounds[index].isHeard[channel] = true
         if !isHeard[channel] {
             isHeard[channel] = true
@@ -635,9 +670,14 @@ struct MediaRules {
         }
     }
 
+    /// Without a network a request goes no sooner than the next report.
+    private func requestDue(for source: UInt32) -> UInt64 {
+        max(requests.due(for: source), isCutOff ? nextReport.picture ?? 0 : 0)
+    }
+
     private mutating func ask(_ actions: inout [Action]) {
         guard needsKeyPicture, names.picture != nil, let source = rounds.last?.source,
-              time >= requests.due(for: source) else { return }
+              time >= requestDue(for: source) else { return }
         counted.keyPicturesAsked += 1
         send(on: .picture, asking: requests.next(for: source, at: time), &actions)
     }

@@ -515,11 +515,12 @@ final class MediaRulesTests: XCTestCase {
         let run = session { mac in mac.isSilent = { $0 > MediaRun.begin + 3 * Self.second } }
         let (time, reason) = try XCTUnwrap(failure(run))
         XCTAssertEqual(reason, .stopped)
-        XCTAssertEqual(time, 8_000, accuracy: 20)
+        // 2 seconds behind the second sign of life, which came at 6.5.
+        XCTAssertEqual(time, 8_502, accuracy: 20)
         // The reports went on, and nobody was asked for anything: the last
         // picture was whole.
         XCTAssertEqual(run.requests.count, 0)
-        XCTAssertEqual(run.mac.heard.last.map { Int(($0.time - MediaRun.begin) / Self.ms) } ?? 0, 7_210, accuracy: 60)
+        XCTAssertEqual(run.mac.heard.last.map { Int(($0.time - MediaRun.begin) / Self.ms) } ?? 0, 8_210, accuracy: 60)
     }
 
     /// A silence that is shorter ends nothing: 4.2 seconds were seen.

@@ -159,6 +159,10 @@ struct MediaMac {
     /// How long after request number so and so the key picture comes, in
     /// nanoseconds; nil for never.
     var answers: @Sendable (Int) -> UInt64? = { _ in 80_000_000 }
+    /// How often it says on the main connection that it is there, for as long
+    /// as there is video, whatever becomes of the packets; nil for never. Seen
+    /// every 2.0 to 2.4 seconds (33.16).
+    var signOfLife: UInt64? = 2_100_000_000
     /// Whether it writes everything down, which takes memory.
     var keepsRecords = true
 
@@ -170,6 +174,7 @@ struct MediaMac {
     private var nextTick: UInt64 = 0
     private var nextSound: UInt64
     private var nextReport: UInt64
+    private var lastSign: UInt64
     private var tick: UInt64 = 0
     private let firstTimeStamp: UInt32
     /// The sequence numbers with the rounds they have made, by source.
@@ -222,6 +227,7 @@ struct MediaMac {
         nextSound = begin + 3_000_000
         // 0.9 seconds: after the first packets, and beside the pictures.
         nextReport = begin + 905_000_000
+        lastSign = begin
         self.random = random
     }
 
@@ -264,6 +270,7 @@ struct MediaMac {
         nextTick = time
         nextSound = time + 3_000_000
         nextReport = time + 905_000_000
+        lastSign = time
     }
 
     /// As if it had gone on for so many packets of each strip, and nobody had
@@ -301,6 +308,18 @@ struct MediaMac {
             }
         }
         return out
+    }
+
+    var nextSign: UInt64? { signOfLife.map { lastSign + $0 } }
+
+    /// When it has given a sign of life until `now`, since it was last asked.
+    mutating func signs(until now: UInt64) -> [UInt64] {
+        var times: [UInt64] = []
+        while let next = nextSign, next <= now {
+            times.append(next)
+            lastSign = next
+        }
+        return times
     }
 
     private mutating func picture(at time: UInt64) -> [Datagram] {
@@ -539,6 +558,9 @@ final class FakeMediaMac: Sendable {
         var road: Road
         var ports: PerChannel<UInt16>?
         var isOver = false
+        /// Nothing gets through, in either direction.
+        var isCutOff = false
+        var sign: (@Sendable () -> Void)?
     }
 
     let picture = LoopbackSocket()!
@@ -556,6 +578,13 @@ final class FakeMediaMac: Sendable {
     func loses(_ isLost: @escaping @Sendable (MediaMac.Datagram) -> Bool) {
         state.withLock { $0.road.fate = { datagram, _ in isLost(datagram) ? .lost : .arrives } }
     }
+
+    /// The network is gone, or there again.
+    func cutOff(_ isCutOff: Bool) { state.withLock { $0.isCutOff = isCutOff } }
+
+    /// Is called on its thread for each sign of life, which goes over the main
+    /// connection.
+    func onSign(_ sign: @escaping @Sendable () -> Void) { state.withLock { $0.sign = sign } }
 
     /// Sends to these ports from now on, until `stop`. Like the Mac it does
     /// not wait to hear from the client (21.2).
@@ -586,16 +615,21 @@ final class FakeMediaMac: Sendable {
         // Each of these waits half a millisecond when nothing is there.
         for flow in MediaChannel.allCases {
             while let packet = (flow == .picture ? picture : sound).receive(seconds: 0) {
-                state.withLock { $0.mac.hear(packet.bytes, on: flow, at: Self.now()) }
+                state.withLock { if !$0.isCutOff { $0.mac.hear(packet.bytes, on: flow, at: Self.now()) } }
             }
         }
-        let (packets, ports) = state.withLock { state -> ([MediaMac.Datagram], PerChannel<UInt16>?) in
-            guard !state.isOver else { return ([], nil) }
+        let (packets, ports, sign) = state.withLock {
+            state -> ([MediaMac.Datagram], PerChannel<UInt16>?, (@Sendable () -> Void)?) in
+            guard !state.isOver else { return ([], nil, nil) }
             let now = Self.now()
-            for (time, datagram) in state.mac.send(until: now) { state.road.put(datagram, at: time) }
-            return (state.road.take(until: now).map(\.datagram), state.ports)
+            for (time, datagram) in state.mac.send(until: now) where !state.isCutOff {
+                state.road.put(datagram, at: time)
+            }
+            let hasSign = !state.mac.signs(until: now).isEmpty
+            return (state.road.take(until: now).map(\.datagram), state.ports, hasSign ? state.sign : nil)
         }
         guard let ports else { return false }
+        sign?()
         for packet in packets {
             (packet.flow == .picture ? picture : sound).send(packet.bytes, to: ports[packet.flow])
         }
