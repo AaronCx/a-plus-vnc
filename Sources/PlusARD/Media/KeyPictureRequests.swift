@@ -103,12 +103,13 @@ struct TailLoss {
     }
 
     private let limits: ARDLimits
-    /// The difference when nothing is missing at the end, if it was found to
-    /// be more than what follows from the first packet that came: then others
-    /// were sent before that one.
+    /// The difference when nothing is missing at the end, as far as it is
+    /// known to be more than what follows from the first packet that came: then
+    /// others were sent before that one.
     private var usual: UInt32?
-    /// Packets that were counted before the first one came.
-    private var missed: UInt32 = 0
+    /// A report in a silence has said that nothing was missing. What speaks
+    /// for a larger difference after that contradicts it.
+    private var isConfirmed = false
     /// The loss that was told last.
     private var told: Doubt?
     private var doubt: Doubt?
@@ -117,8 +118,9 @@ struct TailLoss {
 
     var deadline: UInt64? { doubt?.due }
 
-    /// `numbers`: what has come of the report's source.
-    mutating func take(_ report: SenderReport, _ numbers: Reception.Numbers?, at now: UInt64) {
+    /// `numbers`: what has come of the report's source, the last of it at
+    /// `lastArrival`.
+    mutating func take(_ report: SenderReport, _ numbers: Reception.Numbers?, lastArrival: UInt64?, at now: UInt64) {
         doubt = nil
         guard report.packets > 0 else { return }
         let due = MediaOrder.later(now, by: limits.silentLineWait)
@@ -126,12 +128,25 @@ struct TailLoss {
             doubt = Doubt(source: report.source, packets: report.packets, sample: nil, due: due)
             return
         }
-        let sample = Sample(difference: report.packets &- numbers.highest, highest: numbers.highest)
         // As if the lowest number that came was the first one sent. It cannot
         // be less than that.
-        let least = 1 &- numbers.lowest &+ missed
+        let least = 1 &- numbers.lowest
+        if let before = told, before.sample == nil, before.source == report.source {
+            // What was counted when nothing had come was sent before it.
+            usual = least &+ before.packets
+            told = nil
+        }
+        let sample = Sample(difference: report.packets &- numbers.highest, highest: numbers.highest)
         let expected = usual.map { Self.isMore($0, least) ? $0 : least } ?? least
-        guard Self.isMore(sample.difference, expected) else { return }
+        guard Self.isMore(sample.difference, expected) else {
+            // Among packets, some may have overtaken it, and it says too
+            // little.
+            if MediaOrder.later(lastArrival ?? 0, by: limits.latePacketWait) <= now {
+                usual = sample.difference
+                isConfirmed = true
+            }
+            return
+        }
         // Told, and nothing new since.
         if let told = told?.sample, told.highest == sample.highest, !Self.isMore(sample.difference, told.difference) {
             return
@@ -143,12 +158,15 @@ struct TailLoss {
     mutating func heard(_ source: UInt32, _ numbers: Reception.Numbers?) {
         guard let numbers else { return }
         if let doubt, doubt.source == source, numbers.highest != doubt.sample?.highest { self.doubt = nil }
-        // The very next one: nothing had been missing in front of it. That
-        // two reports in a row say the same is no such proof, because each
-        // can lack as many.
-        if let told, told.source == source, let sample = told.sample, numbers.highest == sample.highest &+ 1 {
-            usual = sample.difference
+        // The very next one: nothing had been missing in front of it, or it is
+        // so late that the report overtook it. That two reports in a row say the
+        // same is no such sign, because each can lack as many.
+        guard let told, told.source == source, let sample = told.sample, numbers.highest == sample.highest &+ 1 else {
+            return
         }
+        self.told = nil
+        if !isConfirmed { usual = sample.difference }
+        isConfirmed = false
     }
 
     /// Whether the wait is over, and the last packets are lost. Each loss is
@@ -157,7 +175,6 @@ struct TailLoss {
         guard let doubt, now >= doubt.due else { return false }
         self.doubt = nil
         told = doubt
-        if doubt.sample == nil { missed = doubt.packets }
         return true
     }
 

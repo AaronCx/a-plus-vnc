@@ -5946,10 +5946,26 @@ report, and more by what is missing at the end. [inferred; our choice]
   difference follows from it. Where more was sent before that, the difference
   is larger from the beginning, which looks like a loss at the end and is
   taken for one. If the next packet of the source then has the very next
-  number, nothing was missing there, and the difference of that report is the
-  right one from then on. That costs one needless request, before a screen that
-  stands still at once; nothing in the packets could tell the two apart
-  earlier. [our choice]
+  number, nothing seems to have been missing there, and the difference of that
+  report is taken for the right one. That costs one needless request, before a
+  screen that stands still at once; nothing in the packets could tell the two
+  apart earlier. [our choice]
+- **That next packet can deceive.** When a report overtakes the packets it has
+  counted by more than the 200 milliseconds below, the next one to come is a
+  late one, and has the very next number too. A client that believed it for
+  good had a difference that was too large, and took every later loss of as many
+  packets for none: of 14 last pictures that were lost it asked for not one, and
+  the picture stood still for up to 17 seconds, until the screen moved. So the
+  difference can fall again, and rises only when nothing speaks against it. A
+  report that comes when no packet of its source has come for 50 milliseconds
+  was not overtaken by one, so it can say too much and never too little. If it
+  says no more than is expected, what it says is the right difference from then
+  on, also when that is less. And when such a report has come, the next packet
+  behind a loss that was told proves nothing the first time: one of the two was
+  wrong, and only a second one without such a report between them is believed.
+  Left is a report that comes too early before any other was right, in the first
+  seconds of a video, and a loss of just as many packets right behind it.
+  [scratch check, 2026-12-22, in a model; inferred; our choice]
 - That two reports in a row say the same proves nothing: each can lack as many
   packets at the end. A client that took this for the right difference missed
   the next loss of as many: in 16 modelled hours of typing, with the network
@@ -5961,7 +5977,9 @@ report, and more by what is missing at the end. [inferred; our choice]
   its number what is missing. Each loss is told once.
 - When nothing at all of the first strip's source has come and a report counts
   packets of it, they are lost in the same way. The report is also the only
-  thing that names this source then (section 26.3, item 2).
+  thing that names this source then (section 26.3, item 2). What it has counted
+  is expected in front of the first packet that comes, until a report in a
+  silence says less.
 - The other three strips are not in any report. A loss of theirs alone shows,
   because the first strip of the same picture has come (item 5).
 

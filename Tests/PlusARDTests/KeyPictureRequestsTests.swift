@@ -92,10 +92,14 @@ final class KeyPictureRequestsTests: XCTestCase {
 
     // MARK: The last picture before a still screen
 
-    /// `packets` is the Mac's count, and the source's numbers begin at 100.
-    private func take(_ tail: inout TailLoss, packets: UInt32, lowest: UInt32 = 100, highest: UInt32?, at time: UInt64) {
+    /// `packets` is the Mac's count, and the source's numbers begin at 100. For
+    /// so long nothing of the source had come when the report did.
+    private func take(_ tail: inout TailLoss, packets: UInt32, lowest: UInt32 = 100, highest: UInt32?,
+                      silent: UInt64 = 500, at time: UInt64) {
         let report = SenderReport(source: source, middleTime: 0, timeStamp: 0, packets: packets, contentBytes: 0)
-        tail.take(report, highest.map { Reception.Numbers(lowest: lowest, highest: $0) }, at: time * Self.ms)
+        let last = (max(time, silent) - silent) * Self.ms
+        tail.take(report, highest.map { Reception.Numbers(lowest: lowest, highest: $0) }, lastArrival: last,
+                  at: time * Self.ms)
     }
 
     /// The next packet of the source.
@@ -173,6 +177,78 @@ final class KeyPictureRequestsTests: XCTestCase {
         XCTAssertNil(tail.deadline)
         take(&tail, packets: 23, highest: 119, at: 2_000)
         XCTAssertTrue(tail.expire(at: 2_200 * Self.ms))
+    }
+
+    /// The packets come more than 200 ms behind the report that has counted
+    /// them. The first of them has the very next number, and proves nothing: a
+    /// report in a silence has said less. The next loss of as many is told, with
+    /// a right report between the two and without.
+    func testAReportThatIsFarAheadOfItsPackets() {
+        for isRightBetween in [false, true] {
+            var tail = TailLoss(limits: .standard)
+            take(&tail, packets: 10, highest: 109, at: 500)
+            take(&tail, packets: 14, highest: 109, at: 1_000)
+            XCTAssertTrue(tail.expire(at: 1_200 * Self.ms))
+            hear(&tail, highest: 110)
+            // One from further back, or one that came twice.
+            hear(&tail, highest: 110)
+            for number in 111...113 as ClosedRange<UInt32> { hear(&tail, highest: number) }
+            if isRightBetween {
+                take(&tail, packets: 14, highest: 113, at: 2_000)
+                XCTAssertNil(tail.deadline)
+            }
+            take(&tail, packets: 18, highest: 113, at: 3_000)
+            XCTAssertTrue(tail.expire(at: 3_200 * Self.ms), "\(isRightBetween)")
+        }
+    }
+
+    /// The same before any report was right: then the difference is believed,
+    /// and falls with the next report in a silence.
+    func testTheDifferenceFallsAgain() {
+        var tail = TailLoss(limits: .standard)
+        take(&tail, packets: 14, highest: 109, at: 1_000)
+        XCTAssertTrue(tail.expire(at: 1_200 * Self.ms))
+        for number in 110...113 as ClosedRange<UInt32> { hear(&tail, highest: number) }
+        take(&tail, packets: 14, highest: 113, at: 2_000)
+        XCTAssertNil(tail.deadline)
+        take(&tail, packets: 18, highest: 113, at: 3_000)
+        XCTAssertTrue(tail.expire(at: 3_200 * Self.ms))
+
+        // And when nothing had come of the source.
+        tail = TailLoss(limits: .standard)
+        take(&tail, packets: 4, highest: nil, at: 1_000)
+        XCTAssertTrue(tail.expire(at: 1_200 * Self.ms))
+        for number in 100...103 as ClosedRange<UInt32> { hear(&tail, highest: number) }
+        take(&tail, packets: 4, highest: 103, at: 2_000)
+        XCTAssertNil(tail.deadline)
+        take(&tail, packets: 8, highest: 103, at: 3_000)
+        XCTAssertTrue(tail.expire(at: 3_200 * Self.ms))
+    }
+
+    /// The first packets of all were lost, and that is known. A report between
+    /// packets says less than it should when some of them overtook it, and
+    /// that is not believed. When one in a silence says less all the same, what
+    /// is right is learned again.
+    func testAReportThatSaysTooLittle() {
+        var tail = TailLoss(limits: .standard)
+        take(&tail, packets: 13, highest: 109, at: 1_000)
+        XCTAssertTrue(tail.expire(at: 1_200 * Self.ms))
+        hear(&tail, highest: 110)
+        take(&tail, packets: 20, highest: 119, silent: 10, at: 2_000)
+        take(&tail, packets: 23, highest: 119, at: 3_000)
+        XCTAssertNil(tail.deadline, "a report among packets")
+
+        take(&tail, packets: 30, highest: 129, at: 4_000)
+        XCTAssertNil(tail.deadline)
+        var told = 0
+        for round in 0..<6 as Range<UInt32> {
+            let time = 5_000 + UInt64(round) * 1_000
+            hear(&tail, highest: 130 + 10 * round)
+            take(&tail, packets: 34 + 10 * round, highest: 130 + 10 * round, at: time)
+            if tail.expire(at: (time + 200) * Self.ms) { told += 1 }
+            hear(&tail, highest: 131 + 10 * round)
+        }
+        XCTAssertEqual(told, 2)
     }
 
     /// Two reports in a row that lack as many packets at the end say the same

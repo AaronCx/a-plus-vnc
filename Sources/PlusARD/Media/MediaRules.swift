@@ -534,7 +534,8 @@ struct MediaRules {
             if let name = report.about, index == rounds.count - 1 || names[channel] == nil { names[channel] = name }
             if channel == .picture, index == rounds.count - 1 {
                 rounds[index].reporter = report.source
-                rounds[index].tail.take(report, receptions.picture.numbers(of: report.source), at: arrival)
+                rounds[index].tail.take(report, receptions.picture.numbers(of: report.source),
+                                        lastArrival: receptions.picture.lastArrival(of: report.source), at: arrival)
             }
         }
     }
