@@ -614,14 +614,15 @@ final class MediaDirectorTests: XCTestCase {
         XCTAssertEqual(offers(bench.announce(Self.ports)), 0)
     }
 
-    /// It wakes with another size, and the ports are behind the layout.
+    /// It wakes with another size, and the ports are behind the layout, in the
+    /// same update.
     func testADisplayThatWakesWithAnotherSize() {
         let bench = Bench()
         bench.show()
         _ = bench.notice(5)
         XCTAssertEqual(offers(bench.layout((1_000, 600))), 0)
         _ = bench.notice(6)
-        XCTAssertEqual(offers(bench.layout((1_000, 600))), 1)
+        XCTAssertEqual(offers(bench.layout((1_000, 600)) + bench.announce(Self.ports)), 1)
         XCTAssertEqual(offers(bench.announce(Self.ports)), 0)
         // The layout came while it slept, and nothing after that.
         _ = bench.hear(.firstPicture)
@@ -630,6 +631,57 @@ final class MediaDirectorTests: XCTestCase {
         _ = bench.layout((900, 600))
         _ = bench.notice(6)
         XCTAssertEqual(offers(bench.fire(Self.waking)), 1)
+    }
+
+    /// The Mac has its media still to end, and a layout with another size comes
+    /// before that. An offer for it would end with them, so it waits for the
+    /// Mac's word, or for the end of row 106.
+    func testALayoutBeforeTheMacHasEndedItsMedia() {
+        for hasWord in [true, false] {
+            let bench = Bench()
+            bench.show()
+            _ = bench.notice(5)
+            _ = bench.notice(6)
+            bench.now += Self.second / 4
+            XCTAssertEqual(offers(bench.layout((1_000, 600))), 0, "\(hasWord)")
+            bench.now += Self.second
+            let offer = hasWord ? bench.layout((1_000, 600)) + bench.announce(Self.ports) : bench.fire(Self.waking)
+            XCTAssertEqual(offers(offer), 1, "\(hasWord)")
+            XCTAssertTrue(notes(offer).contains { $0.hasSuffix("for 2000x1200") }, "\(hasWord), \(notes(offer))")
+            _ = bench.hear(.firstPicture)
+            bench.now += 5 * Self.second
+            XCTAssertEqual(offers(bench.fire(Self.waking) + bench.layout((1_000, 600))), 0, "\(hasWord)")
+            // A later one is acted on at once, as ever.
+            XCTAssertEqual(offers(bench.layout((900, 600))), 1, "\(hasWord)")
+        }
+    }
+
+    /// The display was dark when the connection began, and nothing said so. It
+    /// wakes while the decoder is asked for, and the offer waits all the same.
+    func testADisplayThatWakesAndWasNeverSaidToSleep() {
+        let bench = Bench()
+        bench.start()
+        _ = bench.session.pictureShown(bench.context)
+        _ = bench.notice(6)
+        XCTAssertEqual(offers(bench.hear(.probed(.yes))), 0)
+        // A second notice does not make the wait longer.
+        XCTAssertEqual(words(bench.notice(6)), [])
+        _ = bench.fire(Self.waking)
+        XCTAssertEqual(offers(bench.hear(.probed(.yes))), 1)
+    }
+
+    /// It wakes before there was any offer, and a layout follows: there is no
+    /// media that the Mac could end, so the first offer goes out, and with that
+    /// the waking is over.
+    func testTheFirstOfferToADisplayThatHasJustWoken() {
+        let bench = Bench()
+        bench.start()
+        _ = bench.session.pictureShown(bench.context)
+        _ = bench.notice(6)
+        _ = bench.layout((1_440, 900))
+        XCTAssertEqual(offers(bench.hear(.probed(.yes))), 1)
+        XCTAssertEqual(offers(bench.layout((1_000, 600))), 0, "it waits for the picture of the first")
+        XCTAssertEqual(offers(bench.hear(.firstPicture)), 1)
     }
 
     /// It falls asleep again before the round is done, or with an offer under
@@ -687,7 +739,8 @@ final class MediaDirectorTests: XCTestCase {
         bench.now += Self.second
         XCTAssertEqual(offers(bench.fire(MediaDirector.Timer.nextRound)), 0, "asleep")
         _ = bench.notice(6)
-        XCTAssertEqual(offers(bench.layout((1_440, 900))), 1, "it was owed one")
+        XCTAssertEqual(offers(bench.layout((1_440, 900))), 0, "the Mac has not spoken")
+        XCTAssertEqual(offers(bench.fire(Self.waking)), 1, "it was owed one")
         for number in 0..<8 {
             _ = bench.hear(.firstPicture)
             bench.now += Self.second
@@ -708,7 +761,7 @@ final class MediaDirectorTests: XCTestCase {
         _ = bench.notice(5)
         XCTAssertEqual(offers(bench.fire(StandardSession.Timer.displayAnswer)), 0)
         _ = bench.notice(6)
-        XCTAssertEqual(offers(bench.layout(sizes.0, sizes.1, current: 2)), 1)
+        XCTAssertEqual(offers(bench.layout(sizes.0, sizes.1, current: 2) + bench.announce(Self.ports)), 1)
         XCTAssertEqual(bench.director.stage, .showing)
 
         // An offer is without its picture, and the answer is still to come.

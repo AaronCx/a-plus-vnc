@@ -282,6 +282,8 @@ final class MediaDirector {
         if case .ports = said {
             guard mayWaitForOffer, stage == .offered || stage == .showing else { return [] }
             waitsForOffer = true
+            // What it had to end on waking is over.
+            if rest == .waking { rest = .none }
             return follow(context)
         }
         guard let receiver else { return [] }
@@ -327,8 +329,10 @@ final class MediaDirector {
 
     /// Video of the display in the newest layout (27).
     private func follow(_ context: SessionContext) -> [SessionEffect] {
-        // Not before it is awake: then this comes again, whatever follows.
-        guard rest != .asleep else { return [] }
+        // Not before it is awake, and has said that it waits for an offer: one
+        // that goes out sooner ends with the media that the Mac still has to
+        // end. This comes again then, or with the end of row 106.
+        guard rest == .none else { return [] }
         hasLayoutWaiting = false
         guard let wanted = videoSize else { return displayStays(context) }
         // The same size says nothing: with its display the Mac ends its video.
