@@ -6837,15 +6837,18 @@ What our client does: [our choice]
    out, and what an offer under way waits for stands still. The last picture
    stays on the screen. This has no end of its own, because the Mac goes on
    giving signs of life.
-2. From the notice 6 on it waits for the Mac's word. A layout with another size
-   or display is one like any other. An announcement of the ports is taken for
-   the Mac's word that it waits, and gets an offer for the size there is.
+2. From the notice 6 on it waits for the Mac's word. An announcement of the
+   ports is taken for that: the Mac has ended its media and waits. It gets an
+   offer for the size and the display of the newest layout, also when they are
+   those of before. A layout alone gets none, whatever is in it: an offer that
+   goes out before the Mac has ended its media would end with them.
 3. That holds once for each notice 6. At any other time the ports say nothing
    (section 20.1), so a Mac that repeats them gets no offer after offer. These
    offers count for row 70 of section 32 like others.
-4. When neither has come within 3 seconds (row 106), the display is taken to
-   have stayed. The waits begin again, a key picture is asked for if one is
-   needed, and the ports still count if they come late.
+4. When the ports have not come within 3 seconds (row 106), the display is taken
+   to have stayed. The waits begin again, a key picture is asked for if one is
+   needed, and a layout with another size or display that came meanwhile gets its
+   offer. The ports still count if they come late.
 5. A notice 5 before the round is done begins again at 1. When the display
    sleeps before the first offer, the session stays Standard, and the offer goes
    out when it is awake. Whether a Mac answers one while its display sleeps has
@@ -7871,7 +7874,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 103 | a gap in the network: nothing from the Mac, on either flow or the main connection (section 29.4) | 55 seconds behind the 5 of silence, so a minute. The keep-alive of rfb.md, section 19, row 35, ends sooner whatever has no network | fall back |
 | 104 | the video has just been away: nothing of it was heard for so long, up to now or to less than the same time ago (section 29.5) | 10 seconds | not an error: the end of the main connection then is the way back, whoever ended it |
 | 105 | from the first offer on, the client's word on the main connection (section 29.5) | every 20 seconds: twice at least in the 59 after which a Mac hung up | |
-| 106 | from the notice that the Mac's display is awake to a layout or its ports (section 27) | 3 seconds; they took 1.3 to 1.5 | the display is taken to have stayed |
+| 106 | from the notice that the Mac's display is awake to its ports (section 27) | 3 seconds; they took 1.3 to 1.5 | the display is taken to have stayed |
 
 Row 65 in figures: key pictures of strips of 3840 by 540, made by Apple's
 encoder from a busy pattern with no rate limit, took about 330 KB; those of
