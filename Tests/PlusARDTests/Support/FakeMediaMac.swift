@@ -101,9 +101,16 @@ struct MediaMac {
     }
 
     struct Datagram: Sendable {
-        var flow: MediaChannel
-        var bytes: [UInt8]
-        var label: Label
+        let flow: MediaChannel
+        let label: Label
+        /// Protected only when somebody reads it: of the minutes in which a
+        /// client is away nearly everything is lost.
+        private let make: @Sendable () -> [UInt8]
+        var bytes: [UInt8] { make() }
+
+        init(flow: MediaChannel, bytes: @autoclosure @escaping @Sendable () -> [UInt8], label: Label) {
+            (self.flow, self.label, make) = (flow, label, bytes)
+        }
     }
 
     /// One picture that was sent.
@@ -373,30 +380,31 @@ struct MediaMac {
                                     isKey: sent.isKey)
             let bytes = media(content, type: 100, from: firstSource &+ UInt32(place), sent.timeStamp,
                               isLast: index == contents.count - 1, on: .picture, counts: place == 0)
-            return Datagram(flow: .picture, bytes: bytes, label: label)
+            return Datagram(flow: .picture, bytes: bytes(), label: label)
         }
     }
 
     private mutating func sound(at time: UInt64) -> Datagram {
         let stamp = UInt32(truncatingIfNeeded: (time - begin) / Self.soundStep * 960)
-        return Datagram(flow: .sound, bytes: media([1, 2, 3, 4], type: 101, from: soundSource, stamp, isLast: false,
-                                                   on: .sound, counts: true), label: .sound)
+        let bytes = media([1, 2, 3, 4], type: 101, from: soundSource, stamp, isLast: false, on: .sound, counts: true)
+        return Datagram(flow: .sound, bytes: bytes(), label: .sound)
     }
 
     private mutating func media(_ content: [UInt8], type: UInt8, from source: UInt32, _ timeStamp: UInt32,
-                                isLast: Bool, on flow: MediaChannel, counts: Bool) -> [UInt8] {
+                                isLast: Bool, on flow: MediaChannel, counts: Bool) -> @Sendable () -> [UInt8] {
         // A source begins anywhere in its first round.
         let place = sequences[source] ?? random.next() % 0xfff0
         sequences[source] = place + 1
         var header = PacketMaker.header(source: source, sequence: UInt16(truncatingIfNeeded: place), time: timeStamp)
         header[1] = type | (isLast ? 0x80 : 0)
-        let packet = makers[flow].media(header, content, rollover: UInt32(place >> 16))
         if counts {
             sentPackets[flow] += 1
-            // The whole packets, and not the payload alone (26.5).
-            sentBytes[flow] &+= UInt32(packet.count)
+            // The whole packets with their tags, and not the payload alone
+            // (26.5).
+            sentBytes[flow] &+= UInt32(header.count + content.count + 10)
         }
-        return packet
+        let (maker, head) = (makers[flow], header)
+        return { maker.media(head, content, rollover: UInt32(place >> 16)) }
     }
 
     /// A sender report with one block, which names the client, and an empty
@@ -410,8 +418,8 @@ struct MediaMac {
         bytes += PacketMaker.bytes(UInt64(clientNames[flow]), 4) + [UInt8](repeating: 0, count: 20)
         bytes += [0x81, 202, 0, 2] + source + [1, 0, 0, 0]
         defer { if flow == .sound { reportNumber += 1 } }
-        return Datagram(flow: flow, bytes: makers[flow].report(bytes, number: reportNumber),
-                        label: .report(Int(reportNumber)))
+        let (maker, plain, number) = (makers[flow], bytes, reportNumber)
+        return Datagram(flow: flow, bytes: maker.report(plain, number: number), label: .report(Int(number)))
     }
 
     // MARK: What it hears

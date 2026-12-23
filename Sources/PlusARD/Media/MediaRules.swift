@@ -63,6 +63,10 @@ struct MediaCounts: Equatable, Sendable {
 /// come, and carries out the actions in their order. So minutes of a session
 /// can be tried in a second.
 ///
+/// Two times come in, and they are never mixed (29.4). A packet's arrival, and
+/// until when all that has come is read, say what is lost. `now`, which every
+/// call brings, says how long something has been waited for.
+///
 /// All of it comes from a network on which anybody can send, and from a Mac
 /// that may be hostile: whatever is kept has its bound in `ARDLimits`.
 struct MediaRules {
@@ -129,15 +133,13 @@ struct MediaRules {
     /// to.
     private let strangers: PerChannel<UInt32>
 
-    /// Never earlier than before.
+    /// What the clock said last, and never earlier than before.
     private var time: UInt64
-    /// The clock of 29.4's waits. It leaves out what row 93 leaves out, and
-    /// goes from pass to pass and not from packet to packet: what waited in
-    /// the sockets during a pause has the times of the pause, and is read in
-    /// a moment.
+    /// The clock of 29.4's waits. It leaves out what row 93 leaves out.
     private var attended: UInt64 = 0
-    /// The last pass, and what that clock said then.
-    private var lastPass: (time: UInt64, attended: UInt64)
+    /// Since when there has always been something left to read, on the same
+    /// clock.
+    private var behindSince: UInt64?
 
     /// The set of keys in use, and behind it a new one of which nothing has
     /// been shown yet (row 59).
@@ -160,8 +162,8 @@ struct MediaRules {
     /// next key strip.
     private var isChainBroken = false
     /// The decoder is in trouble, and it may be about what was before the
-    /// last key strip. So long is waited for a picture that says so.
-    private var doubtUntil: UInt64?
+    /// last key strip. So much is left of the wait for a picture that says so.
+    private var doubtLeft: UInt64?
     private var given: [Given] = []
     private var lastGiven = 0
     /// The numbers of the last key picture, and of the first picture that
@@ -172,10 +174,11 @@ struct MediaRules {
 
     /// Row 68's clock: it stands still while no packet of the picture comes.
     private var motion: UInt64 = 0
+    /// When the last one was read, on the clock of `attended`.
     private var lastPicturePacket: UInt64?
     /// Since when something has been missing and no picture was shown, on that
-    /// clock and on the one of the waits.
-    private var troubledSince: (motion: UInt64, attended: UInt64)?
+    /// clock.
+    private var troubledSince: UInt64?
 
     /// The ends of 29.4's waits, on the clock of `attended`.
     private var answerDue: UInt64?
@@ -197,7 +200,6 @@ struct MediaRules {
         self.name = name
         self.strangers = strangers
         time = now
-        lastPass = (now, 0)
         reportNumbers = PerChannel { _ in ReportNumbers(limits: limits) }
         receptions = PerChannel { Reception(clockRate: $0.clockRate, limits: limits) }
         requests = KeyPictureRequests(limits: limits)
@@ -318,7 +320,7 @@ struct MediaRules {
     /// When `pass` has something to do, if nothing comes until then.
     var deadline: UInt64? {
         guard !isOver else { return nil }
-        var first = doubtUntil ?? .max
+        var first = doubtLeft.map { MediaOrder.later(time, by: min($0, doubtGap)) } ?? .max
         for round in rounds { first = min(first, round.assembler.deadline ?? .max) }
         if let newest = rounds.last {
             first = min(first, newest.tail.deadline ?? .max)
@@ -332,26 +334,24 @@ struct MediaRules {
         }
         // More than row 93's gap would not count in full.
         if let due = waits.map(\.due).min() {
-            first = min(first, MediaOrder.later(max(time, lastPass.time),
-                                                by: min(due - min(due, attended), limits.unattendedGap)))
+            first = min(first, MediaOrder.later(time, by: min(due - min(due, attended), limits.unattendedGap)))
         }
         return first == .max ? nil : first
     }
 
-    /// Does what is due at `now`, up to which everything that came has been
-    /// read. `clock` is the time it is: later, while packets are left in a
-    /// socket.
-    mutating func pass(to now: UInt64, at clock: UInt64, _ actions: inout [Action]) {
+    /// Does what is due at `now`. Until `read`, nothing that has come is left
+    /// unread.
+    mutating func pass(at now: UInt64, readUntil read: UInt64, _ actions: inout [Action]) {
         guard !isOver else { return }
         advance(to: now)
-        attend(to: clock)
-        lastPass = (max(lastPass.time, clock), attended)
         for number in rounds.map(\.number) {
             guard let index = rounds.firstIndex(where: { $0.number == number }) else { continue }
-            work(rounds[index].assembler.expire(at: now), of: number, &actions)
+            work(rounds[index].assembler.expire(at: read), of: number, &actions)
         }
-        if let newest = rounds.indices.last, rounds[newest].tail.expire(at: now) { rounds[newest].hasLostTail = true }
-        if let doubtUntil, now >= doubtUntil { breakChain() }
+        if let newest = rounds.indices.last, rounds[newest].tail.expire(at: read) { rounds[newest].hasLostTail = true }
+        // What seems to be missing may be in the rest.
+        guard !isFarBehind(read) else { return }
+        if doubtLeft == 0 { breakChain() }
         // Row 97: from here on, or from the last packet of an answer.
         let due = keyPictureDue ?? MediaOrder.later(attended, by: limits.keyPictureWait)
         keyPictureDue = needsKeyPicture ? due : nil
@@ -363,13 +363,28 @@ struct MediaRules {
     }
 
     private mutating func advance(to now: UInt64) {
-        time = max(time, now)
-        attend(to: now)
+        guard now > time else { return }
+        let gap = now - time
+        attended += min(gap, limits.unattendedGap)
+        if let left = doubtLeft { doubtLeft = left - min(left, gap, doubtGap) }
+        time = now
     }
 
-    private mutating func attend(to now: UInt64) {
-        guard now > lastPass.time else { return }
-        attended = max(attended, lastPass.attended + min(now - lastPass.time, limits.unattendedGap))
+    /// Row 94: so much of a gap counts. Row 93's second is more than all of
+    /// that wait.
+    private var doubtGap: UInt64 { limits.decoderDoubtWait / 4 }
+
+    /// Whether packets from before a pause are still being read. A receiver
+    /// that is too slow for the stream is always behind, and that is no reason
+    /// to do nothing for ever.
+    private mutating func isFarBehind(_ read: UInt64) -> Bool {
+        guard MediaOrder.later(read, by: limits.silentLineWait) < time else {
+            behindSince = nil
+            return false
+        }
+        let since = behindSince ?? attended
+        behindSince = since
+        return attended - since < limits.unattendedGap
     }
 
     /// What is being waited for, and what it means when it does not come
@@ -429,12 +444,13 @@ struct MediaRules {
 
     // MARK: Datagrams
 
-    /// A datagram has come. The caller lets `pass` follow behind the last one
-    /// of those that came together.
-    mutating func receive(_ packet: FlowPacket, on channel: MediaChannel, _ actions: inout [Action]) {
+    /// A datagram has been read, some time after its arrival. The caller lets
+    /// `pass` follow behind the last one of those that were read together.
+    mutating func receive(_ packet: FlowPacket, on channel: MediaChannel, at now: UInt64,
+                          _ actions: inout [Action]) {
         // Without keys nothing can be believed, not even that it counts.
         guard !isOver, !rounds.isEmpty else { return }
-        advance(to: packet.arrival)
+        advance(to: now)
         var bytes = packet.bytes
         let kind = bytes.withUnsafeBytes { MediaDatagram($0, flow: channel.payloadType, limits: limits) }
         guard let kind, kind == .report || channel == .picture || bytes.count <= limits.soundPacketBytes else {
@@ -535,8 +551,8 @@ struct MediaRules {
             counted.soundPackets += 1
             return
         }
-        if let last = lastPicturePacket, arrival > last { motion += min(arrival - last, limits.troubleGap) }
-        lastPicturePacket = max(lastPicturePacket ?? 0, arrival)
+        motion += min(attended - (lastPicturePacket ?? attended), limits.troubleGap)
+        lastPicturePacket = attended
         if index == rounds.count - 1 {
             let source = packet.header.source
             rounds[index].tail.heard(source, receptions.picture.numbers(of: source))
@@ -594,7 +610,7 @@ struct MediaRules {
             }
             if isChainBroken { firstGood = lastGiven }
             isChainBroken = false
-            doubtUntil = nil
+            doubtLeft = nil
             lastKey = lastGiven
             isKeyShown = false
         }
@@ -615,7 +631,7 @@ struct MediaRules {
         troubledSince = nil
         if picture.number >= lastKey {
             isKeyShown = true
-            doubtUntil = nil
+            doubtLeft = nil
         }
         guard let newest = rounds.last, picture.round == newest.number, !newest.isShown else {
             return .show(isFirst: false)
@@ -640,11 +656,11 @@ struct MediaRules {
         // picture from the last key picture on is out, they can be from
         // before that one, and all is well again.
         guard !isKeyShown else { return breakChain() }
-        doubtUntil = doubtUntil ?? MediaOrder.later(time, by: limits.decoderDoubtWait)
+        doubtLeft = doubtLeft ?? limits.decoderDoubtWait
     }
 
     private mutating func breakChain() {
-        doubtUntil = nil
+        doubtLeft = nil
         isChainBroken = true
     }
 
@@ -662,12 +678,9 @@ struct MediaRules {
     /// and cannot be decoded is the decoder's to tell, and sooner. Before the
     /// first picture of a size, 29.4's own wait holds.
     private mutating func lookForTrouble(_ actions: inout [Action]) {
-        if needsKeyPicture { troubledSince = troubledSince ?? (motion, attended) }
+        if needsKeyPicture { troubledSince = troubledSince ?? motion }
         guard let troubledSince, !isDisplayChanging, rounds.last?.isShown == true else { return }
-        // What waited during a pause moves on the first clock alone.
-        if min(motion - troubledSince.motion, attended - troubledSince.attended) >= limits.noPictureWait {
-            fail(.stopped, &actions)
-        }
+        if motion - troubledSince >= limits.noPictureWait { fail(.stopped, &actions) }
     }
 
     /// Without a network a request goes no sooner than the next report.

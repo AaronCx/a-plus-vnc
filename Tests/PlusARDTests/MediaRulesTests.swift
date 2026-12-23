@@ -815,9 +815,9 @@ final class MediaRulesTests: XCTestCase {
         run.rules.displayChanges(true, at: run.now)
         run.rules.answered(at: run.now)
         for (_, datagram) in run.mac.send(until: run.now + Self.second) {
-            run.rules.receive(FlowPacket(bytes: datagram.bytes, arrival: run.now), on: datagram.flow, &actions)
+            run.rules.receive(FlowPacket(bytes: datagram.bytes, arrival: run.now), on: datagram.flow, at: run.now, &actions)
         }
-        run.rules.pass(to: run.now + 60 * Self.second, at: run.now + 60 * Self.second, &actions)
+        run.rules.pass(at: run.now + 60 * Self.second, readUntil: run.now + 60 * Self.second, &actions)
         run.rules.fail(.stopped, &actions)
         XCTAssertEqual(actions.count, 0)
         XCTAssertNil(run.rules.deadline)
@@ -898,7 +898,7 @@ final class MediaRulesTests: XCTestCase {
             let sender = PacketMaker.bytes(UInt64(flow == .picture ? source : run.mac.soundSource), 4)
             let bytes = old[flow].report([0x80, 200, 0, 6] + sender + [UInt8](repeating: 0, count: 20), number: number)
             let before = run.rules.counts
-            run.act { $0.rules.receive(FlowPacket(bytes: bytes, arrival: $0.now), on: flow, &$1) }
+            run.act { $0.rules.receive(FlowPacket(bytes: bytes, arrival: $0.now), on: flow, at: run.now, &$1) }
             let after = run.rules.counts
             XCTAssertEqual(after.reports + after.refused, before.reports + before.refused + 1)
             return after.reports > before.reports
@@ -1062,7 +1062,7 @@ final class MediaRulesTests: XCTestCase {
             // Its keys are gone: nobody will send anything under them.
             let refused = run.rules.counts.refused
             let bytes = replaced.report([0x80, 200, 0, 6] + [UInt8](repeating: 1, count: 24), number: 1)
-            run.act { $0.rules.receive(FlowPacket(bytes: bytes, arrival: $0.now), on: .picture, &$1) }
+            run.act { $0.rules.receive(FlowPacket(bytes: bytes, arrival: $0.now), on: .picture, at: run.now, &$1) }
             XCTAssertEqual(run.rules.counts.refused, refused + 1)
         }
         run.run(until: 6 * Self.second)
@@ -1166,7 +1166,7 @@ final class MediaRulesTests: XCTestCase {
                 let sent = bytes
                 run.at(UInt64(step) * 7 * Self.ms) { run in
                     run.act { run, actions in
-                        run.rules.receive(FlowPacket(bytes: sent, arrival: run.now), on: flow, &actions)
+                        run.rules.receive(FlowPacket(bytes: sent, arrival: run.now), on: flow, at: run.now, &actions)
                     }
                 }
             }
@@ -1192,7 +1192,7 @@ final class MediaRulesTests: XCTestCase {
                 .media(header, [UInt8](repeating: 0x5a, count: bytes - 22), rollover: 0)
             XCTAssertEqual(packet.count, bytes)
             let before = run.rules.counts
-            run.act { $0.rules.receive(FlowPacket(bytes: packet, arrival: $0.now), on: flow, &$1) }
+            run.act { $0.rules.receive(FlowPacket(bytes: packet, arrival: $0.now), on: flow, at: run.now, &$1) }
             XCTAssertEqual(run.rules.counts.packets - before.packets, isTaken ? 1 : 0, "\(flow) \(bytes)")
             XCTAssertEqual(run.rules.counts.refused - before.refused, isTaken ? 0 : 1, "\(flow) \(bytes)")
         }
