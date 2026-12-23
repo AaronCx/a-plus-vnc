@@ -29,8 +29,9 @@ import RemoteCore
 ///
 /// With a `MediaDirector` the session offers video once it shows a picture,
 /// and ends when video does (29.5). From the first offer on the watchdog and
-/// row 41 rest, because no rectangle comes any more; everything else goes on
-/// as before.
+/// row 41 rest, because no rectangle comes any more, and the client says
+/// something now and then, because it has nothing else to say (row 105);
+/// everything else goes on as before.
 final class StandardSession: SessionDriver {
     enum Timer {
         static let firstLayout = 1
@@ -44,6 +45,7 @@ final class StandardSession: SessionDriver {
         static let mainAloneAnswer = 9
         static let sizeAnswer = 10
         static let nextSize = 11
+        static let word = 12
         // From 21 on they are the director's.
     }
 
@@ -131,7 +133,9 @@ final class StandardSession: SessionDriver {
         guard let director else { return [] }
         let hadOffered = director.hasOffered
         var effects = body(director)
-        if director.hasOffered, !hadOffered, watching {
+        guard director.hasOffered, !hadOffered else { return effects }
+        effects.append(.timer(Timer.word, afterNanoseconds: limits.clientWordSpacing))
+        if watching {
             watching = false
             effects.append(.cancelTimer(Timer.watchdog))
         }
@@ -274,6 +278,14 @@ final class StandardSession: SessionDriver {
             // Once more, and the count goes on (11.3).
             watchResent = true
             return arm(context, automatic: true) + [.timer(Timer.watchdog, afterNanoseconds: limits.armWatchdog)]
+        case Timer.word:
+            // Row 105. What it asks for the Mac does by itself (11.2), and no
+            // rectangle comes during video (19.1).
+            let size = context.framebufferSize
+            return [.send(ClientMessage.framebufferUpdateRequest(incremental: true, x: 0, y: 0,
+                                                                 width: UInt16(clamping: size.width),
+                                                                 height: UInt16(clamping: size.height))),
+                    .timer(Timer.word, afterNanoseconds: limits.clientWordSpacing)]
         case MediaDirector.Timer.nextRound:
             return direct(context) { $0.nextRoundIsDue(context) }
         default:

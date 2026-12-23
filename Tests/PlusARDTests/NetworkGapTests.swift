@@ -186,6 +186,21 @@ final class NetworkGapTests: XCTestCase {
         }
     }
 
+    // MARK: Our own word
+
+    /// Row 105: nobody types, and the client says something all the same. The
+    /// Mac takes it for what it is, and the video goes on.
+    func testTheClientSaysSomethingDuringVideo() {
+        let session = VideoSession(limits: Self.limits { $0.clientWordSpacing = 50_000_000 })
+        session.connectWithVideo()
+        let before = session.mac.seen.count
+        session.wait { $0.mac.seen.count >= before + 5 }
+        XCTAssertEqual(Set(session.mac.seen[before...]), [[3, 1, 0, 0, 0, 0, 0, 64, 0, 64]])
+        session.watch(20)
+        XCTAssertEqual(session.shared.connections, 1)
+        session.finish()
+    }
+
     // MARK: The Mac's word, late
 
     /// A refusal took a real Mac up to 4 seconds. It is still heard as one, and
