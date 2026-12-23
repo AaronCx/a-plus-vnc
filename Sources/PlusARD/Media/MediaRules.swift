@@ -228,6 +228,10 @@ struct MediaRules {
     mutating func begin(_ round: MediaReceiver.Round, at now: UInt64, _ actions: inout [Action]) {
         guard !isOver else { return round.wipe() }
         advance(to: now)
+        // Behind an offer the silence begins anew, however long there was no
+        // video before it, and with it what the main connection says of it.
+        startSilence()
+        signs.offerLeaves()
         // The decoder has been told of the last one's size, and can take no
         // further one before a picture of it: row 59.
         if let newest = rounds.last, newest.hasBegun, !newest.isShown {

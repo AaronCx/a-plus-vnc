@@ -41,6 +41,13 @@ struct LifeSigns {
         provedAt = nil
     }
 
+    /// Another offer leaves. The signs before it, when no video was due, say
+    /// nothing about a silence behind it.
+    mutating func offerLeaves() {
+        count = 0
+        provedAt = nil
+    }
+
     /// Something has come on the main connection. Returns whether it counts.
     mutating func came(at now: UInt64) -> Bool {
         guard let last, now >= MediaOrder.later(last, by: limits.lifeSignSpacing) else { return false }
