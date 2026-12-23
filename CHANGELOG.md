@@ -14,18 +14,19 @@ listed here.
   it did.
 - `PlusARD`: `PlusARDConfiguration.highPerformance`, off by default, for
   Apple's High Performance mode: the Mac's screen as video over UDP. The
-  session begins in Standard mode and goes over when the first whole picture
-  of the video is there. When the Mac refuses, or video does not start, stops
-  or cannot be read, the client goes back to Standard mode by itself. Once it
-  has offered video it does so with a new connection, for which it goes on
-  trying for about 45 seconds while the Mac cannot be reached. Video that had
-  been on the screen for a minute and stopped is offered again. Time in which
-  the app did not run is no reason to end it. What the client proposes to the
-  Mac it makes itself, from fixed numbers and random identifiers; nothing in it
-  tells the device, its system, the program or the time. Sound is not played.
-  All this was seen with one real Mac only in part, and not yet with the
-  package's own proposals: the README, "High Performance", says how far it goes
-  (`docs/protocol/ard.md` 20.6, 29.4 and 29.5).
+  session begins in Standard mode and goes over when the first whole picture of
+  the video is there. When the Mac refuses, or video does not start, stops or
+  cannot be read, the client goes back to Standard mode by itself. Once it has
+  offered video it does so with a new connection, for which it goes on trying
+  for about 45 seconds while the Mac cannot be reached. Video that had been on
+  the screen for a minute and stopped is offered again. Time in which the app
+  did not run is no reason to end it, and neither is a gap in the network: the
+  session waits with its last picture for as long as the main connection lasts.
+  What the client proposes to the Mac it makes itself, from fixed numbers and
+  random identifiers; nothing in it tells the device, its system, the program
+  or the time. Sound is not played. It has run for minutes with one real Mac,
+  on one network, and never yet on a phone: the README, "High Performance",
+  says how far that goes (`docs/protocol/ard.md` 20.6, 29.4, 29.5 and 33.16).
 - `RemoteCore`: `RemoteSessionMode.videoFailure`, a
   `RemoteSessionMode.VideoFailure`, says why a session shows no video although
   it was asked for, beside the sentence in `notice`. The new parameter of the
@@ -35,6 +36,11 @@ listed here.
   and no `framebufferUpdateDidEnd(source:)` before that connection has drawn
   something, so that the last picture stays. A sink that shows no video never
   sees it.
+- `PlusRFB` and `PlusARD`: a new connection to a Mac begins 1.2 seconds after
+  the last session with it at the earliest, where it was 1 second. A Mac was
+  seen to need up to a second to clean up after a session with video, and to
+  refuse everybody for 15 seconds when the next connection came during that
+  (`docs/protocol/ard.md` 33.16).
 - `PlusRFB` and `PlusARD`: a network that breaks during the login is reported as
   such, with the category `connection`. It was taken for a close by the host,
   and so for a refused account or password.
