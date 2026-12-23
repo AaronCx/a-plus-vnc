@@ -448,7 +448,7 @@ final class BackendCoreTests: XCTestCase {
     }
 
     /// By the real clock, with what a session has as its limit.
-    func testTheRestIsASecond() {
+    func testTheRestByTheRealClock() {
         let rest = RFBOptions.standard.limits.macRestMilliseconds
         let (first, heard, _) = session(port: 6010, rest: rest)
         first.connect()
@@ -458,7 +458,7 @@ final class BackendCoreTests: XCTestCase {
         let (second, recorder, queue) = session(port: 6010, rest: rest)
         second.connect()
         wait { recorder.lines.contains("state connected") }
-        XCTAssertGreaterThanOrEqual(queue.asked.first?.timeIntervalSince(ended) ?? 0, 0.999)
+        XCTAssertGreaterThanOrEqual(queue.asked.first?.timeIntervalSince(ended) ?? 0, 1.199)
         second.disconnect()
     }
 

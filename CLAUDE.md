@@ -114,7 +114,7 @@ source of the package reads a system pasteboard.
 | 29.2, 29.5 (a network that breaks inside the login is no word of the Mac's) | `Sources/PlusRFB/Session/ConnectionOpening.swift`: `streamBroke`; `Sources/PlusRFB/Session/RFBLink.swift`: `meaning(of:)` |
 | 29.5 (black surfaces of the new connection's start are not shown) | `Sources/PlusRFB/Session/RFBDecoder.swift`: `showsEarlierPicture` |
 | 21.5 (what the connection reached, and when its path is direct) | `Sources/PlusRFB/Transport/RemoteByteStream.swift`: `RemoteStreamPath`; `Sources/PlusRFB/Transport/NetworkByteStream.swift`: `learnPath` |
-| 33.10 (a Mac hangs up right after a session) | `Sources/PlusRFB/BackendCore.swift`: `MacSessions`; `Sources/PlusRFB/Session/RFBLink.swift`: `isUnanswered` |
+| 33.10, 29.5 (a Mac hangs up right after a session, and needs a moment behind one with video) | `Sources/PlusRFB/BackendCore.swift`: `MacSessions`; `Sources/PlusRFB/RFBLimits.swift`: `macRestMilliseconds`; `Sources/PlusRFB/Session/RFBLink.swift`: `isUnanswered` |
 
 ## Package rules
 
