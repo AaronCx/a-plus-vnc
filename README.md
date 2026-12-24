@@ -514,9 +514,11 @@ swift test --filter MediaLiveTests/testARealMacShowsVideo
 
 Lines that begin `live-media:` say each step with its time, and every second
 the counters: pictures shown, rectangles, packets, what was refused, late or
-lost, key pictures asked for, and what each socket took and dropped. They
-name no address, no account, no key and no byte of a proposal. Without the
-first two variables the test is skipped, and a skip is not a pass.
+lost, key pictures asked for, what became of the sound's packets, with the
+loudest sample of that second as a number, and what each socket took and
+dropped. The sound is read in memory and played nowhere. They name no address,
+no account, no key and no byte of a proposal. Without the first two variables
+the test is skipped, and a skip is not a pass.
 
 ## Where the protocol knowledge comes from
 
