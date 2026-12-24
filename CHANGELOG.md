@@ -21,6 +21,10 @@ listed here.
   no packet was lost. A loss is asked for as soon as before. A request that goes
   out in such a pause is repeated only when the Mac has had its time for an
   answer behind the pause.
+  What stays is a key picture for each strip that the Mac itself leaves out. It
+  does that on such a network, without a lost packet, up to three times a
+  second in one session. It has encoded such a strip, so nothing behind it can
+  be decoded (`docs/protocol/ard.md` 24.2 and 33.17).
 - `RemoteCore`: figures of a video that runs, once a second, for a diagnostics
   overlay: `RemoteVideoStats`, with the packets lost, the key pictures asked for
   by reason and those that came, the jitter, and the longest silence of the
