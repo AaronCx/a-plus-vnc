@@ -20,7 +20,7 @@ Add the package at an exact version. The interfaces can still change between
 versions before 1.0.
 
 ```swift
-.package(url: "https://github.com/AaronCx/a-plus-vnc.git", exact: "0.2.0")
+.package(url: "https://github.com/AaronCx/a-plus-vnc.git", exact: "0.3.0")
 ```
 
 ```swift
