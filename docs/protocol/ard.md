@@ -6988,7 +6988,12 @@ made shorter by leaving a packet out in front of it.
 **What cannot be read.** Of 40 bytes `ff`, of half a packet and of a single byte
 no sample came, and the next good packet was decoded without an error.
 2,000 bytes of nonsense gave 480 samples of silence and no error. Nothing
-crashed. But such a packet makes the decoder forget what it had, so nothing
+crashed. But nonsense can also be read without an error and come out louder
+than any sound: of 300,000 packets of random bytes 4,539 were read, and 79 of
+those gave samples above 1.5, where 1 is as loud as sound can be. The loudest
+was 2.4e16, and all of them were numbers. So what the decoder gives is cut to 1
+before it goes on.
+And a packet that is refused makes the decoder forget what it had, so nothing
 joins the two sides any more: with the next good packet right behind it, and
 also with an empty one, the packet of silence or the last good one in its
 place, there was a click of 0.87, in a tone of the same loudness whose hole of
@@ -7085,7 +7090,8 @@ video never waits. There, in this order:
    packets everything begins anew, and nothing is put in their place. Nothing
    is either when the buffer has run dry: silence was heard for them already,
    and to fill them now would only make the sound late.
-5. Behind a packet that the decoder refuses everything begins anew (section
+5. What the decoder gives is cut to full scale (section 28.2).
+6. Behind a packet that the decoder refuses everything begins anew (section
    28.2). After 100 refused in a row the sound is given up for this connection
    (row 110): the session says that it has no sound any more, with a sentence
    for the person, and the video goes on. The same happens at once when the
