@@ -268,7 +268,9 @@ actor StripDecoder {
 
     /// What came at once behind a pause of the line is decoded, though much of it
     /// will never be shown: later strips build on it, and to let it go would
-    /// cost a key picture. The time says whether the decoder gets it done.
+    /// cost a key picture. The time ends that for a decoder that is too slow for
+    /// good. One that is only a little quicker than the stream does not reach it,
+    /// and its pictures stay late until it has caught up (26.3, item 13).
     private var tooMuchWaits: Bool {
         waiting.count > limits.stripsWaiting || waitingBytes > limits.stripBytesWaiting
             || waiting.first.map { stripTime - $0.since > limits.stripWait } == true
