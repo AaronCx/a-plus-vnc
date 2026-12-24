@@ -154,6 +154,10 @@ enum OwnerFile {
 /// Runs a session with video against a Mac, and says in lines what happens:
 /// states, modes, sizes and, every second, what has been counted. Never an
 /// address, a name, a key, an identifier or a byte of a proposal.
+///
+/// It takes the Mac's sound too, and reads it at the pace of a loudspeaker, in
+/// memory: nothing is played, and of what it hears it says how loud the
+/// loudest sample was and nothing else.
 @MainActor
 final class MediaProbe: RemoteDesktopBackendDelegate {
     private final class Screen: RemoteFrameSink {
@@ -201,6 +205,11 @@ final class MediaProbe: RemoteDesktopBackendDelegate {
     private let screen = Screen()
     private let notes = Notes()
     private let receivers = Receivers()
+    private let sound = RemoteSoundBuffer()
+    /// When the sound was read last, and the loudest sample since the last
+    /// line.
+    private var heardUntil: Date?
+    private var loudest: Float = 0
     private let backend: PlusARDBackend
     private let say: (String) -> Void
     private var began = Date()
@@ -232,6 +241,7 @@ final class MediaProbe: RemoteDesktopBackendDelegate {
         backend.delegate = self
         backend.frameSink = screen
         backend.statsSink = notes
+        backend.sound = sound
     }
 
     /// Runs for the time that is set, counted from the first picture of any
@@ -246,6 +256,7 @@ final class MediaProbe: RemoteDesktopBackendDelegate {
         while !hasEnded {
             RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
             let now = Date()
+            listen(until: now)
             tellNotes()
             if shownSince == nil, screen.state.withLock({ $0.updates + $0.video }) > 0 { shownSince = now }
             if now >= nextLine {
@@ -270,6 +281,16 @@ final class MediaProbe: RemoteDesktopBackendDelegate {
         let closing = Date().addingTimeInterval(10)
         while !hasEnded, Date() < closing { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
         tellNotes()
+    }
+
+    /// Reads as many frames as a loudspeaker would have played meanwhile. After
+    /// a long wait it leaves out what it would have to catch up with.
+    private func listen(until now: Date) {
+        let since = max(heardUntil ?? now, now.addingTimeInterval(-0.1))
+        let frames = Int(now.timeIntervalSince(since) * RemoteSoundBuffer.sampleRate)
+        heardUntil = since.addingTimeInterval(Double(frames) / RemoteSoundBuffer.sampleRate)
+        var heard = Heard()
+        if heard.read(sound, frames) { loudest = max(loudest, Heard.loudest(heard.left[...]), Heard.loudest(heard.right[...])) }
     }
 
     private func tell(_ text: String) {
@@ -298,6 +319,11 @@ final class MediaProbe: RemoteDesktopBackendDelegate {
                 + "\(counts.refused), twice or late \(counts.repeated), lost \(counts.lost), "
                 + "sound \(counts.soundPackets), reports \(counts.reports), "
                 + "key pictures asked \(counts.keyPicturesAsked) came \(counts.keyPicturesCame)"
+            let of = counts.sound
+            line += "; sound decoded \(of.decoded), filled \(of.filled), refused \(of.refused), left out \(of.leftOut), "
+                + "waiting \(sound.waiting) of \(sound.target) frames, ran dry \(sound.dryCount), "
+                + "the loudest sample \(String(format: "%.3f", loudest))"
+            loudest = 0
             for channel in MediaChannel.allCases {
                 let flow = receiver.flowCounts(channel)
                 line += "; \(channel) socket in \(flow.packets) out \(flow.sent), foreign \(flow.foreign), "

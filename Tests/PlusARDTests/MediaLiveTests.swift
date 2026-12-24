@@ -39,6 +39,7 @@ final class MediaLiveTests: XCTestCase {
 
     func testTheProbeTellsAWholeSessionWithoutAnAddressOrASecret() throws {
         let play = MediaPlay(MediaPlay.own)
+        play.fake.change { $0.plays = SoundMaker.loop }
         let fake = FakeMac(password: "pass-w8")
         fake.points = (64, 64)
         fake.media = play
@@ -66,6 +67,8 @@ final class MediaLiveTests: XCTestCase {
             XCTAssertTrue(text.contains(part), "\(part) is missing in\n\(text)")
         }
         XCTAssertGreaterThanOrEqual(lines.filter { $0.contains("; rectangles ") }.count, 3, text)
+        // The tone of 0.3, with what the encoder adds to it.
+        XCTAssertTrue(lines.contains { $0.contains("the loudest sample 0.3") && !$0.contains("sound decoded 0,") }, text)
         let offer = try XCTUnwrap(fake.seen.first { $0.first == 28 })
         let proposed = try XCTUnwrap(play.proposals.first)
         for secret in ["127.0.0.1", "user-q7", "pass-w8", "\(proposed.picture.source)", "\(proposed.sound.source)",
