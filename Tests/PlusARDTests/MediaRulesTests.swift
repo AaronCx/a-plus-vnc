@@ -66,6 +66,26 @@ final class MediaRulesTests: XCTestCase {
         XCTAssertEqual(counts.packets, 18 + 490 + 4 + 4 * run.shown.count)
     }
 
+    /// 28.5: the sound goes on to its own rules once a picture has been on the
+    /// screen, with the time it came and the number of its round.
+    func testTheSoundBeginsWithTheFirstPicture() throws {
+        let run = session()
+        run.road = Self.losing { label in
+            if case .strip(let number, _, _, _, _) = label { number < 60 } else { false }
+        }
+        run.at(4 * Self.second) { $0.mac.restart(film: $0.mac.film, seed: 9, at: $0.now); $0.offer() }
+        run.run(until: 8 * Self.second)
+        XCTAssertNil(run.failure?.failure)
+        let shown = try XCTUnwrap(run.shown.first?.time)
+        XCTAssertGreaterThan(shown, MediaRun.begin + Self.second)
+        XCTAssertGreaterThan(run.rules.counts.soundPackets, run.sounds.count + 40, "the others are counted")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(run.sounds.first?.time), shown)
+        XCTAssertLessThan(try XCTUnwrap(run.sounds.first?.time), shown + 40 * Self.ms)
+        for sound in run.sounds { XCTAssertLessThanOrEqual(sound.arrival, sound.time) }
+        XCTAssertEqual(Set(run.sounds.map(\.round)).count, 2)
+        XCTAssertEqual(run.sounds.map(\.round), run.sounds.map(\.round).sorted())
+    }
+
     /// The last report before the end names all four sources, and what the
     /// Mac sent.
     func testTheReportsSayWhatCame() throws {

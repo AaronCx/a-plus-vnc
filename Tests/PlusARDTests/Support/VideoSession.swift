@@ -72,6 +72,7 @@ final class VideoSession {
          propose: @escaping @Sendable () -> MediaProposals? = MediaTools().propose, isOn: Bool = true,
          displaySize: RemotePixelSize? = nil, films: [Int: Film] = MediaPlay.films,
          answer: DecoderProbe.Answer = .yes, make: DecoderMaker? = nil,
+         makeSound: @escaping SoundDecoderMaker = SoundConverter.make,
          mode: PlusARDConfiguration.Mode = .automatic, options: RFBOptions = .patient,
          prepare: @escaping @Sendable (FakeMac, Int) -> Void = { _, _ in },
          makeMac: @escaping @Sendable (Int) -> FakeMac = { _ in FakeMac() },
@@ -88,7 +89,7 @@ final class VideoSession {
                                macPorts: { shared.macs.last!.media!.ports }, probe: { told in
                                    shared.asked()
                                    told(answer)
-                               }, makeDecoder: make ?? decoder.maker, opened: { shared.add($0) },
+                               }, makeDecoder: make ?? decoder.maker, makeSound: makeSound, opened: { shared.add($0) },
                                propose: propose)
         let all = habits.isEmpty ? [MediaPlay.Habits()] : habits
         backend = PlusARDBackend(configuration: configuration, options: options, limits: limits, mediaTools: tools) {

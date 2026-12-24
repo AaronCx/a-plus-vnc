@@ -12,7 +12,7 @@ called `PlusRemote`.
 |---|---|---|
 | `RemoteCore` | The interface every backend is written against: connection state, input events, keysyms, the keyboard layer, frame surfaces, sound, statistics. | In use by a+Terminal. |
 | `PlusRFB` | Our own RFB (VNC) client. | A whole client, written from `docs/protocol/rfb.md`. In a+Terminal's test builds, behind a switch; not in an App Store build yet. It has: no login, the VNC password, and the account login of a Mac (security type 30, with our own small integer arithmetic); Raw, CopyRect, Hextile and ZRLE; pointer shapes; changes of size; the clipboard. Still to come: Tight with JPEG, continuous updates, and asking a host for a size. |
-| `PlusARD` | Our own Apple Screen Sharing client. | Written from `docs/protocol/ard.md`, for Standard mode. In a+Terminal's test builds, behind a switch of its own; not in an App Store build. It has: the login of type 33, Apple's encrypted records, the basic session (a still picture refreshed by requests), Standard mode with moving pictures, the cursor, input, the Mac's clipboard and the choice of displays, the attempt policy with the way back to the basic session, and new tries when a Mac closes before its greeting. High Performance, the Mac's screen as video, is written, off by default, and has shown the video of one real Mac for minutes: see [High Performance](#high-performance). Still to come: sound, and what `docs/protocol/ard.md` 35 still asks of real Macs. |
+| `PlusARD` | Our own Apple Screen Sharing client. | Written from `docs/protocol/ard.md`, for Standard mode. In a+Terminal's test builds, behind a switch of its own; not in an App Store build. It has: the login of type 33, Apple's encrypted records, the basic session (a still picture refreshed by requests), Standard mode with moving pictures, the cursor, input, the Mac's clipboard and the choice of displays, the attempt policy with the way back to the basic session, and new tries when a Mac closes before its greeting. High Performance, the Mac's screen as video, is written, off by default, and has shown the video of one real Mac for minutes: see [High Performance](#high-performance). Its sound is decoded into a buffer that the app hands in, and has been tried with sound of our own only. Still to come: what `docs/protocol/ard.md` 35 still asks of real Macs. |
 
 ## Using it
 
@@ -108,8 +108,8 @@ public type, one list item each, with its members.
   `clipboardSend`, `clipboardReceive`, `displaySizeRequest`,
   `updateStatistics`, `displayChoice` and `sound`. A backend without a
   capability returns false from the matching call and sends nothing; without
-  `sound` nothing is written to its buffer. No client of this package has
-  `sound` yet.
+  `sound` nothing is written to its buffer. `PlusARD` has `sound` while High
+  Performance is on the screen, `PlusRFB` never.
 - `RemoteSessionMode`: what kind of session a backend runs, for a backend
   that can run more than one. `init(name:isEncrypted:notice:videoFailure:)`,
   the last nil by default, `name`, `isEncrypted`, `notice`, the one line about
@@ -322,9 +322,12 @@ In the module `PlusARD`:
   number, or all with nil; a Mac that does not switch within 3 seconds is
   told with a mode notice), `delegate`, `capabilities` (`updateStatistics`;
   `clipboardReceive` only with `clipboard: .fromMac`; `displayChoice` once
-  the Mac has sent its display layout; never `clipboardSend`), `frameSink`
-  and `statsSink`; not `sendClipboard(_:)` or `requestDisplay(size:)`,
-  whose defaults return false. Two members beyond the interface: `hostRecord`, the configuration's
+  the Mac has sent its display layout; `sound` while High Performance is on
+  the screen, and right already when `backend(_:didChangeMode:)` tells of it;
+  never `clipboardSend`), `frameSink`, `statsSink` and `sound`, which counts
+  at once and is kept for every connection the object makes; not
+  `sendClipboard(_:)` or `requestDisplay(size:)`, whose defaults return
+  false. Two members beyond the interface: `hostRecord`, the configuration's
   record as it now stands, updated the moment the Mac's proof is right, and
   `onHostRecordChange`, called on the main actor with each new record before
   any event that ends the attempt it came from; set it before `connect()`
@@ -387,6 +390,17 @@ blocked, it gives way to Standard mode after 7 seconds at the latest, or after
 gets whole, the last one stands, for 10 seconds at most. A Mac has 10 seconds
 to answer the offer, during which the screen stands still as well.
 
+The Mac's sound comes with the video and goes with it: `capabilities` has
+`sound` from the `backend(_:didChangeMode:)` that tells of High Performance to
+the one that tells of its end. While the owner has a `RemoteSoundBuffer` in the
+backend's `sound`, the client decodes into it what the Mac plays: stereo at
+48,000 Hz, with 40 milliseconds waiting in the buffer, and more after it has run
+dry. Lost packets are filled so that they do not click, and the difference of
+the two computers' clocks is evened out. Without a buffer nothing is decoded.
+Sound that cannot be decoded for a second is given up for that connection, with
+a mode notice and without the capability, and the video goes on.
+`docs/protocol/ard.md` 28.5 has the rules.
+
 When the Mac's display goes to sleep the last picture stands for as long as it
 sleeps. When it wakes, the Mac ends its video and says that it waits, and the
 client offers it again in the same session.
@@ -425,8 +439,12 @@ What it needs and does not do:
   4:2:0 too; the client does not ask for it.
 - A network that carries the video: up to 60 Mbit/s, the limit that the client
   names. There is no setting for a slower one.
-- Sound, about 21 kbit/s, is received and counted, and not played. No clean
-  way to tell the Mac to leave it out is known.
+- Sound is received whether anybody listens or not, about 21 kbit/s of it when
+  the Mac is silent: no clean way to tell the Mac to leave it out is known. The
+  package plays nothing itself. The app reads the buffer, and the audio session
+  is the app's.
+- Sound and picture are not lined up with each other. The sound is later by what
+  waits in the buffer.
 - When the display turns from lying to upright, the client connects again.
 - The host scale is not sent again for a display the Mac makes during the
   session.
@@ -448,16 +466,20 @@ gap in the network during the sleep. 100 seconds without any input ended
 nothing. The Mac's refusal, the new connection behind video, and the end of the
 Mac's packets when the client leaves were seen too.
 
-**Built from what was seen, and tried only with a Mac that the tests play:** the
-new connection after a pause in which the Mac closed in order; a display that
-wakes with another size; and what happens in a gap longer than 40 seconds.
+**Built from what was seen, and tried only with a Mac that the tests play:**
+the sound, whose format was found from the packets a Mac sends while it is
+silent; the new connection after a pause in which the Mac closed in order; a
+display that wakes with another size; and what happens in a gap longer than 40
+seconds.
 
-**Not proved:** a phone, on which it has never run against a Mac, and so a pause
-of the app there; a Mac whose display is dark before the session begins: if it
-does not answer the offer, the session stays in Standard mode; another Mac or
-version of macOS, and what one says that cannot do it; several displays; any
-other network, a router or a tunnel; sessions longer than some minutes, and the
-memory they take.
+**Not proved:** a sound that a Mac plays: none has come from one yet, so
+neither how it reads, nor how it sits beside the picture, nor whether the Mac
+goes on playing it itself is known; a phone, on which it has never run against
+a Mac, and so a pause of the app there, and its decoder of the sound; a Mac
+whose display is dark before the session begins: if it does not answer the
+offer, the session stays in Standard mode; another Mac or version of macOS, and
+what one says that cannot do it; several displays; any other network, a router
+or a tunnel; sessions longer than some minutes, and the memory they take.
 
 ### Trying it against a real Mac
 

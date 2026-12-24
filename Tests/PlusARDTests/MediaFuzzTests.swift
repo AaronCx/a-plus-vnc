@@ -1,9 +1,10 @@
 import Foundation
+import RemoteCore
 import XCTest
 @testable import PlusARD
 
 /// Seeded fuzzing of what PlusARD reads from a Mac's media packets
-/// (docs/protocol/ard.md 21.1, 23 and 26), named and repeated like the
+/// (docs/protocol/ard.md 21.1, 23, 26 and 28), named and repeated like the
 /// inputs of ARDFuzzTests: `PLUSARD_FUZZ_ONLY=<target>:<seed>:<case>` runs
 /// one alone, `PLUSARD_FUZZ_CASES` sets how many each target tries.
 ///
@@ -207,6 +208,110 @@ final class MediaFuzzTests: XCTestCase {
             let sent = maker.strips.suffix(12)
             XCTAssertEqual(strips.suffix(12).map { $0.units.map(\.bytes) }, sent.map(\.units), name)
             XCTAssertFalse(assembler.needsKeyPicture, name)
+        }
+    }
+
+    // MARK: Sound
+
+    /// The sound of some seconds, of which packets are lost, doubled, moved,
+    /// late or of another round or source, at times that jump, before a decoder
+    /// that refuses some, and with an app that reads as it likes. Each packet is
+    /// accounted for, nothing grows, and a good round is heard behind it all.
+    func testTheRulesOfTheSoundNeverCrash() {
+        fuzz("soundrules") { random, name in
+            var limits = ARDLimits.standard
+            if random.next() % 2 == 0 {
+                limits.soundPacketsWaiting = 1 + Int(random.next() % 12)
+                limits.soundPacketsRefused = 2 + Int(random.next() % 20)
+                limits.soundPacketsMadeUp = Int(random.next() % 12)
+                limits.soundPacketsConcealed = Int(random.next() % 4)
+            }
+            let refusals = 1 + random.next() % 12
+            let conceals = random.next() % 4 != 0
+            var events: [(number: Int, time: UInt64, late: UInt64, round: Int, source: UInt32, reads: Int)] = []
+            var (number, time, round) = (Int(random.next() % 65_536), UInt64(0), 1)
+            for _ in 0..<(40 + random.next() % 200) {
+                switch random.next() % 60 {
+                case 0: number += Int(random.next() % 40_000)
+                case 1: number = max(number - Int(random.next() % 100), 0)
+                case 2: round += 1
+                case 3: time += random.next() % 600_000_000
+                case 4...8: number += Int(random.next() % 5)
+                default: number += 1
+                }
+                time += random.next() % 20_000_000
+                events.append((random.next() % 12 == 0 ? max(number - Int(random.next() % 8), 0) : number, time,
+                               random.next() % 20 == 0 ? random.next() % 400_000_000 : 0,
+                               random.next() % 20 == 0 ? max(round - 1, 1) : round,
+                               random.next() % 30 == 0 ? UInt32(random.next() % 4) : 7, Int(random.next() % 1_200)))
+            }
+
+            func play() -> SoundRun {
+                var run = SoundRun(limits: limits)
+                run.refuses = { UInt64($0) % refusals == 1 }
+                run.conceals = conceals
+                for event in events {
+                    _ = run.buffer.read(event.reads)
+                    let before = run.done.count
+                    run.come(event.number, at: event.time, late: event.late, round: event.round, source: event.source)
+                    // For each packet a fill of a whole hole at most, a
+                    // beginning and itself.
+                    XCTAssertLessThanOrEqual(run.done.count - before,
+                                             (limits.soundPacketsWaiting + 1) * (2 * limits.soundPacketsMadeUp + 4) + 2, name)
+                    XCTAssertLessThanOrEqual(run.rules.packetsKept, limits.soundPacketsWaiting, name)
+                    XCTAssertTrue(limits.soundTarget.contains(run.rules.target), name)
+                    XCTAssertLessThanOrEqual(run.buffer.waiting, SoundRun.Buffer.capacity, name)
+                }
+                return run
+            }
+            var run = play()
+            XCTAssertEqual(run.done, play().done, name)
+            guard !run.rules.isOver else { return XCTAssertEqual(run.done.last, .giveUp, name) }
+            let counts = run.rules.counts
+            XCTAssertEqual(counts.decoded + counts.refused + counts.leftOut + run.rules.packetsKept, events.count, name)
+
+            run.refuses = { _ in false }
+            run.done = []
+            for index in 0..<50 { run.come(9_000 + index, at: time + UInt64(index) * SoundMaker.step, round: round + 1) }
+            XCTAssertEqual(run.heard, [.startAnew] + (9_000..<9_050).map { .decode($0) }, name)
+        }
+    }
+
+    /// The same with changed packets of real sound, Apple's decoder and the
+    /// app's buffer, which is taken away and put back meanwhile. What is heard
+    /// are numbers, and behind it a good round is the tone.
+    func testSoundNeverCrashes() {
+        Self.each("sound", share: 10) { random, name in
+            let line = SoundLine()
+            let buffers = [RemoteSoundBuffer(), RemoteSoundBuffer()]
+            var (number, time) = (Int(random.next() % 65_536), UInt64(0))
+            for _ in 0..<(20 + random.next() % 60) {
+                number += random.next() % 10 == 0 ? Int(random.next() % 30) : 1
+                time += random.next() % 20_000_000
+                var content = SoundMaker.loop[number % 100]
+                switch random.next() % 6 {
+                case 0: content = Self.mutate(content, &random)
+                case 1:
+                    let count = Int(random.next() % UInt64(ARDLimits.standard.soundPacketBytes))
+                    content = (0...count).map { _ in UInt8(truncatingIfNeeded: random.next()) }
+                default: break
+                }
+                if random.next() % 20 == 0 {
+                    line.outlet.buffer = random.next() % 2 == 0 ? nil : buffers[Int(random.next() % 2)]
+                }
+                if !content.isEmpty { line.come(content, number, at: time) }
+                if let buffer = line.outlet.buffer { line.heard.read(buffer, Int(random.next() % 1_000)) }
+            }
+            XCTAssertTrue(line.heard.left.allSatisfy(\.isFinite) && line.heard.right.allSatisfy(\.isFinite), name)
+            XCTAssertEqual(line.failures, [], name)
+            let buffer = RemoteSoundBuffer()
+            line.outlet.buffer = buffer
+            line.heard = Heard()
+            for index in 0..<30 {
+                line.come(SoundMaker.loop[index], index, at: time + UInt64(index) * SoundMaker.step, round: 2)
+                line.heard.read(buffer, SoundMaker.frames)
+            }
+            XCTAssertEqual(Heard.loudness(line.heard.left.suffix(10 * SoundMaker.frames)), 0.3, accuracy: 0.01, name)
         }
     }
 

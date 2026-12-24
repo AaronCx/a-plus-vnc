@@ -57,6 +57,8 @@ final class MediaRun {
     /// Everything the client sent, with its time, and the requests among it.
     private(set) var sent: [(time: UInt64, flow: MediaChannel)] = []
     private(set) var asks: [UInt64] = []
+    /// The packets of the sound that go on to the sound's own rules.
+    private(set) var sounds: [(time: UInt64, round: Int, arrival: UInt64)] = []
     private(set) var problems: [String] = []
 
     /// Pictures of which a packet did not come, or came later than anybody
@@ -279,6 +281,7 @@ final class MediaRun {
                 back.put(MediaMac.Datagram(flow: flow, bytes: bytes, label: .sound), at: now)
             case .expect(let size): sizes.append(size)
             case .decode(let strip): decode(strip)
+            case .sound(_, let round, let arrival): if keepsRecords { sounds.append((now, round, arrival)) }
             case .fail(let failure): self.failure = (now, failure)
             }
         }

@@ -54,6 +54,8 @@ final class ARDAttempts: AttemptPolicy {
     private let clock: @Sendable () -> UInt64
     /// What one Standard session leaves for the next.
     let memory: SessionMemory
+    /// Where the owner puts the buffer for the sound, for every connection.
+    let sound = SoundOutlet()
     private(set) var current: Kind
     private(set) var logins = 1
     private var retried = false
@@ -130,6 +132,7 @@ final class ARDAttempts: AttemptPolicy {
             // list says nothing of it: the director sends another one with its
             // first offer (29.5).
             let memory = self.memory
+            let sound = self.sound
             let tools = mediaTools
             let isVideoWanted = !basic && configuration.highPerformance && memory.now.offersVideo
             let proposals = isVideoWanted ? configuration.mediaProposals ?? tools.propose() : nil
@@ -139,7 +142,8 @@ final class ARDAttempts: AttemptPolicy {
                 StandardSession(limits: limits, rfbLimits: rfbLimits, quality: quality, clipboard: clipboard,
                                 memory: memory,
                                 director: isVideoWanted ? MediaDirector(proposals: proposals, tools: tools, memory: memory,
-                                                                        limits: limits, rfbLimits: rfbLimits) : nil)
+                                                                        sound: sound, limits: limits,
+                                                                        rfbLimits: rfbLimits) : nil)
             }
             if basic {
                 dialect = BasicSession.dialect(limits)

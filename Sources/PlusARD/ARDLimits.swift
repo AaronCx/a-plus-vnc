@@ -204,6 +204,38 @@ package struct ARDLimits: Sendable, Equatable {
     var reportBytes = 1_500
     var reportBlocks = 32
 
+    // MARK: The sound (32.4)
+
+    /// Row 72: how long ago a packet may have come when its turn is here. In
+    /// the app's buffer `RemoteSoundBuffer` keeps the same bound.
+    var soundAge: UInt64 = 200_000_000
+    /// Row 107: the wait for a late packet of the sound, and the frames that
+    /// have to be in the app's buffer for so long.
+    var lateSoundWait: UInt64 = 20_000_000
+    var lateSoundLevel = 960
+    /// Row 108: packets that wait for the sound's own queue, and as many
+    /// behind a hole.
+    var soundPacketsWaiting = 64
+    /// Row 109: lost packets in a row for which something is heard: from the
+    /// decoder's own making, and in all.
+    var soundPacketsConcealed = 2
+    var soundPacketsMadeUp = 20
+    /// Row 110: packets in a row that the decoder refuses.
+    var soundPacketsRefused = 100
+    /// Row 111: the frames that gather in the app's buffer before the first
+    /// one is heard; what they grow by each time it runs dry, and fall by when
+    /// it has not for so long.
+    var soundTarget: ClosedRange<Int> = 1_920...5_760
+    var soundTargetRise = 960
+    var soundTargetFall = 480
+    var soundCalmWait: UInt64 = 30_000_000_000
+    /// Row 112: for how long the lowest level of the buffer is looked for; so
+    /// many frames above what has to gather is too much, and then one packet
+    /// in so many is left out.
+    var soundLevelWait: UInt64 = 1_000_000_000
+    var soundExcess = 960
+    var soundLeftOutSpacing = 5
+
     // MARK: The receiver of the media (32.4)
 
     /// Row 84: from one request for a key picture to the next at the least.

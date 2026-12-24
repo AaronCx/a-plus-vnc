@@ -34,7 +34,7 @@ package has to decide.
 | A2 | Can be written, with the pictures plain VNC has. A picture that moves has come in ZRLE and in the zlib picture, by itself after the automatic updates message, in one compression stream for the session; the cursor has come as RFB's own shape and as Apple's; the first display layouts, the host scale and the order of a whole Standard session of Apple's viewer have been recorded (sections 33.7 and 33.8); and our own start, with our list, was sent to a Mac and brought the layout, Apple's cursor and pictures, whose ZRLE tiles were decoded in memory, with a compact pixel of 3 bytes and the bytes of red and blue moving as the format moves them; nobody looked at a picture (section 33.9). What has not been tried yet is everything the client sends when a person types, points or copies, a second display, and a Mac that locks (section 35.2 has the list). Apple's adaptive tiles (section 12.6), which Apple's viewer lives on in Standard mode, its three reduced pictures (section 12.5) and the message that asks for the clipboard (section 16.3) cannot be written: their layouts are not known |
 | A3 | Can be written. Which sizes and shapes a Mac accepts is not known (section 18.4) |
 | A4 | Can be written, the media offer included: since noon of 2026-12-22 the fields of the two proposals are known as far as one Mac needs them, and our client makes its own (section 20.6). Offers that we built ourselves brought video from that Mac, to a bench program and, handed in from it, to PlusARD (sections 33.14 and 33.15). The published standards behind the packets are allowed, and each is read when its part is written (section 36). That an iPhone decodes the video in hardware, and fast enough, has been measured on one phone (section 25.2). PlusARD with the proposals of its own making has shown that Mac's video for minutes, through bad moments and gaps of a Wi-Fi network (section 33.16). Open are other Macs, one with two displays, other networks, and a phone (section 35.2) |
-| A5 | Can be written: the offer for the sound is known and is sent (sections 20.6 and 28.4), and since 2026-12-24 what a packet holds and what a decoder needs (sections 28.1 and 28.2). It was found from the packets of a Mac's silence and from sound of our own. No packet of real sound has come from a Mac yet (E44) |
+| A5 | Can be written: the offer for the sound is known and is sent (sections 20.6 and 28.4), and since 2026-12-24 what a packet holds and what a decoder needs (sections 28.1 and 28.2). It was found from the packets of a Mac's silence and from sound of our own. Our client decodes it into the app's buffer (section 28.5), and has done so with sound of our own only: no packet of real sound has come from a Mac yet (E44) |
 
 [inferred from the sections named]
 
@@ -6986,9 +6986,15 @@ So a loss is repaired in front of the decoder and never behind it, and sound is
 made shorter by leaving a packet out in front of it.
 
 **What cannot be read.** Of 40 bytes `ff`, of half a packet and of a single byte
-no sample came, and the next good packet was decoded as if nothing had been.
+no sample came, and the next good packet was decoded without an error.
 2,000 bytes of nonsense gave 480 samples of silence and no error. Nothing
-crashed. [scratch check, 2026-12-24, macOS 27.2.1 on an M4]
+crashed. But such a packet makes the decoder forget what it had, so nothing
+joins the two sides any more: with the next good packet right behind it, and
+also with an empty one, the packet of silence or the last good one in its
+place, there was a click of 0.87, in a tone of the same loudness whose hole of
+zeros has as much. So behind a packet that cannot be read the sound ends and
+begins anew, and what waits to be played has to fade out. [scratch check,
+2026-12-24, macOS 27.2.1 on an M4]
 
 iOS was not tried: neither its decoder with these packets nor whether it makes
 up a sound for an empty one. The packet of silence needs nothing special of a
@@ -6997,8 +7003,8 @@ decoder. (E44) [needs our own observation]
 ### 28.3 Playing it
 
 Playing sound needs the app's audio session, which belongs to the app and not
-to this package. The package hands over PCM, or plays through an interface
-that the app supplies. [our choice]
+to this package. The package hands over PCM, in a buffer that the app supplies
+(`RemoteSoundBuffer`), and never opens an audio device. [our choice]
 
 ### 28.4 How sound is switched off
 
@@ -7039,12 +7045,77 @@ Our client: [our choice]
 
 - It sends 7,807, as Apple's viewer does. Until now these notes had it ask for
   1,000.
-- It opens the sound flow's socket, sends its reports there, takes about 21
-  kbit/s of sound, counts the packets and drops them, until stage A5 plays
-  them. So the sound's packets and the reports keep the sound's flow alive.
+- It opens the sound flow's socket, sends its reports there, takes the sound,
+  about 21 kbit/s of it when the Mac is silent, and counts the packets. So the
+  sound's packets and the reports keep the sound's flow alive. Whether anybody
+  hears them is decided here and not at the Mac (section 28.5).
 - Switching sound on or off during the session would be a new round of offer
   and answer (section 27, steps 3 and 4). That this works without a change of
   size is [inferred].
+
+### 28.5 What our client does with it
+
+All of this is [our choice], for a Mac whose sound nobody has heard yet. The
+rows are those of section 32.4.
+
+**On and off.** The app hands in a buffer, or takes it away, at any time. Without
+one the packets are checked and counted, and that is all: none is kept, and
+there is no decoder. With one, the decoder is made with the next packet, and it
+goes as soon as the buffer does. The sound begins behind the first whole picture
+of the video, and the session says that it has sound from the moment it says
+that it has video until the video ends. A new connection of the same client
+finds the buffer where it was.
+
+**From a packet to the buffer.** A packet that has passed its check goes to a
+queue of its own, because making a decoder can take long and the queue of the
+video never waits. There, in this order:
+
+1. The newest sound is heard: that of the newest offer (section 27), and in it
+   that of the source that was heard for the first time last. Packets of an
+   older one are left out. A new sound begins anew: the decoder is reset, and
+   the buffer fades out and gathers again.
+2. The packets are put in order by their numbers. One that is missing is waited
+   for, but only while the buffer lasts (row 107).
+3. A packet that came more than 200 milliseconds ago is left out (row 72): the
+   app did not run, and what it finds in the socket then is old.
+4. For a lost packet the decoder is given something in its place, as section
+   28.2 has it: an empty packet for the first two in a row, and the packet of
+   silence for the others (row 109). When the decoder makes nothing of an empty
+   one, it is the packet of silence from then on. Behind more than 20 lost
+   packets everything begins anew, and nothing is put in their place. Nothing
+   is either when the buffer has run dry: silence was heard for them already,
+   and to fill them now would only make the sound late.
+5. Behind a packet that the decoder refuses everything begins anew (section
+   28.2). After 100 refused in a row the sound is given up for this connection
+   (row 110): the session says that it has no sound any more, with a sentence
+   for the person, and the video goes on. The same happens at once when the
+   system has no such decoder.
+
+**How much waits.** The Mac sends by its own clock and the app plays by its own,
+and the network adds its unevenness. So some sound waits in the buffer:
+
+- 40 milliseconds gather before the first is heard. Each time the buffer runs
+  dry it is 20 more, 120 at the most, and after half a minute without that 10
+  fewer (row 111).
+- Right before a packet is written the buffer is at its lowest. The lowest level
+  of a whole second is sound that waits without need: after a bad moment of
+  the network, or because the Mac's clock is faster. If it is more than 20
+  milliseconds above what has to gather, packets are left out, one in five,
+  until it is as it was. If it is less than one packet, the Mac's clock is the
+  slower one, and one packet of 10 milliseconds is made up (row 112).
+- What is left out or made up is so in front of the decoder, which joins the two
+  sides.
+
+Two clocks that differ by 100 millionths differ by one packet in 100 seconds.
+In ten simulated minutes, with sound of our own, the buffer neither ran dry nor
+grew, in either direction. A tone of 440 Hz came out as 440 Hz and as loud as
+it went in, with 1, 2, 3, 20 and 40 packets lost in the middle, and none of the
+seams clicked. `SoundTrackTests` does all of it again. [scratch check,
+2026-12-24, macOS 27.2.1 on an M4]
+
+**What is not known:** all that Q57 has left. The client does not line up the
+sound with the picture: both are shown as soon as they are there, and the sound
+is later by what waits in the buffer.
 
 ## 29. Errors, and the way back
 
@@ -7708,7 +7779,7 @@ unless a note says otherwise]
 | 14 | Credential | It stays available, in memory that is wiped, for one silent reconnect (section 29.4) |
 | 15 | Keeping Standard alive | The updates of stage A2, automatic or by request, can be paused and started again by a call, without a new connection |
 | 16 | Crypto helpers | AES, HMAC-SHA1, random bytes and a comparison without early exit in one place that A4 can use too |
-| 17 | Imports | `scripts/check-package.sh` does not allow Metal or AudioToolbox yet. Each is added in the commit that needs it. [`scripts/check-package.sh`, line 40] |
+| 17 | Imports | `scripts/check-package.sh` does not allow Metal yet. A framework is added in the commit that needs it, as AudioToolbox was for the sound. [`scripts/check-package.sh`, `allowed_imports`] |
 | 18 | Our own relay | A program for the bench that ends the login on both sides and writes down the control stream in the clear. It is the only way we know to read Apple's proposals (E37), and it is made of the parts of stage A1: build the login and the record layer so that they also run in the host's role, in the tests. A throwaway version outside the package did this for a whole Standard session (section 33.8) and, with the packets of UDP, for one in High Performance (section 33.11) [own capture, 2026-12-16, Apple's viewer in a Standard session; own capture, 2026-12-22, Apple's viewer in a High Performance session] |
 
 ## 31. Where the sources disagree
@@ -7930,7 +8001,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 69 | pictures of one strip in the decoder | 8; new ones wait, at most 64 of them and 16 MiB | beyond that the decoder is too slow for the stream: everything before the newest key picture that waits is let go. If none waits, or it is still too much, all is, with what follows until a key picture comes, and one is asked for |
 | 70 | layouts that change the size of the video (section 24.3) or the display it shows (section 27) | one round at a time, at most one a second; after 10 in one minute the video ends | Standard |
 | 71 | sound packet | 2,048 bytes | drop |
-| 72 | sound waiting to be played | 200 milliseconds; the oldest goes first | no error |
+| 72 | sound waiting to be played | 200 milliseconds, from a packet's arrival to its decoding, and once more in the app's buffer; the oldest goes first | no error |
 | 73 | every count and length inside an RTCP packet | within the packet; at most 32 blocks; at most 1,500 bytes in all | drop |
 | 74 | the first picture of a video or of a new size that was agreed | 10 seconds until it is whole | fall back |
 | 89 | packets that wait in a flow's socket | 4 MiB asked for; if the system refuses, half of that, and so on down to 256 KiB. What it gave is noted | the system drops what finds no room, and says nothing |
@@ -7948,6 +8019,12 @@ Every number here can change when a real session has been seen. [our choice]
 | 104 | the Mac has just been away: neither video nor a word on the main connection was heard for so long, up to now or to less than the same time ago (section 29.5) | 10 seconds | not an error: the end of the main connection then is the way back, whoever ended it |
 | 105 | from the first offer on, the client's word on the main connection (section 29.5) | every 20 seconds: twice at least in the 59 after which a Mac hung up | |
 | 106 | from the notice that the Mac's display is awake to its ports (section 27) | 3 seconds; they took 1.3 to 1.5 | the display is taken to have stayed |
+| 107 | a packet of the sound that is missing (section 28.5) | 20 milliseconds from the first one behind it, and only while as much sound is in the app's buffer | it is lost |
+| 108 | packets of the sound that wait for the sound's own queue, and those that wait behind a missing one | 64 of each | the oldest is left out; the oldest hole is given up |
+| 109 | lost packets of the sound in a row for which something is heard | 20: the first two made up by the decoder, the others silence | everything begins anew |
+| 110 | packets of the sound in a row that cannot be decoded | 100, one second | no sound any more in this connection; the video goes on |
+| 111 | sound that gathers in the app's buffer before the first of it is heard | 40 milliseconds, and 20 more each time it runs dry, at most 120; 10 fewer after each 30 seconds without that | |
+| 112 | sound that waits without need: the lowest level of the app's buffer in a second, above what row 111 says | 20 milliseconds | one packet in five is left out until it is as it was |
 
 Row 65 in figures: key pictures of strips of 3840 by 540, made by Apple's
 encoder from a busy pattern with no rate limit, took about 330 KB; those of
@@ -8101,7 +8178,7 @@ playing anything (sections 28.1 and 28.2): [scratch check, 2026-12-24, macOS
 | Which codec the Mac's silence is | Encode half a second of zeros with an `AudioConverter` for each of the codes `aace`, `aacf` and `aacl`, one and two channels, 480 and 512 samples a packet, three rates, and look for `00 68 34 00`. Then give that packet to each decoder 50 times, and count what comes out |
 | That 480 is right for the decoder | Encode a tone of 440 Hz in one channel and 660 in the other with 480 samples a packet, decode it with 480 and with 512, and count the passes through zero |
 | What a lost packet does | Encode a second of a tone with 480 samples a packet. Decode it several times, each with the fiftieth packet replaced in one of the ways of section 28.2's table, and take the largest fourth difference from one block in front of the hole to four behind it. The same with two and with five lost |
-| What cannot be read | Decode 20 good packets, then a broken one, then two good ones, and look at the status, the number of samples and their size after each. The callback that hands over a packet has a status of its own for "no more", and the call returns that one when the packet gave nothing |
+| What cannot be read | Decode 20 good packets, then a broken one, then two good ones, and look at the status, the number of samples and their size after each. The callback that hands over a packet has a status of its own for "no more", and the call returns that one when the packet gave nothing. For the click: the same with a tone of 440 Hz, once with each thing of section 28.2's table behind the broken one |
 
 Section 22 again, on 2026-12-22, with a program that shares no code with the
 package or with the checks above: AES one block at a time from OpenSSL's
