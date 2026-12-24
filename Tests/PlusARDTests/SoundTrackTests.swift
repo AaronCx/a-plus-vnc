@@ -164,6 +164,23 @@ final class SoundTrackTests: XCTestCase {
         assertTheTone(line.heard.left[Self.frames...])
     }
 
+    /// Row 111 is decided by the rules, and the buffer has to hear of it.
+    func testTheBufferGathersMoreAfterItRanDry() throws {
+        let line = SoundLine()
+        let buffer = try XCTUnwrap(line.outlet.buffer)
+        line.play(0..<100)
+        XCTAssertEqual(buffer.target, 1_920)
+        while buffer.dryCount == 0 { line.heard.read(buffer, Self.frames) }
+        line.play(100..<101)
+        XCTAssertEqual(buffer.target, 2_880)
+        // Another buffer begins as the first one did.
+        let second = RemoteSoundBuffer()
+        second.target = 7_200
+        line.outlet.buffer = second
+        line.play(101..<102)
+        XCTAssertEqual(second.target, 1_920)
+    }
+
     /// Ten minutes of a Mac whose clock is not this device's, with the real
     /// decoder and the real buffer.
     func testTenMinutesOfTwoClocks() {
