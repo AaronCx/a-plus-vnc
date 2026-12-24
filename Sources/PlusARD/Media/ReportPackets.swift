@@ -201,6 +201,8 @@ struct Reception {
     /// The time stamp's units in a second.
     private let clockRate: Double
     private let sourceMaximum: Int
+    /// In those units: what is further off its time than this is not late.
+    private let jump: Double
     /// In the order they were first heard.
     private var sources: [Source] = []
     /// Of sources that made room for others.
@@ -226,6 +228,7 @@ struct Reception {
     init(clockRate: Double = ARDNumbers.MediaType.pictureClock, limits: ARDLimits = .standard) {
         self.clockRate = clockRate
         sourceMaximum = limits.videoSources
+        jump = Self.seconds(from: 0, to: limits.unfinishedWait) * clockRate
     }
 
     mutating func count(_ packet: MediaPacket, at arrival: UInt64) {
@@ -253,7 +256,10 @@ struct Reception {
         }
         let apart = Self.seconds(from: sources[index].lastArrival, to: arrival) * clockRate
         let meant = Double(Int32(bitPattern: header.timeStamp &- sources[index].lastTimeStamp))
-        sources[index].jitter += (abs(apart - meant) - sources[index].jitter) / 16
+        let off = abs(apart - meant)
+        // Time stamps that began anew say nothing about the network, and the
+        // mean would be theirs for hundreds of packets (26.2).
+        sources[index].jitter = off > jump ? 0 : sources[index].jitter + (off - sources[index].jitter) / 16
         sources[index].lastArrival = arrival
         sources[index].lastTimeStamp = header.timeStamp
     }

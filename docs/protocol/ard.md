@@ -6487,6 +6487,15 @@ packets on arrival differs from the distance of their time stamps. A source of
 which nothing came since the last report gets no block. [RFC 3550, sections
 6.1 and 6.4.1; RFC 4585, section 3.1]
 
+The mean begins anew, at 0, when the two distances differ by more than 2 seconds
+(section 32, row 63). Then the time stamps have jumped, or another stream has
+begun under the same source, and that says nothing about the network. Before, a
+report of ours in a real session said 37,888,527 milliseconds, by the Mac's own
+figures. One jump alone brings 5,592 seconds into the mean at the most, a
+sixteenth of 2^31 units, so either there was more than one or the Mac's log
+counts in another unit; which, we do not know. [own observation, 2026-12-24, a
+Mac's own system log; our choice]
+
 The standard wants an account and a host name as the name. Ours is made up
 anew for each session and says nothing about the person or the device. [RFC
 3550, section 6.5.1; our choice]
