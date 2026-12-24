@@ -34,6 +34,15 @@ public protocol RemoteDesktopBackend: AnyObject {
     /// nothing. A backend without `.updateStatistics` never calls it.
     var statsSink: (any RemoteStatsSink)? { get set }
 
+    /// Where the host's sound goes. Nil, as it is at first: sound is off,
+    /// and nothing is decoded. Unlike the two sinks it may be set and
+    /// cleared at any time, before `connect()` and after it, and it stays
+    /// set when the backend connects again by itself. Sound arrives only
+    /// while the backend has `.sound`; until then the buffer gives silence.
+    /// A buffer has one writer: give it to a second backend only once it is
+    /// taken from the first.
+    var sound: RemoteSoundBuffer? { get set }
+
     /// Starts connecting and returns at once. Progress arrives as
     /// `backend(_:didChangeState:)` events.
     func connect()
@@ -99,6 +108,13 @@ public protocol RemoteDesktopBackend: AnyObject {
 }
 
 public extension RemoteDesktopBackend {
+    /// The answer of a backend that has no sound: always nil, whatever is
+    /// set.
+    var sound: RemoteSoundBuffer? {
+        get { nil }
+        set {}
+    }
+
     /// The answer of a backend that cannot send clipboard text.
     @discardableResult
     func sendClipboard(_ text: String) -> Bool { false }

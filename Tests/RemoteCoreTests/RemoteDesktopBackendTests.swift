@@ -17,13 +17,14 @@ private final class MinimalBackend: RemoteDesktopBackend {
     func scroll(x: Int, y: Int, dx: Int, dy: Int) {}
 }
 
-/// A backend that can do the two optional things.
+/// A backend that can do three optional things.
 @MainActor
 private final class CapableBackend: RemoteDesktopBackend {
     weak var delegate: (any RemoteDesktopBackendDelegate)?
-    let capabilities: RemoteBackendCapabilities = [.clipboardSend, .displaySizeRequest]
+    let capabilities: RemoteBackendCapabilities = [.clipboardSend, .displaySizeRequest, .sound]
     var frameSink: (any RemoteFrameSink)?
     var statsSink: (any RemoteStatsSink)?
+    var sound: RemoteSoundBuffer?
     private(set) var clipboard: [String] = []
     private(set) var requestedSizes: [RemotePixelSize] = []
 
@@ -89,6 +90,30 @@ final class RemoteDesktopBackendTests: XCTestCase {
         XCTAssertEqual(capable.requestedSizes, [RemotePixelSize(width: 1280, height: 800)])
     }
 
+    /// A backend from before there was sound compiles unchanged and keeps no
+    /// buffer it would never fill.
+    @MainActor
+    func testABackendThatKnowsNoSoundKeepsNoBuffer() {
+        let backend: any RemoteDesktopBackend = MinimalBackend()
+        XCTAssertNil(backend.sound)
+        backend.sound = RemoteSoundBuffer()
+        XCTAssertNil(backend.sound)
+        XCTAssertFalse(backend.capabilities.contains(.sound))
+    }
+
+    /// A backend with sound is given its buffer through the protocol, and it
+    /// can be taken away again.
+    @MainActor
+    func testABackendWithSoundKeepsTheBufferItIsGiven() {
+        let backend: any RemoteDesktopBackend = CapableBackend()
+        XCTAssertNil(backend.sound, "sound is off at first")
+        let buffer = RemoteSoundBuffer()
+        backend.sound = buffer
+        XCTAssertTrue(backend.sound === buffer)
+        backend.sound = nil
+        XCTAssertNil(backend.sound)
+    }
+
     /// A delegate need not handle clipboard text: the event has a default
     /// that does nothing.
     @MainActor
@@ -103,7 +128,7 @@ final class RemoteDesktopBackendTests: XCTestCase {
 
     func testCapabilitiesAreSeparateBits() {
         let all: [RemoteBackendCapabilities] = [
-            .clipboardSend, .clipboardReceive, .displaySizeRequest, .updateStatistics,
+            .clipboardSend, .clipboardReceive, .displaySizeRequest, .updateStatistics, .displayChoice, .sound,
         ]
         XCTAssertEqual(Set(all.map(\.rawValue)).count, all.count)
         for capability in all {
