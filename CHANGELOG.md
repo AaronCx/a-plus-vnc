@@ -4,6 +4,16 @@ Changes to the package's public API and behaviour, newest first. Before
 version 1.0 the public API can change with any version, and each change is
 listed here.
 
+## Unreleased
+
+- `RemoteCore`: a way for the host's sound. `RemoteSoundBuffer` stands between
+  a backend, which writes, and the app's audio thread, which reads without a
+  lock and without allocating. `RemoteDesktopBackend.sound` is where the owner
+  puts one, nil at first and with a default implementation, so a backend
+  written before compiles and behaves as it did.
+  `RemoteBackendCapabilities.sound` says that sound arrives there. No client
+  writes to it yet, and the package never plays anything itself.
+
 ## 0.2.0 (2026-12-23)
 
 - `RemoteCore`: a second kind of picture beside the frame surface, for hosts

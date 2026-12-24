@@ -22,4 +22,8 @@ public struct RemoteBackendCapabilities: OptionSet, Sendable, Hashable {
     /// `chooseDisplay(_:)` reaches the host, and the host's displays arrive
     /// as `backend(_:didUpdateDisplays:current:)`.
     public static let displayChoice = RemoteBackendCapabilities(rawValue: 1 << 4)
+    /// The host's sound reaches the backend's `sound`. It can come and go
+    /// with the kind of session, so read it again at each
+    /// `backend(_:didChangeMode:)`.
+    public static let sound = RemoteBackendCapabilities(rawValue: 1 << 5)
 }

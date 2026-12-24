@@ -10,7 +10,7 @@ called `PlusRemote`.
 
 | Product | What it is | State |
 |---|---|---|
-| `RemoteCore` | The interface every backend is written against: connection state, input events, keysyms, the keyboard layer, frame surfaces, statistics. | In use by a+Terminal. |
+| `RemoteCore` | The interface every backend is written against: connection state, input events, keysyms, the keyboard layer, frame surfaces, sound, statistics. | In use by a+Terminal. |
 | `PlusRFB` | Our own RFB (VNC) client. | A whole client, written from `docs/protocol/rfb.md`. In a+Terminal's test builds, behind a switch; not in an App Store build yet. It has: no login, the VNC password, and the account login of a Mac (security type 30, with our own small integer arithmetic); Raw, CopyRect, Hextile and ZRLE; pointer shapes; changes of size; the clipboard. Still to come: Tight with JPEG, continuous updates, and asking a host for a size. |
 | `PlusARD` | Our own Apple Screen Sharing client. | Written from `docs/protocol/ard.md`, for Standard mode. In a+Terminal's test builds, behind a switch of its own; not in an App Store build. It has: the login of type 33, Apple's encrypted records, the basic session (a still picture refreshed by requests), Standard mode with moving pictures, the cursor, input, the Mac's clipboard and the choice of displays, the attempt policy with the way back to the basic session, and new tries when a Mac closes before its greeting. High Performance, the Mac's screen as video, is written, off by default, and has shown the video of one real Mac for minutes: see [High Performance](#high-performance). Still to come: sound, and what `docs/protocol/ard.md` 35 still asks of real Macs. |
 
@@ -90,9 +90,11 @@ public type, one list item each, with its members.
   remote desktop. `connect()`, `disconnect()`, `key(_:down:)`,
   `pointer(x:y:buttons:)`, `scroll(x:y:dx:dy:)`, `sendClipboard(_:)`,
   `requestDisplay(size:)`, `chooseDisplay(_:)`, and the properties
-  `delegate`, `capabilities`, `frameSink` and `statsSink`.
-  `sendClipboard(_:)`, `requestDisplay(size:)` and `chooseDisplay(_:)` have
-  default implementations that return false.
+  `delegate`, `capabilities`, `frameSink`, `statsSink` and `sound`: the
+  buffer the host's sound goes to, nil at first, which is off, and to be set
+  and cleared at any time. `sendClipboard(_:)`, `requestDisplay(size:)` and
+  `chooseDisplay(_:)` have default implementations that return false, and
+  `sound` has one that stays nil.
 - `RemoteDesktopBackendDelegate` (protocol, main actor): the connection's
   events. `backend(_:didChangeState:)`, `backend(_:didRequest:completion:)`
   (a credential request, answered through `completion`),
@@ -104,8 +106,10 @@ public type, one list item each, with its members.
 - `RemoteBackendCapabilities` (option set, its `rawValue` a `UInt32`): the
   optional things a backend can do. `init(rawValue:)`, and the options
   `clipboardSend`, `clipboardReceive`, `displaySizeRequest`,
-  `updateStatistics` and `displayChoice`. A backend without a capability
-  returns false from the matching call and sends nothing.
+  `updateStatistics`, `displayChoice` and `sound`. A backend without a
+  capability returns false from the matching call and sends nothing; without
+  `sound` nothing is written to its buffer. No client of this package has
+  `sound` yet.
 - `RemoteSessionMode`: what kind of session a backend runs, for a backend
   that can run more than one. `init(name:isEncrypted:notice:videoFailure:)`,
   the last nil by default, `name`, `isEncrypted`, `notice`, the one line about
@@ -236,6 +240,26 @@ host, so that no user-interface framework is needed to describe either.
   makes such pictures.
 - `RemotePixelSize`: a size in whole pixels. `init(width:height:)`, `width`
   and `height`.
+
+**Sound**
+
+- `RemoteSoundBuffer` (class): the host's sound on its way from a backend to
+  the thread that plays it, as `Float`: `sampleRate` is 48,000 and
+  `channelCount` two. The app makes one with `init()`, sets it as the
+  backend's `sound` and reads from it on its audio thread:
+  `read(left:right:frames:)` always fills both blocks, with silence where
+  nothing is there, and returns false when that is all. It takes no lock and
+  allocates nothing, so it may be called in a real-time callback. The
+  backend is the writer: `write(_:)` takes left and right in turn, and what
+  finds no room is dropped; `clear()` lets everything go that waits;
+  `target` is how many frames gather before the first is heard, at the start
+  and each time the buffer ran dry (40 ms at first, from 10 to 150 ms).
+  `waiting` is how many frames wait, and `dryCount` how often it ran dry. A
+  reader that was away and comes back to more than 200 ms, or to a buffer
+  that had no more room, goes on with the newest `target` frames of those
+  that wait. Every place where the sound stops, starts or jumps is a fade of
+  2 ms. One writer and one reader at a time. The package opens no audio
+  device and no audio session: playing is the app's.
 
 **Statistics**
 
