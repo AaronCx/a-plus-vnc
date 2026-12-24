@@ -6552,7 +6552,11 @@ Performance sessions]
    most: the answer is late with all the rest. The rule before did not know that,
    and a silence of 200 milliseconds in each key picture was enough for a
    request every 300, each with a key picture that made the next silence longer,
-   without an end and without a lost packet but the first. When a part of that
+   without an end and without a lost packet but the first. A request that goes
+   out in a silence is held back by it as well, or meets a Mac that is busy, so
+   its 700 begin at the end of the silence; they still end 2 seconds behind the
+   request. In a silence of more than 2 seconds the network was gone, and the
+   request with it: then they begin with the request. When a part of the key
    picture is lost, or a loss is known behind it, the 250 count again. So they
    do when its packets show a loss in front of it that nothing had shown before,
    as on a still screen behind a pause: that costs a key picture too many. All
@@ -6628,14 +6632,19 @@ requests before the change, by the length of the pause: [scratch check,
 | behind a request, in front of its answer | 1 | 1 | 1 | 2 | 2 | the request was repeated after 700 milliseconds in the silence |
 
 Now it is none in the first three rows and one in the last two, for the packet
-that was lost. 600 sessions of 6 seconds each, with pauses of 20 to 1,000
-milliseconds at random places and decoders of 5 to 40, had not one request; for
-those of 33 and more the Mac sent only three pictures of four, because eight
-strips at a time are less than 240 a second then. A decoder that is too slow
-for the stream for good still falls behind, and still asks: one of 40
-milliseconds at the full 60 pictures did it every few seconds.
-Reports of the Mac that come beside a pause never asked for anything, before or
-now. [scratch check, 2026-12-24, in simulated time]
+that was lost. In the last row that is so also when the silence holds back the
+request, and not only what comes: 700 milliseconds counted from the request
+brought a second one behind a silence of 700 and more, and of 200 and more with
+an answer that takes 620. Counted from the end of the silence they do not. The
+price is paid when the request itself was lost there: the next one goes out
+later, by the rest of the silence at the most. 600 sessions of 6 seconds each,
+with pauses of 20 to 1,000 milliseconds at random places and decoders of 5 to
+40, had not one request; for those of 33 and more the Mac sent only three
+pictures of four, because eight strips at a time are less than 240 a second
+then. A decoder that is too slow for the stream for good still falls behind,
+and still asks: one of 40 milliseconds at the full 60 pictures did it every few
+seconds. Reports of the Mac that come beside a pause never asked for anything,
+before or now. [scratch check, 2026-12-24, in simulated time]
 
 What is lost while the line speaks is asked for as soon as before, to the
 millisecond, from the leaving of the first lost packet: 52 for one packet in the
@@ -8190,7 +8199,7 @@ observation, 2026-12-22, our first High Performance sessions; own observation,
 | 86 | a media offer | proposals of at most 16 KiB each, so that it fits one record. Our own have about 280 and 310 bytes |
 | 87 | waiting for one answer of the Mac during a login, from our last byte to the last byte of the answer. Our own arithmetic does not count | 5 seconds for the key reply, for the challenge and for the four values of type 30; 10 seconds for what follows our proof or the credential of type 30. Beyond it: section 29.2 |
 | 88 | time for the first display layout after the encryption follow-up, before the host scale is decided | 1 second in a session that begins without a display request. It came after 3 thousandths of a second to Apple's viewer and after about 0.01 seconds in our two starts with 1101 listed; to lists without 1101 it never came (section 3.4). 5 seconds in a session that begins with one, counted from the request, as in row 80: the first layout then waits for the new display, and came 2.41 seconds after the follow-up (section 3.1) |
-| 92 | a second request for a key picture for the same loss, while nothing of an answer has come | 700 milliseconds after the last one. The longest answer we have written down took 620 (section 26.5) |
+| 92 | a second request for a key picture for the same loss, while nothing of an answer has come | 700 milliseconds after the last one, or after the end of the silence in which that one went out (section 26.3, item 3). The longest answer we have written down took 620 (section 26.5) |
 | 94 | gone: the wait for a decoder that has reported trouble (section 26.3, item 8) | |
 | 100 | draws for a source identifier of ours, until it is neither 0 nor the other flow's (section 20.6) | 8; a generator that gives eight bad ones in a row is broken, and the connection has no video |
 

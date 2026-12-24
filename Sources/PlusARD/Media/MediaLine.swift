@@ -29,7 +29,8 @@ struct MediaLine: Sendable {
     ///
     /// Of two flows that are read one after the other, the first one's packets
     /// can make a silence that the second one's fill. That puts off a wait by
-    /// the time of a late packet at the most.
+    /// the time of a late packet at the most, and a second request for the same
+    /// loss by as long as the client did not read.
     mutating func heard(isSound: Bool, at arrival: UInt64) {
         let before = last
         let hadSound = before.map(isWitness) ?? false
@@ -48,6 +49,16 @@ struct MediaLine: Sendable {
             return min(quiet(silence.upperBound), latest)
         }
         return min(due, latest)
+    }
+
+    /// When what was sent at this time has left. A silence holds back what goes
+    /// out like what comes, and a Mac that is busy answers no sooner either. In
+    /// one that is longer than any wait the network was gone, and what was sent
+    /// is lost.
+    func departure(of sent: UInt64) -> UInt64 {
+        guard let silence, silence.contains(sent),
+              silence.upperBound <= MediaOrder.later(silence.lowerBound, by: limits.unfinishedWait) else { return sent }
+        return silence.upperBound
     }
 
     /// The longest time without a packet since this was last asked, the one that

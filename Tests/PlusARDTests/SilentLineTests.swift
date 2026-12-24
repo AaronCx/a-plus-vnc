@@ -130,6 +130,33 @@ final class SilentLineTests: XCTestCase {
         }
     }
 
+    /// The silence holds back a request that goes out in it, so the Mac hears of
+    /// it only when the line speaks again, and has its time for the answer from
+    /// then on. 620 ms is the longest that was seen (26.5).
+    func testARequestInASilence() {
+        for answer in [110, 620] as [UInt64] {
+            for silence in [90, 300, 700, 1_000] as [UInt64] {
+                let run = session { datagram, _ in
+                    if case .strip(50, 3, Self.pieces - 1, _, _) = datagram.label { silence * MediaRun.ms } else { nil }
+                }
+                run.road.fate = { datagram, _ in
+                    if case .strip(48, 0, 0, _, _) = datagram.label { .lost } else { .arrives }
+                }
+                // Picture 50 leaves at 1,033 ms.
+                let quiet = MediaRun.begin + 1_035 * Self.ms..<MediaRun.begin + (1_035 + silence) * Self.ms
+                run.back.fate = { _, time in quiet.contains(time) ? .late(quiet.upperBound - time) : .arrives }
+                run.mac.answers = { _ in answer * MediaRun.ms }
+                run.run(until: 3_500 * Self.ms)
+                let text = "\(silence) ms, an answer after \(answer)"
+                XCTAssertEqual(run.allProblems, [], text)
+                XCTAssertEqual(run.road.pauses, 1, text)
+                XCTAssertEqual(run.asks.map { ($0 - MediaRun.begin) / Self.ms }, [1_052], text)
+                XCTAssertEqual(run.rules.counts.keyPicturesCame, 2, text)
+                XCTAssertTrue(run.isUpToDate, text)
+            }
+        }
+    }
+
     private struct Loss {
         let name: String
         /// Nothing moves behind the first picture that lacks something.
