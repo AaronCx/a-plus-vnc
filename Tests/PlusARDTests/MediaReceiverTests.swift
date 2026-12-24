@@ -321,6 +321,8 @@ final class MediaReceiverTests: XCTestCase {
         let session = try Session(film: .made(bytes: 60, sets: CarriedStrips.small.sets), road: road,
                                   screen: Screen(sums: false), make: script.maker, prepare: { $0.pieceBytes = 32 })
         XCTAssertTrue(session.wait { $0.screen.record.shown.count > 230 || $0.mac.mac.requests > 0 })
+        session.mac.change { $0.standsStill = { _ in true } }
+        XCTAssertTrue(session.wait { $0.isUpToDate })
         check(session) { _ in [] }
         XCTAssertEqual(session.mac.mac.requests, 0)
         let counts = session.receiver.counts
