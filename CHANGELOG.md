@@ -4,7 +4,7 @@ Changes to the package's public API and behaviour, newest first. Before
 version 1.0 the public API can change with any version, and each change is
 listed here.
 
-## Unreleased
+## 0.3.0 (2026-12-24)
 
 - `RemoteCore`: `RemoteVideoPicture.hostTime`, a
   `RemoteVideoPicture.HostTime`, says when the host took a picture, in seconds
