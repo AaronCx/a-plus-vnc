@@ -38,12 +38,15 @@ final class SoundSessionTests: XCTestCase {
     private func hadSound(_ session: VideoSession) -> [Bool] { session.watcher.capabilities.map { $0.contains(.sound) } }
     private func counts(_ session: VideoSession) -> SoundCounts { session.shared.receivers.last?.counts.sound ?? SoundCounts() }
 
+    /// In both channels. They are not compared sample by sample: where the
+    /// decoder made up a block for the buffer they differ a little.
     private func assertTheTone(_ heard: Heard, file: StaticString = #filePath, line: UInt = #line) {
-        // Behind the beginning.
-        let samples = heard.left.dropFirst(20 * SoundMaker.frames)
-        XCTAssertEqual(Heard.frequency(samples), 440, accuracy: 5, file: file, line: line)
-        XCTAssertEqual(Heard.loudness(samples), 0.3, accuracy: 0.02, file: file, line: line)
-        XCTAssertEqual(heard.left, heard.right, file: file, line: line)
+        for channel in [heard.left, heard.right] {
+            // Behind the beginning.
+            let samples = channel.dropFirst(20 * SoundMaker.frames)
+            XCTAssertEqual(Heard.frequency(samples), 440, accuracy: 5, file: file, line: line)
+            XCTAssertEqual(Heard.loudness(samples), 0.3, accuracy: 0.02, file: file, line: line)
+        }
     }
 
     // MARK: Heard

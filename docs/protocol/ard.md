@@ -7107,8 +7107,14 @@ and the network adds its unevenness. So some sound waits in the buffer:
   of a whole second is sound that waits without need: after a bad moment of
   the network, or because the Mac's clock is faster. If it is more than 20
   milliseconds above what has to gather, packets are left out, one in five,
-  until it is as it was. If it is less than one packet, the Mac's clock is the
-  slower one, and one packet of 10 milliseconds is made up (row 112).
+  until it is as it was. If it is less than 30 milliseconds, one packet of 10 is
+  made up (row 112): the Mac's clock is the slower one, or the app reads much at
+  once. 30 is what one lost packet can cost, its own 10 and the 20 that the
+  packets behind it are held back for (row 107). Four simulated hours, with one
+  packet in 200 lost, calls of 1,024 frames and an app whose clock was 100
+  millionths faster: with 10 for the 30 the buffer ran dry 29 times an hour, and
+  with 30 never. The price is sound that is later by 5 to 35 milliseconds.
+  [scratch check, 2026-12-24, macOS 27.2.1 on an M4]
 - What the network has held back can come all at once, before the app reads
   again. The buffer has room for 680 milliseconds, more than the 64 packets of
   row 108, so the app goes on with the newest of it (row 72). Only what waits
@@ -8034,7 +8040,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 109 | lost packets of the sound in a row for which something is heard | 20: the first two made up by the decoder, the others silence | everything begins anew |
 | 110 | packets of the sound in a row that cannot be decoded | 100, one second | no sound any more in this connection; the video goes on |
 | 111 | sound that gathers in the app's buffer before the first of it is heard | 40 milliseconds, and 20 more each time it runs dry, at most 120; 10 fewer after each 30 seconds without that | |
-| 112 | sound that waits without need: the lowest level of the app's buffer in a second, above what row 111 says | 20 milliseconds | one packet in five is left out until it is as it was |
+| 112 | sound that waits without need: the lowest level of the app's buffer in a second, above what row 111 says | 20 milliseconds; and at least 30 in all, which is what one lost packet can cost by row 107 | one packet in five is left out until it is as it was; below the 30, one block more is made up |
 
 Row 65 in figures: key pictures of strips of 3840 by 540, made by Apple's
 encoder from a busy pattern with no rate limit, took about 330 KB; those of

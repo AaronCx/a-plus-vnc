@@ -231,7 +231,8 @@ package struct ARDLimits: Sendable, Equatable {
     var soundCalmWait: UInt64 = 30_000_000_000
     /// Row 112: for how long the lowest level of the buffer is looked for; so
     /// many frames above what has to gather is too much, and then one packet
-    /// in so many is left out.
+    /// in so many is left out. Too little is less than `lateSoundLevel` and
+    /// one packet.
     var soundLevelWait: UInt64 = 1_000_000_000
     var soundExcess = 960
     var soundLeftOutSpacing = 5
