@@ -82,6 +82,7 @@ final class MediaDirector {
         case firstPacket
         /// The first picture of a round, on its way to the sink.
         case firstPicture
+        case stats(RemoteVideoStats)
         case soundFailed(SoundTrack.Failure)
         case failed(MediaReceiver.Failure)
     }
@@ -249,6 +250,8 @@ final class MediaDirector {
             // on its way to the screen.
             screen.show(picture)
             if isFirst { tell(News.firstPicture) }
+        case .stats(let stats):
+            tell(News.stats(stats))
         case .soundFailed(let failure):
             tell(News.soundFailed(failure))
         case .failed(let failure):
@@ -457,6 +460,8 @@ final class MediaDirector {
             }
             isChanging = false
             return hasLayoutWaiting ? effects + follow(context) : effects
+        case .stats(let stats):
+            return receiver == nil ? [] : [.videoStats(stats)]
         case .soundFailed(let failure):
             guard receiver != nil else { return [] }
             isSoundOver = true

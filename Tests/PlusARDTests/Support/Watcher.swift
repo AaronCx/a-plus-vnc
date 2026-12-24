@@ -82,10 +82,11 @@ final class Watcher: RemoteDesktopBackendDelegate {
 
 /// Counts the updates a backend decoded, and keeps its diagnostics.
 final class UpdateCounter: RemoteStatsSink {
-    private let state = Mutex<(updates: Int, notes: [RemoteDiagnostic])>((0, []))
+    private let state = Mutex<(updates: Int, notes: [RemoteDiagnostic], video: [RemoteVideoStats])>((0, [], []))
 
     var updates: Int { state.withLock { $0.updates } }
     var notes: [RemoteDiagnostic] { state.withLock { $0.notes } }
+    var video: [RemoteVideoStats] { state.withLock { $0.video } }
 
     func backendDidFinishUpdate(_ stats: RemoteUpdateStats) {
         state.withLock { $0.updates += 1 }
@@ -93,5 +94,9 @@ final class UpdateCounter: RemoteStatsSink {
 
     func backendDidNote(_ diagnostic: RemoteDiagnostic) {
         state.withLock { $0.notes.append(diagnostic) }
+    }
+
+    func backendDidMeasureVideo(_ stats: RemoteVideoStats) {
+        state.withLock { $0.video.append(stats) }
     }
 }

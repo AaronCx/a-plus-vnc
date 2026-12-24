@@ -696,6 +696,8 @@ package actor RFBLink {
                 delivery.post(event)
             case .note(let diagnostic):
                 delivery.statsSink?.backendDidNote(diagnostic)
+            case .videoStats(let stats):
+                delivery.statsSink?.backendDidMeasureVideo(stats)
             case .decode(let unit):
                 push(lane: .dialect(.extensionUnit(unit)))
             case .fail(let failure):

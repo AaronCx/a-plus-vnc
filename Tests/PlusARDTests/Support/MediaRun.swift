@@ -108,6 +108,8 @@ final class MediaRun {
     private var plan: [(time: UInt64, work: (MediaRun) -> Void)] = []
     /// What the real one said while it was given a strip.
     private var later: [StripDecoder.Event] = []
+    /// For the owner's overlay.
+    private(set) var stats: [(time: UInt64, figures: RemoteVideoStats)] = []
 
     init(mac: MediaMac = MediaMac(begin: MediaRun.begin + 200 * MediaRun.ms), limits: ARDLimits = .standard,
          road: Road = Road()) {
@@ -299,6 +301,7 @@ final class MediaRun {
                 sizes.append(size)
                 timed?.expect(size)
             case .decode(let strip): decode(strip)
+            case .stats(let figures): stats.append((now, figures))
             case .sound(_, let round, let arrival): if keepsRecords { sounds.append((now, round, arrival)) }
             case .fail(let failure): self.failure = (now, failure)
             }
@@ -359,20 +362,20 @@ final class MediaRun {
             case .picture(let picture): if let picture = self.picture(picture.timeStamp) { speak(picture) }
             case .needsKeyPicture(let trouble, let timeStamp):
                 troubles.append("\(trouble)")
-                self.trouble(about: timeStamp)
+                self.trouble(trouble, about: timeStamp)
             case .failed(let failure): act { run, actions in run.rules.fail(MediaReceiver.failure(for: failure), &actions) }
             }
         }
     }
 
     /// The decoder is in trouble with a strip of this picture.
-    func trouble(about timeStamp: UInt32) {
-        act { run, _ in run.rules.decoderIsInTrouble(about: timeStamp, at: run.now) }
+    func trouble(_ trouble: StripDecoder.Trouble = .decoder(-12909), about timeStamp: UInt32) {
+        act { run, _ in run.rules.decoderIsInTrouble(trouble, about: timeStamp, at: run.now) }
     }
     /// The same, by the picture's number.
-    func trouble(about picture: Int) {
+    func trouble(_ trouble: StripDecoder.Trouble = .decoder(-12909), about picture: Int) {
         guard let sent = mac.pictures.first(where: { $0.number == picture }) else { return problem("trouble about nothing") }
-        trouble(about: sent.timeStamp)
+        self.trouble(trouble, about: sent.timeStamp)
     }
 
     private func speak(_ picture: MediaMac.Sent) {

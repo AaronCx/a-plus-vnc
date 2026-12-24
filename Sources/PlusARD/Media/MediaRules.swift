@@ -47,7 +47,8 @@ struct MediaCounts: Equatable, Sendable {
     var repeated = 0
     /// Requests sent, and whole key pictures' first strips that came, asked
     /// for or not.
-    var keyPicturesAsked = 0
+    var requests: [RemoteVideoStats.KeyPictureReason: Int] = [:]
+    var keyPicturesAsked: Int { requests.values.reduce(0, +) }
     var keyPicturesCame = 0
     /// Whole pictures out of the decoder.
     var pictures = 0
@@ -86,6 +87,7 @@ struct MediaRules {
         /// they came: `SoundRules` does the rest.
         case sound(MediaPacket, round: Int, arrival: UInt64)
         case firstPacket
+        case stats(RemoteVideoStats)
         /// The last action there is.
         case fail(MediaReceiver.Failure)
     }
@@ -171,6 +173,13 @@ struct MediaRules {
     /// Whether anything comes at all, for those that wait for something.
     private var line: MediaLine
     private var requests: KeyPictureRequests
+    /// Why a key picture is needed: what came first since the last one, and what
+    /// came last, which may have been found while that one was on its way out.
+    private var reason: RemoteVideoStats.KeyPictureReason?
+    private var lastReason = RemoteVideoStats.KeyPictureReason.packetsMissing
+    /// When the owner's overlay gets its figures next.
+    private static let statsSpacing: UInt64 = 1_000_000_000
+    private var nextStats: UInt64?
     /// What the decoder has cannot be continued: it gets nothing before the
     /// next key strip.
     private var isChainBroken = false
@@ -260,6 +269,7 @@ struct MediaRules {
         if rounds.last?.hasBegun == false { rounds.removeLast() }
         let isFirst = lastRound == 1
         rounds.append(new)
+        reason = nil
         isDisplayChanging = false
         troubledSince = nil
         if isFirst {
@@ -354,6 +364,7 @@ struct MediaRules {
             if names[channel] != nil { first = min(first, nextReport[channel] ?? .max) }
             first = min(first, nextOpening[channel] ?? .max)
         }
+        first = min(first, nextStats ?? .max)
         // More than row 93's gap would not count in full.
         if let due = waits.map(\.due).min() {
             first = min(first, MediaOrder.later(time, by: min(due - min(due, attended), limits.unattendedGap)))
@@ -370,7 +381,11 @@ struct MediaRules {
             guard let index = rounds.firstIndex(where: { $0.number == number }) else { continue }
             work(rounds[index].assembler.expire(at: read), of: number, &actions)
         }
-        if let newest = rounds.indices.last, rounds[newest].tail.expire(at: read) { rounds[newest].hasLostTail = true }
+        if let newest = rounds.indices.last, rounds[newest].tail.expire(at: read) {
+            rounds[newest].hasLostTail = true
+            lossCame(.streamEndMissing)
+        }
+        measure(read, &actions)
         // What seems to be missing may be in the rest.
         guard !isFarBehind(read) else { return }
         // Row 97: from here on, or from the last packet of an answer.
@@ -381,6 +396,19 @@ struct MediaRules {
         ask(&actions)
         report(&actions)
         if let wait = waits.first(where: { attended >= $0.due }) { fail(wait.failure, &actions) }
+    }
+
+    private mutating func measure(_ read: UInt64, _ actions: inout [Action]) {
+        guard let due = nextStats, time >= due else { return }
+        nextStats = MediaOrder.later(time, by: Self.statsSpacing)
+        let source = rounds.last?.source
+        actions.append(.stats(RemoteVideoStats(
+            packetsLost: counts.lost, keyPicturesRequested: counted.requests,
+            keyPicturesReceived: counted.keyPicturesCame,
+            // Of the one that the Mac hears of in our reports too.
+            jitterMilliseconds: source.map { receptions.picture.jitter(of: $0) } ?? 0,
+            longestSilenceMilliseconds: Double(line.takeLongest(at: read)) / 1_000_000
+        )))
     }
 
     private mutating func advance(to now: UInt64) {
@@ -522,6 +550,7 @@ struct MediaRules {
             answerDue = nil
             firstPacketDue = nil
             if lastRound == 1 { firstPictureDue = MediaOrder.later(attended, by: limits.firstVideoPictureWait) }
+            nextStats = MediaOrder.later(time, by: Self.statsSpacing)
             actions.append(.firstPacket)
         }
         if isCutOff { beginAnew() }
@@ -604,8 +633,35 @@ struct MediaRules {
             case .pictureEnd: break
             case .keyPictureNeeded(let loss):
                 if case .refused = loss { rounds[index].hasUnread = true }
-                if index == rounds.count - 1 { requests.lossCame(loss) }
+                if index == rounds.count - 1 {
+                    requests.lossCame(loss)
+                    lossCame(Self.reason(for: loss))
+                }
             }
+        }
+    }
+
+    private mutating func lossCame(_ found: RemoteVideoStats.KeyPictureReason) {
+        reason = reason ?? found
+        lastReason = found
+    }
+
+    private static func reason(for loss: VideoLoss) -> RemoteVideoStats.KeyPictureReason {
+        switch loss {
+        case .packets: .packetsMissing
+        case .unfinished: .pictureUnfinished
+        case .absent: .partLeftOut
+        case .refused, .tooLarge: .unreadable
+        case .noKeyPicture: .noBeginning
+        }
+    }
+
+    private static func reason(for trouble: StripDecoder.Trouble) -> RemoteVideoStats.KeyPictureReason {
+        switch trouble {
+        case .decoder, .sessionPause, .withheld: .decoderRefused
+        case .fellBehind: .decoderFellBehind
+        case .incomplete: .partLeftOut
+        case .noFormat, .unfitting: .unreadable
         }
     }
 
@@ -633,6 +689,7 @@ struct MediaRules {
             counted.keyPicturesCame += 1
             if round.number == rounds.last?.number {
                 requests.keyPictureCame()
+                reason = nil
                 rounds[rounds.count - 1].hasLostTail = false
             }
             if isChainBroken { firstGood = lastGiven }
@@ -671,7 +728,7 @@ struct MediaRules {
 
     /// The decoder says that it needs a key picture, because of a strip of the
     /// picture with this time stamp.
-    mutating func decoderIsInTrouble(about timeStamp: UInt32, at now: UInt64) {
+    mutating func decoderIsInTrouble(_ trouble: StripDecoder.Trouble, about timeStamp: UInt32, at now: UInt64) {
         // For a loss that is known one is asked for anyway, and what is
         // wrong behind the next one is said again.
         guard !isOver, !isChainBroken, rounds.last?.assembler.needsKeyPicture == false else { return }
@@ -681,6 +738,7 @@ struct MediaRules {
         // all is well again.
         guard let picture = given.last(where: { $0.timeStamp == timeStamp }), picture.number >= lastKey else { return }
         isChainBroken = true
+        lossCame(Self.reason(for: trouble))
     }
 
     // MARK: What goes to the Mac
@@ -710,7 +768,7 @@ struct MediaRules {
     private mutating func ask(_ actions: inout [Action]) {
         guard needsKeyPicture, names.picture != nil, let source = rounds.last?.source,
               time >= requestDue(for: source) else { return }
-        counted.keyPicturesAsked += 1
+        counted.requests[reason ?? lastReason, default: 0] += 1
         send(on: .picture, asking: requests.next(for: source, at: time), &actions)
     }
 

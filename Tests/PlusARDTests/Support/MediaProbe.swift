@@ -318,7 +318,9 @@ final class MediaProbe: RemoteDesktopBackendDelegate {
             line += "; whole \(counts.pictures), packets \(counts.packets), \(counts.bytes) bytes, refused "
                 + "\(counts.refused), twice or late \(counts.repeated), lost \(counts.lost), "
                 + "sound \(counts.soundPackets), reports \(counts.reports), "
-                + "key pictures asked \(counts.keyPicturesAsked) came \(counts.keyPicturesCame)"
+                + "key pictures asked \(counts.keyPicturesAsked)"
+                + counts.requests.map { " \($0.key.rawValue) \($0.value)" }.sorted().joined()
+                + " came \(counts.keyPicturesCame)"
             let of = counts.sound
             line += "; sound decoded \(of.decoded), filled \(of.filled), refused \(of.refused), left out \(of.leftOut), "
                 + "waiting \(sound.waiting) of \(sound.target) frames, ran dry \(sound.dryCount), "

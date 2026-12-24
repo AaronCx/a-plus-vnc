@@ -276,10 +276,28 @@ host, so that no user-interface framework is needed to describe either.
   `rectangleEncodings`, `duration`, `readWait`, `callbackTime`, `byteCount`
   and `framebufferSize`, all set through
   `init(rectangleEncodings:duration:readWait:callbackTime:byteCount:framebufferSize:)`.
-- `RemoteStatsSink` (protocol): receives them, one call per update, as
-  `backendDidFinishUpdate(_:)`, and the backend's diagnostics as
-  `backendDidNote(_:)`, which has a default implementation that ignores
-  them.
+- `RemoteVideoStats`: what a backend says once a second of a video that runs.
+  `packetsLost`, of the picture and the sound together, less those that came
+  late after all;
+  `keyPicturesRequested`, how many key pictures were asked for by reason
+  (without a reason that never occurred), and `keyPicturesReceived`, how many
+  came, asked for or not; `jitterMilliseconds`, as RFC 3550 counts it, of the
+  picture; and `longestSilenceMilliseconds`, the longest time in which nothing
+  came at all, of those that ended in the last second and the one that goes on.
+  The counts are for one connection's video: a new connection begins at zero.
+  All set through
+  `init(packetsLost:keyPicturesRequested:keyPicturesReceived:jitterMilliseconds:longestSilenceMilliseconds:)`.
+  `RemoteVideoStats.KeyPictureReason` is `packetsMissing`, `pictureUnfinished`
+  (the rest did not come in time), `streamEndMissing` (the host says that it
+  sent more), `partLeftOut` (the host did not send a part, and no packet is
+  missing), `decoderFellBehind`, `decoderRefused`, `unreadable` or
+  `noBeginning`; others may follow. For a request that is repeated the first
+  reason counts.
+- `RemoteStatsSink` (protocol): receives the figures of each update as
+  `backendDidFinishUpdate(_:)`, those of a video as
+  `backendDidMeasureVideo(_:)` and the backend's diagnostics as
+  `backendDidNote(_:)`. The last two have a default implementation that ignores
+  them. All of it comes on threads of the backend's own.
 - `RemoteDiagnostic`: a fact about the protocol for a developer's overlay,
   numbers and names and never content. `init(code:detail:)`, `code` and
   `detail`.

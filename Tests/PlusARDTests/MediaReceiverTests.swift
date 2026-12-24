@@ -51,6 +51,7 @@ final class MediaReceiverTests: XCTestCase {
         struct Record: Sendable {
             var firstPackets = 0
             var shown: [Shown] = []
+            var stats: [RemoteVideoStats] = []
             var failures: [MediaReceiver.Failure] = []
             var soundFailures: [SoundTrack.Failure] = []
             /// Behind `failed`, or behind the return of `end()`.
@@ -80,6 +81,7 @@ final class MediaReceiverTests: XCTestCase {
                 switch event {
                 case .firstPacket: record.firstPackets += 1
                 case .picture: record.shown.append(shown!)
+                case .stats(let stats): record.stats.append(stats)
                 case .soundFailed(let failure): record.soundFailures.append(failure)
                 case .failed(let failure): record.failures.append(failure)
                 }
@@ -326,6 +328,12 @@ final class MediaReceiverTests: XCTestCase {
         XCTAssertEqual(counts.lost, 0)
         let shown = session.screen.record.shown.map(\.timeStamp)
         XCTAssertEqual(shown, session.mac.mac.pictures.prefix(shown.count).map(\.timeStamp), "every one of them")
+        // The overlay sees them, and that nothing else was wrong.
+        let stats = session.screen.record.stats
+        XCTAssertGreaterThan(stats.count, 2)
+        XCTAssertGreaterThan(stats.map(\.longestSilenceMilliseconds).max() ?? 0, 480)
+        XCTAssertEqual(stats.last?.keyPicturesRequested, [:])
+        XCTAssertEqual(stats.last?.keyPicturesReceived, 1)
         session.end()
     }
 
@@ -889,7 +897,7 @@ final class MediaReceiverTests: XCTestCase {
                 switch event {
                 case .firstPacket: isIt = wanted == 0
                 case .picture: isIt = screen.record.shown.count == wanted
-                case .soundFailed, .failed: isIt = false
+                case .stats, .soundFailed, .failed: isIt = false
                 }
                 guard isIt else { return }
                 holder.receiver.withLock { $0 }?.end()

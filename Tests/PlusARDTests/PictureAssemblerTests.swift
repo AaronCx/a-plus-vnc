@@ -356,7 +356,7 @@ final class PictureAssemblerTests: XCTestCase {
         run.pass(29)
         XCTAssertEqual(run.taken(), [])
         run.pass(1)
-        XCTAssertEqual(run.taken(), ["absent", "absent", "2 broken"])
+        XCTAssertEqual(run.taken(), ["unfinished", "unfinished", "2 broken"])
     }
 
     /// What a source sends is behind what it sent before. An older time stamp
@@ -369,7 +369,7 @@ final class PictureAssemblerTests: XCTestCase {
         run.send(run.maker.picture().filter { $0.place == 0 })
         XCTAssertEqual(run.taken(), [])
         run.pass(200)
-        XCTAssertEqual(run.taken(), ["noKeyPicture", "absent", "2 broken"])
+        XCTAssertEqual(run.taken(), ["noKeyPicture", "unfinished", "2 broken"])
 
         // Nor in front of one that waits for its first strip.
         run = started()
@@ -566,7 +566,7 @@ final class PictureAssemblerTests: XCTestCase {
                 XCTAssertEqual(run.taken(), whole(6))
             } else {
                 run.pass(160)
-                XCTAssertEqual(run.taken(), ["absent", "5.3!", "5 broken"])
+                XCTAssertEqual(run.taken(), ["unfinished", "5.3!", "5 broken"])
                 XCTAssertTrue(run.assembler.needsKeyPicture)
             }
         }
@@ -711,7 +711,7 @@ final class PictureAssemblerTests: XCTestCase {
         let packets = run.maker.picture(key: true)
         run.send(packets.filter { $0.place != 0 })
         run.pass(200)
-        XCTAssertEqual(run.taken(), ["absent", "2.1!", "2.2!", "2.3!", "2 broken"])
+        XCTAssertEqual(run.taken(), ["unfinished", "2.1!", "2.2!", "2.3!", "2 broken"])
         run.send(packets.filter { $0.place == 0 })
         XCTAssertEqual(run.taken(), ["2.0k"])
         run.send(run.maker.picture())
@@ -857,13 +857,13 @@ final class PictureAssemblerTests: XCTestCase {
         XCTAssertEqual(run.taken(), ["2.0", "2.1", "2.2"])
         XCTAssertEqual(run.assembler.deadline, overtaken + 50 * Self.ms)
         run.pass(50)
-        XCTAssertEqual(run.taken(), ["absent", "2 broken", "3.0!", "3.1!", "3.2!"])
+        XCTAssertEqual(run.taken(), ["unfinished", "2 broken", "3.0!", "3.1!", "3.2!"])
         // A key picture without it is not whole either.
         run.picture(key: true, lost: [3])
         XCTAssertEqual(run.taken(), ["3 broken", "4.0k", "4.1", "4.2"])
         run.picture(lost: [3])
         run.pass(34)
-        XCTAssertEqual(run.taken(), ["absent", "4 broken", "5.0!", "5.1!", "5.2!"])
+        XCTAssertEqual(run.taken(), ["unfinished", "4 broken", "5.0!", "5.1!", "5.2!"])
         XCTAssertTrue(run.assembler.needsKeyPicture)
         // It comes back with a key picture, behind a hole of its own.
         run.picture(key: true)
@@ -876,7 +876,7 @@ final class PictureAssemblerTests: XCTestCase {
     /// The last strip before a still screen is lost, or the end of it:
     /// nothing goes past it, and only the silence shows the hole.
     func testTheLastStripBeforeAStillScreenIsLost() {
-        for (missing, loss) in [(1, "unfinished"), (2, "absent")] {
+        for missing in [1, 2] {
             var run = started()
             run.send(run.maker.picture().dropLast(missing))
             XCTAssertEqual(run.taken(), ["2.0", "2.1", "2.2"])
@@ -884,7 +884,7 @@ final class PictureAssemblerTests: XCTestCase {
             run.pass(199)
             XCTAssertEqual(run.taken(), [])
             run.pass(1)
-            XCTAssertEqual(run.taken(), [loss, "2 broken"])
+            XCTAssertEqual(run.taken(), ["unfinished", "2 broken"])
             XCTAssertTrue(run.assembler.needsKeyPicture)
             XCTAssertNil(run.assembler.deadline)
             XCTAssertEqual(run.assembler.bytesHeld, 0)
@@ -901,7 +901,7 @@ final class PictureAssemblerTests: XCTestCase {
         var run = Run()
         run.send(run.maker.picture(key: true).filter { $0.place != 3 })
         run.pass(200)
-        XCTAssertEqual(run.taken(), ["0.0k", "0.1", "0.2", "absent", "0 broken"])
+        XCTAssertEqual(run.taken(), ["0.0k", "0.1", "0.2", "unfinished", "0 broken"])
         XCTAssertTrue(run.assembler.needsKeyPicture)
     }
 
@@ -927,7 +927,7 @@ final class PictureAssemblerTests: XCTestCase {
         run.pass(16)
         run.send(third.filter { $0.place != 1 })
         run.pass(50)
-        XCTAssertEqual(run.taken(), ["2.0", "absent", "2.2!", "2.3!", "2 broken", "3.0!"])
+        XCTAssertEqual(run.taken(), ["2.0", "unfinished", "2.2!", "2.3!", "2 broken", "3.0!"])
         run.send(second.filter { $0.place == 1 })
         XCTAssertEqual(run.taken(), [])
         XCTAssertGreaterThan(run.assembler.bytesHeld, 0, "it may be of a new beginning")
@@ -1314,7 +1314,7 @@ final class PictureAssemblerTests: XCTestCase {
         for _ in 0..<8 { run.send(run.maker.picture().filter { $0.place != 3 }) }
         XCTAssertEqual(run.taken(), ["2.0", "2.1", "2.2"])
         run.send(run.maker.picture().filter { $0.place != 3 })
-        XCTAssertEqual(run.taken().prefix(3), ["absent", "2 broken", "3.0!"])
+        XCTAssertEqual(run.taken().prefix(3), ["unfinished", "2 broken", "3.0!"])
     }
 
     func testTooManyBytesInAll() {

@@ -19,6 +19,11 @@ listed here.
   away what was more than 16 pictures. Before, such a pause in a key picture
   brought a request for another one, three times a second without an end, though
   no packet was lost. A loss is asked for as soon as before.
+- `RemoteCore`: figures of a video that runs, once a second, for a diagnostics
+  overlay: `RemoteVideoStats`, with the packets lost, the key pictures asked for
+  by reason and those that came, the jitter, and the longest silence of the
+  line. They come as `RemoteStatsSink.backendDidMeasureVideo(_:)`, which has a
+  default implementation. `PlusARD` sends them in High Performance.
 - `PlusARD`: the jitter in the client's reports begins anew when the time stamps
   jump. A jump was taken for lateness, and a Mac was told of hours of it.
 - `RemoteCore`: a way for the host's sound. `RemoteSoundBuffer` stands between
