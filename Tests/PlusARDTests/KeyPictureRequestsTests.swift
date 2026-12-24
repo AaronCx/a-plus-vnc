@@ -57,6 +57,54 @@ final class KeyPictureRequestsTests: XCTestCase {
         XCTAssertEqual(due(requests), 1_700)
     }
 
+    /// The sound comes every 10 ms, but for the time of a silence, and a request
+    /// goes out. When the next one is due, by what is known a second behind both.
+    private func due(asked: UInt64, silent: ClosedRange<UInt64>) -> UInt64 {
+        var requests = KeyPictureRequests(limits: .standard)
+        var isAsked = false
+        for time in stride(from: 500, through: max(asked, silent.upperBound) + 1_000, by: 10) as StrideThrough<UInt64> {
+            if time > asked, !isAsked {
+                _ = ask(&requests, at: asked)
+                isAsked = true
+            }
+            guard time <= silent.lowerBound || time >= silent.upperBound else { continue }
+            requests.line.heard(isSound: true, at: time * Self.ms)
+        }
+        return due(requests)
+    }
+
+    /// The silence holds back a request that goes out in it, so the 700 ms begin
+    /// at its end. One in front of the silence or behind it went at once.
+    func testARequestInASilenceOfTheLine() {
+        XCTAssertEqual(due(asked: 1_050, silent: 1_000...1_300), 2_000)
+        XCTAssertEqual(due(asked: 1_050, silent: 1_050...1_150), 1_850)
+        XCTAssertEqual(due(asked: 1_050, silent: 1_060...1_300), 1_750)
+        XCTAssertEqual(due(asked: 1_050, silent: 900...1_040), 1_750)
+        XCTAssertEqual(due(asked: 1_050, silent: 1_020...1_070), 1_750, "no silence, only a late packet")
+    }
+
+    /// Two seconds behind the request its wait is over in any case; and in a
+    /// silence longer than that the network was gone, with all that went out.
+    func testARequestInALongSilence() {
+        XCTAssertEqual(due(asked: 1_050, silent: 1_000...2_900), 3_050)
+        XCTAssertEqual(due(asked: 2_500, silent: 1_000...3_000), 3_700)
+        XCTAssertEqual(due(asked: 2_500, silent: 1_000...3_010), 3_200)
+    }
+
+    /// What the end of the silence has changed stays, also when there is another
+    /// one behind it.
+    func testTheSilenceBehindTheOneOfTheRequest() {
+        var requests = KeyPictureRequests(limits: .standard)
+        for time in [900, 950, 1_000] as [UInt64] { requests.line.heard(isSound: true, at: time * Self.ms) }
+        _ = ask(&requests, at: 1_050)
+        for time in [1_300, 1_310, 1_410, 1_420] as [UInt64] { requests.line.heard(isSound: true, at: time * Self.ms) }
+        XCTAssertEqual(due(requests), 3_050, "silent again since 1,420")
+        for time in stride(from: 1_430, through: 2_000, by: 10) as StrideThrough<UInt64> {
+            requests.line.heard(isSound: true, at: time * Self.ms)
+        }
+        XCTAssertEqual(due(requests), 2_000)
+    }
+
     // MARK: The form
 
     /// The second form after a second without a key picture. Its number stays

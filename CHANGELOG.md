@@ -18,7 +18,9 @@ listed here.
   seconds at the most, and decodes what comes at once behind it, where it threw
   away what was more than 16 pictures. Before, such a pause in a key picture
   brought a request for another one, three times a second without an end, though
-  no packet was lost. A loss is asked for as soon as before.
+  no packet was lost. A loss is asked for as soon as before. A request that goes
+  out in such a pause is repeated only when the Mac has had its time for an
+  answer behind the pause.
 - `RemoteCore`: figures of a video that runs, once a second, for a diagnostics
   overlay: `RemoteVideoStats`, with the packets lost, the key pictures asked for
   by reason and those that came, the jitter, and the longest silence of the
