@@ -286,6 +286,27 @@ final class MediaDirectorTests: XCTestCase {
                                    "\(News.failed(.stopped))"])
     }
 
+    /// The figures of the video go to the owner's sink, for as long as there is a
+    /// video, and change nothing.
+    func testTheFiguresOfTheVideo() {
+        let stats = RemoteVideoStats(packetsLost: 1, keyPicturesRequested: [.packetsMissing: 1], keyPicturesReceived: 2,
+                                     jitterMilliseconds: 3, longestSilenceMilliseconds: 4)
+        func told(_ effects: [SessionEffect]) -> [RemoteVideoStats] {
+            effects.compactMap { if case .videoStats(let stats) = $0 { stats } else { nil } }
+        }
+        let bench = Bench()
+        bench.start()
+        XCTAssertEqual(told(bench.hear(.stats(stats))), [], "of nothing")
+        let showing = Bench()
+        showing.show()
+        let effects = showing.hear(.stats(stats))
+        XCTAssertEqual(told(effects), [stats])
+        XCTAssertEqual(effects.count, 1)
+        XCTAssertEqual(showing.director.stage, .showing)
+        _ = showing.hear(.failed(.stopped))
+        XCTAssertEqual(told(showing.hear(.stats(stats))), [], "one that was on its way")
+    }
+
     /// Before the offer there is no 1010 on any list, and the session goes on.
     func testBeforeAnOfferTheSessionStaysStandard() {
         for answer in [DecoderProbe.Answer.no(-1), .notNow(-2)] {

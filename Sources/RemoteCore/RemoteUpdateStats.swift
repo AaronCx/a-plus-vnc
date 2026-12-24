@@ -51,6 +51,72 @@ public struct RemoteUpdateStats: Sendable, Equatable {
     }
 }
 
+/// What a backend that gets video over a network that can lose packets says of
+/// the network and of itself. The counts are for one connection's video, from
+/// its beginning.
+public struct RemoteVideoStats: Sendable, Equatable {
+    /// Why the host was asked for a key picture: a picture that needs none of
+    /// those before it, and is many times as large as an ordinary one. The
+    /// first reason since the last key picture counts, also for a request that
+    /// is repeated.
+    public enum KeyPictureReason: String, CaseIterable, Sendable {
+        /// Packets did not come, though later ones did.
+        case packetsMissing
+        /// The rest of a picture did not come in time.
+        case pictureUnfinished
+        /// The host says that it sent more than what came: the last packets
+        /// before the screen stood still.
+        case streamEndMissing
+        /// A part of a picture never came, and no packet is missing: the host
+        /// did not send it.
+        case partLeftOut
+        /// More waited for the decoder than it could get done.
+        case decoderFellBehind
+        /// The decoder returned an error.
+        case decoderRefused
+        /// What came is whole, and is not the video that the backend knows.
+        case unreadable
+        /// The video, or a new part of it, did not begin with a key picture.
+        case noBeginning
+    }
+
+    /// Packets that did not come, of the picture and the sound together. One
+    /// that comes late after all is taken off again.
+    public var packetsLost: Int
+
+    /// How many key pictures were asked for, by reason. A reason that never
+    /// occurred is not in it.
+    public var keyPicturesRequested: [KeyPictureReason: Int]
+
+    /// Key pictures that came, asked for or not.
+    public var keyPicturesReceived: Int
+
+    /// How unevenly the picture's packets arrive, as RFC 3550 counts it: the
+    /// running mean of how much the distance of two packets on arrival differs
+    /// from the distance of their time stamps. In milliseconds.
+    public var jitterMilliseconds: Double
+
+    /// The longest time in which nothing came at all, neither picture nor sound:
+    /// of those that ended since the last figures, and the one that goes on.
+    /// About as long as from one packet to the next on a good network. In
+    /// milliseconds.
+    public var longestSilenceMilliseconds: Double
+
+    public init(
+        packetsLost: Int,
+        keyPicturesRequested: [KeyPictureReason: Int],
+        keyPicturesReceived: Int,
+        jitterMilliseconds: Double,
+        longestSilenceMilliseconds: Double
+    ) {
+        self.packetsLost = packetsLost
+        self.keyPicturesRequested = keyPicturesRequested
+        self.keyPicturesReceived = keyPicturesReceived
+        self.jitterMilliseconds = jitterMilliseconds
+        self.longestSilenceMilliseconds = longestSilenceMilliseconds
+    }
+}
+
 /// A fact about the protocol worth showing in a developer's overlay: numbers
 /// and names, never what a person typed, saw or copied.
 public struct RemoteDiagnostic: Sendable, Equatable {
@@ -78,9 +144,16 @@ public protocol RemoteStatsSink: AnyObject, Sendable {
     /// backend's own threads, never the main actor, and only by a backend
     /// with `.updateStatistics`.
     func backendDidNote(_ diagnostic: RemoteDiagnostic)
+
+    /// The figures of a video that runs, once a second. Called on one of the
+    /// backend's own threads, never the main actor, and only by a backend with
+    /// `.updateStatistics`.
+    func backendDidMeasureVideo(_ stats: RemoteVideoStats)
 }
 
 public extension RemoteStatsSink {
     /// Diagnostics are ignored unless the sink implements this.
     func backendDidNote(_ diagnostic: RemoteDiagnostic) {}
+    /// So are the figures of a video.
+    func backendDidMeasureVideo(_ stats: RemoteVideoStats) {}
 }

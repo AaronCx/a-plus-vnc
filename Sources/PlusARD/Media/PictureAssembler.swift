@@ -37,10 +37,11 @@ enum VideoLoss: Equatable, Sendable {
     case refused(VideoUnitRefusal)
     /// More than rows 64 and 65 allow.
     case tooLarge
-    /// The beginning or the end of a strip did not come.
+    /// The beginning or the end of a strip did not come, or its time was over
+    /// before anything of it had.
     case unfinished
-    /// A whole strip did not come: its source has gone on without it, or
-    /// its time was over.
+    /// A whole strip did not come: its source has gone on without it. When no
+    /// packets are missing the Mac has left it out (24.2).
     case absent
     /// Strips came that belong to no picture here: the stream did not begin
     /// with a key picture, new sources came without one, or the time stamps
@@ -298,7 +299,7 @@ struct PictureAssembler {
             if let index = sources.firstIndex(where: { $0.id == id }), sources[index].open?.timeStamp == picture.timeStamp {
                 breakOpen(index, .unfinished, &events)
             } else {
-                events.append(.keyPictureNeeded(.absent))
+                events.append(.keyPictureNeeded(.unfinished))
             }
             pictures[0].parts[place] = .lost
         }

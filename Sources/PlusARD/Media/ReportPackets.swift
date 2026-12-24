@@ -225,6 +225,11 @@ struct Reception {
 
     func lastArrival(of source: UInt32) -> UInt64? { sources.first { $0.id == source }?.lastArrival }
 
+    /// In milliseconds.
+    func jitter(of source: UInt32) -> Double {
+        (sources.first { $0.id == source }?.jitter ?? 0) / clockRate * 1_000
+    }
+
     init(clockRate: Double = ARDNumbers.MediaType.pictureClock, limits: ARDLimits = .standard) {
         self.clockRate = clockRate
         sourceMaximum = limits.videoSources

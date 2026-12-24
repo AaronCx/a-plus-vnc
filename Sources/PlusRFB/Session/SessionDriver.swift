@@ -81,6 +81,8 @@ package enum SessionEffect {
     case post(BackendEvent)
     /// A diagnostic for the owner's statistics sink.
     case note(RemoteDiagnostic)
+    /// Figures of its video for the same sink.
+    case videoStats(RemoteVideoStats)
     /// Hand this unit to the decoding queue, in its place among the
     /// pictures, for the dialect's `DecoderExtension`.
     case decode(ExtensionUnit)

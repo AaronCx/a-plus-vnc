@@ -43,6 +43,7 @@ final class StandardSessionTests: XCTestCase {
             case .post(.mode(let mode)): return "mode \(mode.notice ?? "")"
             case .post: return "post"
             case .note(let note): return "note \(note.code)"
+            case .videoStats: return "stats"
             case .decode: return "decode"
             case .fail(let failure): return "fail \(failure)"
             case .connected: return "connected"

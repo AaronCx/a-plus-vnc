@@ -64,6 +64,22 @@ final class MediaLineTests: XCTestCase {
         XCTAssertEqual(end(MediaLine(limits: .standard), 1_205), 1_205)
     }
 
+    /// For the overlay: the longest since it was last asked, and a silence that
+    /// goes on counts from its beginning.
+    func testTheLongestSilence() {
+        var line = line(sound: [1_000...1_100, 1_370...1_400], picture: [1_095])
+        func take(_ now: UInt64) -> UInt64 { line.takeLongest(at: now * Self.ms) / Self.ms }
+        XCTAssertEqual(take(1_400), 270)
+        XCTAssertEqual(take(1_405), 5, "asked again")
+        XCTAssertEqual(take(2_400), 1_000)
+        XCTAssertEqual(take(3_400), 2_000)
+        line.heard(isSound: true, at: 3_900 * Self.ms)
+        XCTAssertEqual(take(3_890), 2_500, "a packet from behind the end of the reading")
+        XCTAssertEqual(take(3_890), 0)
+        var fresh = MediaLine(limits: .standard)
+        XCTAssertEqual(fresh.takeLongest(at: 9 * Self.ms), 0)
+    }
+
     /// A packet that is read late changes nothing that is known.
     func testAnOlderArrival() {
         var line = line(sound: [1_000...1_100, 1_700...1_800], picture: [1_095])

@@ -839,7 +839,7 @@ final class MediaRulesTests: XCTestCase {
         let counts = run.rules.counts
         actions = []
         XCTAssertEqual(run.rules.decoded(inside.timeStamp, at: run.now, &actions), .drop)
-        run.rules.decoderIsInTrouble(about: inside.timeStamp, at: run.now)
+        run.rules.decoderIsInTrouble(.fellBehind, about: inside.timeStamp, at: run.now)
         run.rules.displayChanges(true, at: run.now)
         run.rules.answered(at: run.now)
         for (_, datagram) in run.mac.send(until: run.now + Self.second) {

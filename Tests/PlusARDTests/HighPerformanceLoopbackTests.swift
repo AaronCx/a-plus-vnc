@@ -89,6 +89,9 @@ final class HighPerformanceLoopbackTests: XCTestCase {
         XCTAssertEqual(picture.strips.map { Pixels.sum($0.pixels) },
                        Array(CarriedStrips.smallSums[(4 * sent.picture)...].prefix(4)))
         XCTAssertEqual([picture.pixelWidth, picture.pixelHeight], [128, 128])
+        // Its figures come the way that the others come.
+        loop.watcher.wait { !loop.watcher.stats.video.isEmpty || loop.watcher.end != nil }
+        XCTAssertGreaterThan(loop.watcher.stats.video.first?.keyPicturesReceived ?? 0, 0)
 
         loop.play.fake.change { $0.isSilent = { _ in true } }
         loop.watcher.wait { loop.screen.isShowingSurface || loop.watcher.end != nil }

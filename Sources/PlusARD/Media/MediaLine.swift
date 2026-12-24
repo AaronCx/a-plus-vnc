@@ -19,6 +19,8 @@ struct MediaLine: Sendable {
     private var lastSound: UInt64 = 0
     /// The last silence, and its end.
     private var silence: Range<UInt64>?
+    /// The longest time between two packets, for the owner's overlay.
+    private var longest: UInt64 = 0
 
     init(limits: ARDLimits) { self.limits = limits }
 
@@ -33,6 +35,7 @@ struct MediaLine: Sendable {
         let hadSound = before.map(isWitness) ?? false
         if isSound || before == nil { lastSound = max(lastSound, arrival) }
         last = max(before ?? 0, arrival)
+        if let before, arrival > before { longest = max(longest, arrival - before) }
         if let before, hadSound, arrival > quiet(before) { silence = before..<arrival }
     }
 
@@ -45,6 +48,14 @@ struct MediaLine: Sendable {
             return min(quiet(silence.upperBound), latest)
         }
         return min(due, latest)
+    }
+
+    /// The longest time without a packet since this was last asked, the one that
+    /// goes on at `now` included, however long ago it began.
+    mutating func takeLongest(at now: UInt64) -> UInt64 {
+        defer { longest = 0 }
+        guard let last, now > last else { return longest }
+        return max(longest, now - last)
     }
 
     /// So long behind a packet the next one is late.

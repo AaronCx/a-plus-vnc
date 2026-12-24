@@ -55,6 +55,8 @@ actor MediaReceiver {
         /// The next whole picture. `isFirst`: of the last round, so the
         /// video's size is another one from here on, or video begins.
         case picture(RemoteVideoPicture, isFirst: Bool)
+        /// For the owner's overlay, once a second from the first packet on.
+        case stats(RemoteVideoStats)
         /// The sound cannot be decoded, and none follows. The video goes on.
         case soundFailed(SoundTrack.Failure)
         /// Video cannot go on. The last event.
@@ -356,6 +358,7 @@ actor MediaReceiver {
                 // Off: counted, as always, and that is all.
                 if outlet.isOn { soundTrack().take(packet, round: round, arrival: arrival) }
             case .firstPacket: say(.firstPacket)
+            case .stats(let stats): say(.stats(stats))
             case .fail(let failure):
                 close()
                 say(.failed(failure))
@@ -395,8 +398,8 @@ actor MediaReceiver {
             if case .show(let isFirst) = rules.decoded(picture.timeStamp, at: clock(), &actions) {
                 say(.picture(picture, isFirst: isFirst))
             }
-        case .needsKeyPicture(_, let timeStamp):
-            rules.decoderIsInTrouble(about: timeStamp, at: clock())
+        case .needsKeyPicture(let trouble, let timeStamp):
+            rules.decoderIsInTrouble(trouble, about: timeStamp, at: clock())
         case .failed(let failure):
             rules.fail(Self.failure(for: failure), &actions)
             return carryOut(actions)

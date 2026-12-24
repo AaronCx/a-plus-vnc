@@ -72,9 +72,19 @@ final class RemoteSessionTests: XCTestCase {
         let display = RemoteDisplay(id: 7, isMain: true, pixelSize: size)
         delegate.backend(backend, didUpdateDisplays: [display], current: 7)
         OlderSink().backendDidNote(RemoteDiagnostic(code: "record.skipped", detail: "type 99, 12 bytes"))
+        OlderSink().backendDidMeasureVideo(RemoteVideoStats(
+            packetsLost: 3, keyPicturesRequested: [.packetsMissing: 1], keyPicturesReceived: 2,
+            jitterMilliseconds: 4.5, longestSilenceMilliseconds: 90))
         XCTAssertEqual(display.id, 7)
         XCTAssertEqual(mode.notice, nil)
         XCTAssertNil(mode.videoFailure, "nobody asked for video")
+    }
+
+    /// The same for an app that keeps figures.
+    func testTheReasonsForAKeyPictureHaveNamesThatStay() {
+        XCTAssertEqual(RemoteVideoStats.KeyPictureReason.allCases.map(\.rawValue),
+                       ["packetsMissing", "pictureUnfinished", "streamEndMissing", "partLeftOut",
+                        "decoderFellBehind", "decoderRefused", "unreadable", "noBeginning"])
     }
 
     /// An app may keep the reason, so its text is part of the interface.
