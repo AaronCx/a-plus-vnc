@@ -41,9 +41,11 @@ public final class RemoteSoundBuffer: @unchecked Sendable {
     /// Left and right.
     public static let channelCount = 2
 
-    /// The frames there is room for, about 340 ms. A power of two: a frame's
-    /// place is its number without the upper bits.
-    private static let capacity = 16_384
+    /// The frames there is room for, about 680 ms. That much, because a
+    /// network that held everything back brings it in one go, before the
+    /// reader's next call, and of that the newest is to be heard. A power of
+    /// two: a frame's place is its number without the upper bits.
+    private static let capacity = 32_768
     /// The most frames that may wait when the reader comes, 200 ms.
     private static let limit = 9_600
     /// What `target` can be, 10 to 150 ms. It has to stay below `limit`, or
@@ -208,8 +210,9 @@ public final class RemoteSoundBuffer: @unchecked Sendable {
         // Acquired, so that the reader's last look at a place comes before
         // the first write to it.
         guard first + frames - taken.load(ordering: .acquiring) <= Self.capacity else {
-            // Nobody has read for a third of a second. If it stays like that
-            // for a minute, what waits is a minute old when somebody comes.
+            // Nobody has read for two thirds of a second. If it stays like
+            // that for a minute, what waits is a minute old when somebody
+            // comes.
             return clear()
         }
         for frame in 0..<frames {

@@ -6,7 +6,7 @@ import Foundation
 struct SoundRun {
     /// `RemoteSoundBuffer`, without the samples.
     struct Buffer {
-        static let capacity = 16_384
+        static let capacity = 32_768
         static let limit = 9_600
 
         private(set) var waiting = 0

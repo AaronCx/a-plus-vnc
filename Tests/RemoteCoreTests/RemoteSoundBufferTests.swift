@@ -11,6 +11,7 @@ final class RemoteSoundBufferTests: XCTestCase {
     private static let seam = 96
     private static let limit = 9_600
     private static let firstTarget = 1_920
+    private static let room = 32_768
     /// A packet of a Mac's sound.
     private static let packet = 480
 
@@ -91,7 +92,7 @@ final class RemoteSoundBufferTests: XCTestCase {
         XCTAssertEqual(buffer.dryCount, 0, "the silence before the first sound does not count")
     }
 
-    /// A second of sound, which goes round the memory three times, written
+    /// Two seconds of sound, which go round the memory three times, written
     /// and read in pieces that fit neither each other nor the memory.
     func testEveryFrameComesOnceAndInOrder() {
         let buffer = RemoteSoundBuffer()
@@ -99,7 +100,7 @@ final class RemoteSoundBufferTests: XCTestCase {
         var next = 1
         var sizes = [480, 1, 479, 960, 333].makeIterator()
         var reads = [512, 1, 95, 441, 1_024, 7].makeIterator()
-        while next <= 48_000, listener.left.count < 48_000 {
+        while next <= 96_000, listener.left.count < 96_000 {
             while buffer.waiting < Self.firstTarget {
                 guard let size = sizes.next() else {
                     sizes = [480, 1, 479, 960, 333].makeIterator()
@@ -227,7 +228,7 @@ final class RemoteSoundBufferTests: XCTestCase {
                 listener.read(buffer, frames)
                 // Nobody reads until there is no room. What waited is gone,
                 // and other sound is heard behind what was heard last.
-                while buffer.waiting <= 16_384 - Self.packet { write(tone(Self.packet), to: buffer) }
+                while buffer.waiting <= Self.room - Self.packet { write(tone(Self.packet), to: buffer) }
                 write(tone(Self.packet), to: buffer)
                 XCTAssertEqual(buffer.waiting, 0)
                 listener.read(buffer, frames)
@@ -263,7 +264,29 @@ final class RemoteSoundBufferTests: XCTestCase {
         XCTAssertEqual(buffer.dryCount, 0, "that is not running dry")
     }
 
-    /// A second goes by without the reader. The buffer has room for a third
+    /// A network that held everything back for most of a second brings it in
+    /// one go, before the reader's next call. The reader was there all the time
+    /// and heard silence, so it goes on with the newest frames at once.
+    func testTheNewestOfABurstAreHeard() {
+        let buffer = RemoteSoundBuffer()
+        var listener = Listener()
+        write(numbered(1..<Self.firstTarget + 1), to: buffer)
+        while buffer.dryCount == 0 { listener.read(buffer, 512) }
+        listener.read(buffer, 512)
+        var next = Self.firstTarget + 1
+        for _ in 0..<64 {
+            write(numbered(next..<next + Self.packet), to: buffer)
+            next += Self.packet
+        }
+        XCTAssertEqual(buffer.waiting, 64 * Self.packet)
+        let again = listener.left.count
+        XCTAssertTrue(listener.read(buffer, 512))
+        let start = next - Self.firstTarget
+        assertFrames(listener, from: again + Self.seam - 1, are: start + Self.seam - 1..<start + 512)
+        XCTAssertEqual(buffer.waiting, Self.firstTarget - 512)
+    }
+
+    /// A second goes by without the reader. The buffer has room for two thirds
     /// of it, so what it kept would be from the beginning of the absence.
     /// Nothing of it is heard: neither what waited nor what came too late.
     func testNothingFromALongAbsenceIsHeard() {
@@ -278,7 +301,7 @@ final class RemoteSoundBufferTests: XCTestCase {
             write(numbered(next..<next + Self.packet), to: buffer)
             next += Self.packet
         }
-        while buffer.waiting <= 16_384 - Self.packet { writePacket() }
+        while buffer.waiting <= Self.room - Self.packet { writePacket() }
         XCTAssertGreaterThan(buffer.waiting, Self.limit)
         for _ in 0..<70 {
             writePacket()
@@ -377,9 +400,9 @@ final class RemoteSoundBufferTests: XCTestCase {
     /// as old as the rest when the reader comes.
     func testAFullBufferClearsWhatWaitsEvenBelowTheLimit() {
         let buffer = RemoteSoundBuffer()
-        write(numbered(1..<10_001), to: buffer)
+        write(numbered(1..<26_385), to: buffer)
         buffer.clear()
-        var next = 20_001
+        var next = 30_001
         for _ in 0..<13 {
             write(numbered(next..<next + Self.packet), to: buffer)
             next += Self.packet
@@ -665,11 +688,11 @@ final class RemoteSoundBufferTests: XCTestCase {
             return passed
         } reading: { call in
             guard call % 20 == 0 else { return }
-            // 40 blocks are twice what there is room for. The writer is still
+            // 80 blocks are twice what there is room for. The writer is still
             // at it when the reader comes back.
             let then = hall.blocks.load(ordering: .relaxed)
             hall.isAway.store(true, ordering: .relaxed)
-            hall.wait { hall.blocks.load(ordering: .relaxed) > then + 40 }
+            hall.wait { hall.blocks.load(ordering: .relaxed) > then + 80 }
             hall.isAway.store(false, ordering: .relaxed)
             hall.returns.add(1, ordering: .relaxed)
         }
@@ -684,35 +707,43 @@ final class RemoteSoundBufferTests: XCTestCase {
     /// Two threads that read and write and do nothing else, for the thread
     /// sanitizer. It forgets what a thread did some thousand steps ago, and
     /// in the tests above the reader takes many between reading a place and
-    /// the writer's coming back to it. That the reader hands its places back
-    /// in the right order is seen here alone, only in an optimised build, and
-    /// not in every run:
-    /// swift test -c release -Xswiftc -enable-testing --sanitize=thread
+    /// the writer's coming back to it. Here it reads little and then stands
+    /// still while the writer goes on. That the reader hands its places back
+    /// in the right order is seen here alone:
+    /// swift test --sanitize=thread
     func testTwoThreadsForTheSanitizer() {
         let buffer = RemoteSoundBuffer()
-        buffer.target = 480
         let isOver = Atomic<Bool>(false)
+        let blocks = Atomic<Int>(0)
         let done = expectation(description: "both threads are done")
         done.expectedFulfillmentCount = 2
         Thread.detachNewThread {
             let block = [Float](repeating: 0.5, count: 2 * 960)
-            for _ in 0..<40_000 { block.withUnsafeBufferPointer { buffer.write($0) } }
+            for number in 1...40_000 {
+                block.withUnsafeBufferPointer { buffer.write($0) }
+                // Relaxed, or it would be this that puts the two in order.
+                blocks.store(number, ordering: .relaxed)
+            }
             isOver.store(true, ordering: .relaxed)
             done.fulfill()
         }
         Thread.detachNewThread {
-            // Long calls: the longer it reads, the further the writer comes
-            // meanwhile.
-            let frames = 8_192
+            let frames = Self.firstTarget
             var left = [Float](repeating: 0, count: frames)
             var right = left
+            var heard = 0
             left.withUnsafeMutableBufferPointer { left in
                 right.withUnsafeMutableBufferPointer { right in
                     while !isOver.load(ordering: .relaxed) {
-                        _ = buffer.read(left: left.baseAddress!, right: right.baseAddress!, frames: frames)
+                        if buffer.read(left: left.baseAddress!, right: right.baseAddress!, frames: frames) { heard += 1 }
+                        // More than may wait, so it goes on with the newest,
+                        // and less than there is room for.
+                        let then = blocks.load(ordering: .relaxed)
+                        while blocks.load(ordering: .relaxed) < then + 20, !isOver.load(ordering: .relaxed) {}
                     }
                 }
             }
+            XCTAssertGreaterThan(heard, 100)
             XCTAssertTrue((left + right).allSatisfy { (0...0.5).contains($0) })
             done.fulfill()
         }

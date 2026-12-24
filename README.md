@@ -256,7 +256,7 @@ host, so that no user-interface framework is needed to describe either.
   first, from 10 to 150 ms).
   `waiting` is how many frames wait, and `dryCount` how often it ran dry. A
   reader that was away and comes back to more than 200 ms goes on with the
-  newest `target` frames of those that wait. When nobody reads for about 340
+  newest `target` frames of those that wait. When nobody reads for about 680
   ms there is no more room: what is written then is dropped and what waits is
   cleared, so nothing from a long absence is heard behind it. Every place
   where the sound stops, starts or jumps is a fade of 2 ms. One writer and one
