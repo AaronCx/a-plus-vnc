@@ -168,20 +168,18 @@ struct MediaRules {
     private var nextOpening = PerChannel<UInt64?> { _ in nil }
     private var isHeard = PerChannel { _ in false }
 
+    /// Whether anything comes at all, for those that wait for something.
+    private var line: MediaLine
     private var requests: KeyPictureRequests
     /// What the decoder has cannot be continued: it gets nothing before the
     /// next key strip.
     private var isChainBroken = false
-    /// The decoder is in trouble, and it may be about what was before the
-    /// last key strip. So much is left of the wait for a picture that says so.
-    private var doubtLeft: UInt64?
     private var given: [Given] = []
     private var lastGiven = 0
     /// The numbers of the last key picture, and of the first picture that
     /// may be shown.
     private var lastKey = 0
     private var firstGood = 0
-    private var isKeyShown = false
 
     /// Row 68's clock: it stands still while no packet of the picture comes.
     private var motion: UInt64 = 0
@@ -215,6 +213,7 @@ struct MediaRules {
         time = now
         reportNumbers = PerChannel { _ in ReportNumbers(limits: limits) }
         receptions = PerChannel { Reception(clockRate: $0.clockRate, limits: limits) }
+        line = MediaLine(limits: limits)
         requests = KeyPictureRequests(limits: limits)
         signs = LifeSigns(limits: limits)
     }
@@ -343,7 +342,7 @@ struct MediaRules {
     /// When `pass` has something to do, if nothing comes until then.
     var deadline: UInt64? {
         guard !isOver else { return nil }
-        var first = doubtLeft.map { MediaOrder.later(time, by: min($0, doubtGap)) } ?? .max
+        var first = UInt64.max
         for round in rounds { first = min(first, round.assembler.deadline ?? .max) }
         if let newest = rounds.last {
             first = min(first, newest.tail.deadline ?? .max)
@@ -374,7 +373,6 @@ struct MediaRules {
         if let newest = rounds.indices.last, rounds[newest].tail.expire(at: read) { rounds[newest].hasLostTail = true }
         // What seems to be missing may be in the rest.
         guard !isFarBehind(read) else { return }
-        if doubtLeft == 0 { breakChain() }
         // Row 97: from here on, or from the last packet of an answer.
         let due = keyPictureDue ?? MediaOrder.later(attended, by: limits.keyPictureWait)
         keyPictureDue = needsKeyPicture ? due : nil
@@ -389,13 +387,8 @@ struct MediaRules {
         guard now > time else { return }
         let gap = now - time
         attended += min(gap, limits.unattendedGap)
-        if let left = doubtLeft { doubtLeft = left - min(left, gap, doubtGap) }
         time = now
     }
-
-    /// Row 94: so much of a gap counts. Row 93's second is more than all of
-    /// that wait.
-    private var doubtGap: UInt64 { limits.decoderDoubtWait / 4 }
 
     /// Whether packets from before a pause are still being read. A receiver
     /// that is too slow for the stream is always behind, and that is no reason
@@ -498,6 +491,9 @@ struct MediaRules {
             }
             switch opened {
             case .success(let report):
+                line.heard(isSound: channel == .sound && report == nil, at: packet.arrival)
+                requests.line = line
+                for round in rounds.indices { rounds[round].assembler.line = line }
                 heard(on: channel, index, bytes.count, &actions)
                 if let report {
                     take(report, bytes, at: packet.arrival, on: channel, index)
@@ -641,9 +637,7 @@ struct MediaRules {
             }
             if isChainBroken { firstGood = lastGiven }
             isChainBroken = false
-            doubtLeft = nil
             lastKey = lastGiven
-            isKeyShown = false
         }
         actions.append(.decode(StripDecoder.Strip(
             units: strip.units.map(\.bytes), place: strip.place, timeStamp: strip.timeStamp,
@@ -662,10 +656,6 @@ struct MediaRules {
         guard !isChainBroken, picture.number >= firstGood else { return .drop }
         counted.pictures += 1
         troubledSince = nil
-        if picture.number >= lastKey {
-            isKeyShown = true
-            doubtLeft = nil
-        }
         guard let newest = rounds.last, picture.round == newest.number, !newest.isShown else {
             return .show(isFirst: false)
         }
@@ -679,21 +669,17 @@ struct MediaRules {
         return .show(isFirst: true)
     }
 
-    /// The decoder says that it needs a key picture.
-    mutating func decoderIsInTrouble(at now: UInt64) {
+    /// The decoder says that it needs a key picture, because of a strip of the
+    /// picture with this time stamp.
+    mutating func decoderIsInTrouble(about timeStamp: UInt32, at now: UInt64) {
         // For a loss that is known one is asked for anyway, and what is
         // wrong behind the next one is said again.
         guard !isOver, !isChainBroken, rounds.last?.assembler.needsKeyPicture == false else { return }
         advance(to: now)
-        // It speaks of strips that it was given some time ago. As long as no
-        // picture from the last key picture on is out, they can be from
-        // before that one, and all is well again.
-        guard !isKeyShown else { return breakChain() }
-        doubtLeft = doubtLeft ?? limits.decoderDoubtWait
-    }
-
-    private mutating func breakChain() {
-        doubtLeft = nil
+        // It speaks of a strip that it was given some time ago. If a key strip
+        // has been given to it since, or a later picture has come out whole,
+        // all is well again.
+        guard let picture = given.last(where: { $0.timeStamp == timeStamp }), picture.number >= lastKey else { return }
         isChainBroken = true
     }
 
@@ -718,7 +704,7 @@ struct MediaRules {
 
     /// Without a network a request goes no sooner than the next report.
     private func requestDue(for source: UInt32) -> UInt64 {
-        max(requests.due(for: source), isCutOff ? nextReport.picture ?? 0 : 0)
+        max(requests.due(for: source, isCutOff: isCutOff), isCutOff ? nextReport.picture ?? 0 : 0)
     }
 
     private mutating func ask(_ actions: inout [Action]) {

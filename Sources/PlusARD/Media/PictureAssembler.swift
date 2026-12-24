@@ -69,8 +69,9 @@ enum VideoEvent: Equatable, Sendable {
 /// No wait is without an end. A picture in front of another one has 50 ms
 /// from the first packet of a later one, and the newest 200 ms from its own
 /// last packet but never more than 2 s from its first; no packet moves a
-/// first one to a later time. And a key strip that is whole has a place
-/// wherever it comes from: in its picture, or as a new beginning.
+/// first one to a later time. While nothing at all comes from the Mac, only
+/// the 2 s end (`line`). And a key strip that is whole has a place wherever it
+/// comes from: in its picture, or as a new beginning.
 struct PictureAssembler {
     /// What is known of the packets in front of a strip.
     private enum Beginning {
@@ -156,10 +157,13 @@ struct PictureAssembler {
     /// Whole strips that have no place, but a key strip that is still on its
     /// way may give them one.
     private var strays: [Strip] = []
+    /// What the caller knows of both flows. It keeps it up to date.
+    var line: MediaLine
 
     init(limits: ARDLimits = .standard) {
         self.limits = limits
         order = PacketOrder(limits: limits)
+        line = MediaLine(limits: limits)
     }
 
     // MARK: What the caller asks
@@ -274,10 +278,11 @@ struct PictureAssembler {
 
     private func silence(after strip: Strip) -> UInt64 { silence(strip.firstArrival, strip.lastArrival) }
 
-    /// When the line has been silent for too long after a last packet; and
-    /// packets that end nothing cannot put that off for good.
+    /// When no packet has come for too long after a last one, though the line
+    /// speaks; and packets that end nothing cannot put that off for good.
     private func silence(_ first: UInt64, _ last: UInt64) -> UInt64 {
-        min(MediaOrder.later(last, by: limits.silentLineWait), MediaOrder.later(first, by: limits.unfinishedWait))
+        line.end(MediaOrder.later(last, by: limits.silentLineWait),
+                 latest: MediaOrder.later(first, by: limits.unfinishedWait))
     }
 
     /// The time of the front picture is over.

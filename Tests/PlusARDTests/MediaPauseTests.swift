@@ -217,8 +217,9 @@ final class MediaPauseTests: XCTestCase {
         XCTAssertTrue(run.isUpToDate)
     }
 
-    /// Row 94: the decoder's word that all is well waits as well, behind the
-    /// packets.
+    /// The decoder's trouble with a picture from before the key picture, right in
+    /// front of a pause: what it says behind it, that all is well, is not waited
+    /// for (26.3, item 8).
     func testADecoderThatNobodyHeard() {
         var mac = MediaMac(begin: MediaRun.begin + 200 * Self.ms)
         mac.answers = { _ in 60 * Self.ms }
@@ -228,7 +229,7 @@ final class MediaPauseTests: XCTestCase {
             if case .strip(100, 3, _, _, _) = datagram.label { .lost } else { .arrives }
         }
         // The key picture is with the decoder by now, and not out of it.
-        run.at(2_067 * Self.ms) { run in run.act { run, _ in run.rules.decoderIsInTrouble(at: run.now) } }
+        run.at(2_067 * Self.ms) { $0.trouble(about: 100) }
         run.isAsleep = { $0 >= MediaRun.begin + 2_070 * Self.ms && $0 < MediaRun.begin + 2_900 * Self.ms }
         run.offer()
         run.run(until: 5 * Self.second)

@@ -289,9 +289,6 @@ package struct ARDLimits: Sendable, Equatable {
     /// that is needed, and no packet of one comes.
     var pictureSilenceWait: UInt64 = 10_000_000_000
     var keyPictureWait: UInt64 = 10_000_000_000
-    /// Row 94: how long a decoder that is in trouble has to show a picture
-    /// from the last key picture on, before another one is asked for.
-    var decoderDoubtWait: UInt64 = 200_000_000
     /// Row 71: a packet of the sound.
     var soundPacketBytes = 2_048
     /// Row 79: from one display request to the next.
@@ -324,10 +321,12 @@ package struct ARDLimits: Sendable, Equatable {
     var undecodedWait: UInt64 = 2_000_000_000
     var undecodedFirstWait: UInt64 = 5_000_000_000
     var troubleGap: UInt64 = 250_000_000
-    /// Row 69: strips in the decoder at a time, and what waits for it.
+    /// Row 69: strips in the decoder at a time, and what waits for it: how many,
+    /// how large they are together, and for how long the first one has.
     var stripsInDecoder = 8
-    var stripsWaiting = 64
+    var stripsWaiting = 512
     var stripBytesWaiting = 16 * 1_024 * 1_024
+    var stripWait: UInt64 = 1_000_000_000
     /// Section 25.4: a new decoder session after the last one at the
     /// earliest, and how many are tried when the decoder is not available.
     var decoderSessionSpacing: UInt64 = 250_000_000

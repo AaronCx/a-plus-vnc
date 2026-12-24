@@ -12,6 +12,13 @@ listed here.
   evenly as the host took them, however unevenly they arrived. Its `stream`
   tells one count from the next. The new parameter of the initialiser is nil by
   default, and `PlusARD` sets it.
+- `PlusARD`: on a weak wireless network, where nothing comes for a tenth of a
+  second or more and then everything at once, the client does not take the pause
+  for a loss any more. It waits while neither picture nor sound comes, for two
+  seconds at the most, and decodes what comes at once behind it, where it threw
+  away what was more than 16 pictures. Before, such a pause in a key picture
+  brought a request for another one, three times a second without an end, though
+  no packet was lost. A loss is asked for as soon as before.
 - `RemoteCore`: a way for the host's sound. `RemoteSoundBuffer` stands between
   a backend, which writes, and the app's audio thread, which reads without a
   lock and without allocating. `RemoteDesktopBackend.sound` is where the owner

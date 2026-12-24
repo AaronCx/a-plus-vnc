@@ -395,8 +395,8 @@ actor MediaReceiver {
             if case .show(let isFirst) = rules.decoded(picture.timeStamp, at: clock(), &actions) {
                 say(.picture(picture, isFirst: isFirst))
             }
-        case .needsKeyPicture:
-            rules.decoderIsInTrouble(at: clock())
+        case .needsKeyPicture(_, let timeStamp):
+            rules.decoderIsInTrouble(about: timeStamp, at: clock())
         case .failed(let failure):
             rules.fail(Self.failure(for: failure), &actions)
             return carryOut(actions)
@@ -404,7 +404,7 @@ actor MediaReceiver {
         goOn(&actions)
     }
 
-    private static func failure(for failure: StripDecoder.Failure) -> Failure {
+    static func failure(for failure: StripDecoder.Failure) -> Failure {
         switch failure {
         case .cannotDecode(let status): .cannotDecode(status)
         case .unavailable: .decoderUnavailable

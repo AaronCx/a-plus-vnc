@@ -15,6 +15,9 @@ final class ScriptedDecoder: Sendable {
         var session: Int
         /// The strip's tag: the byte behind the first unit's header.
         var tag: UInt8
+        /// Its place in a film without video (`Film.made`).
+        var mark: Int
+        var isKey: Bool
         var width: Int
         var height: Int
         var done: @Sendable (DecodedStrip) -> Void
@@ -103,12 +106,15 @@ final class ScriptedDecoder: Sendable {
             return decoder.state.withLock { $0.acceptsAnything || $0.opened[number] == height }
         }
         func decode(_ sample: CMSampleBuffer, done: @escaping @Sendable (DecodedStrip) -> Void) {
-            var head = [UInt8](repeating: 0, count: 7)
+            var head = [UInt8](repeating: 0, count: 11)
             if let block = CMSampleBufferGetDataBuffer(sample) {
-                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: head.count, destination: &head)
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: min(head.count, CMBlockBufferGetDataLength(block)),
+                                           destination: &head)
             }
             let size = CMSampleBufferGetFormatDescription(sample).map(CMVideoFormatDescriptionGetDimensions)
-            let given = Given(session: number, tag: head[6], width: Int(size?.width ?? 0),
+            let mark = head[7...].reduce(0) { $0 << 8 | Int($1) }
+            let given = Given(session: number, tag: head[6], mark: mark, isKey: (16...23).contains(head[4] >> 1),
+                              width: Int(size?.width ?? 0),
                               height: Int(size?.height ?? 0), done: done)
             let rule = decoder.state.withLock { state in
                 state.tags.append(given.tag)
@@ -208,7 +214,7 @@ final class StripRun: Sendable {
     static func words(for event: StripDecoder.Event) -> String {
         switch event {
         case .picture(let picture): "picture \(picture.timeStamp)"
-        case .needsKeyPicture(let trouble): "key \(trouble)"
+        case .needsKeyPicture(let trouble, _): "key \(trouble)"
         case .failed(let failure): "failed \(failure)"
         }
     }

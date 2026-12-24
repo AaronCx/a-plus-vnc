@@ -168,6 +168,11 @@ struct MediaMac {
     var standsStill: @Sendable (UInt64) -> Bool = { _ in false }
     /// Nothing at all leaves at this time.
     var isSilent: @Sendable (UInt64) -> Bool = { _ in false }
+    /// Strips that it encodes and does not send, by the number of their picture
+    /// and their place: the sequence numbers go on as if they had never been
+    /// (33.17). Whether such a strip takes its decoding number is not known.
+    var leavesOut: @Sendable (Int, Int) -> Bool = { _, _ in false }
+    var leftOutTakesNumber = false
     /// How long after request number so and so the key picture comes, in
     /// nanoseconds; nil for never.
     var answers: @Sendable (Int) -> UInt64? = { _ in 80_000_000 }
@@ -362,6 +367,10 @@ struct MediaMac {
     /// type 48, the unit whole or in pieces of type 49, the decoding number in
     /// all of them, the marker on the last.
     private mutating func strip(_ units: [[UInt8]], _ place: Int, _ sent: Sent) -> [Datagram] {
+        if leavesOut(sent.number, place) {
+            if leftOutTakesNumber { number &+= 1 }
+            return []
+        }
         let mark = PacketMaker.bytes(UInt64(number), 2)
         number &+= 1
         let sets = units.filter { (32...34).contains($0[0] >> 1) }
@@ -529,6 +538,14 @@ struct Road: Sendable {
 
     var delay: UInt64 = 2_000_000
     var fate: @Sendable (MediaMac.Datagram, UInt64) -> Fate = { _, _ in .arrives }
+    /// Behind this datagram, which is the so many-th, the line falls silent for
+    /// so long: nothing arrives, on neither flow, and then everything at once
+    /// and in order (33.17). Nil for no pause.
+    var pause: (@Sendable (MediaMac.Datagram, Int) -> UInt64?)?
+    /// Until then the line is silent.
+    private(set) var silentUntil: UInt64 = 0
+    private(set) var pauses = 0
+    private var count = 0
     private var underWay: [(time: UInt64, order: Int, datagram: MediaMac.Datagram)] = []
     private var order = 0
     /// Datagrams that never arrived, and those that came behind others.
@@ -541,6 +558,13 @@ struct Road: Sendable {
     var next: UInt64? { underWay.first?.time }
 
     mutating func put(_ datagram: MediaMac.Datagram, at time: UInt64) {
+        defer {
+            count += 1
+            if let silence = pause?(datagram, count), time + delay >= silentUntil {
+                silentUntil = time + delay + silence
+                pauses += 1
+            }
+        }
         switch fate(datagram, time) {
         case .arrives: add(datagram, time + delay)
         case .lost: lost += 1
@@ -555,6 +579,7 @@ struct Road: Sendable {
 
     private mutating func add(_ datagram: MediaMac.Datagram, _ time: UInt64) {
         order += 1
+        let time = max(time, silentUntil)
         let at = underWay.lastIndex { $0.time <= time }.map { $0 + 1 } ?? 0
         underWay.insert((time, order, datagram), at: at)
     }
