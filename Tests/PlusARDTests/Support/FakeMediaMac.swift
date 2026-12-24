@@ -158,6 +158,11 @@ struct MediaMac {
     /// Behind the end of a group comes the next one, and not a still screen.
     var goesOn = false
     var sendsSound = true
+    /// What it plays, over and over: packets of real sound, one every 10
+    /// milliseconds as from a real Mac. If there are none, the sound's packets
+    /// are four bytes that are no sound, one every 20.
+    var plays: [[UInt8]] = []
+    private var played = 0
     var sendsReports = true
     /// Nothing moves on its screen at this time.
     var standsStill: @Sendable (UInt64) -> Bool = { _ in false }
@@ -306,7 +311,7 @@ struct MediaMac {
                 nextTick = begin + tick * Self.second / 60
             } else if time == nextSound {
                 if sendsSound, !isSilent(time) { out.append((time, sound(at: time))) }
-                nextSound += Self.soundStep
+                nextSound += plays.isEmpty ? Self.soundStep : Self.soundStep / 2
             } else {
                 if sendsReports, !isSilent(time) {
                     for flow in MediaChannel.allCases { out.append((time, report(flow, at: time))) }
@@ -385,8 +390,10 @@ struct MediaMac {
     }
 
     private mutating func sound(at time: UInt64) -> Datagram {
-        let stamp = UInt32(truncatingIfNeeded: (time - begin) / Self.soundStep * 960)
-        let bytes = media([1, 2, 3, 4], type: 101, from: soundSource, stamp, isLast: false, on: .sound, counts: true)
+        let stamp = UInt32(truncatingIfNeeded: (time - begin) / (Self.soundStep / 2) * 480)
+        let content = plays.isEmpty ? [1, 2, 3, 4] : plays[played % plays.count]
+        played += 1
+        let bytes = media(content, type: 101, from: soundSource, stamp, isLast: false, on: .sound, counts: true)
         return Datagram(flow: .sound, bytes: bytes(), label: .sound)
     }
 

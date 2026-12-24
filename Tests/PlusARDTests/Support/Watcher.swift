@@ -11,6 +11,8 @@ final class Watcher: RemoteDesktopBackendDelegate {
     var credential: RemoteCredential? = .usernamePassword(username: "ann", password: "xyz")
     private(set) var states: [RemoteConnectionState] = []
     private(set) var modes: [RemoteSessionMode] = []
+    /// What the backend could do at the moment it told each mode.
+    private(set) var capabilities: [RemoteBackendCapabilities] = []
     private(set) var requests = 0
     private(set) var sizes: [CGSize] = []
     let stats = UpdateCounter()
@@ -64,6 +66,7 @@ final class Watcher: RemoteDesktopBackendDelegate {
 
     func backend(_ backend: any RemoteDesktopBackend, didChangeMode mode: RemoteSessionMode) {
         modes.append(mode)
+        capabilities.append(backend.capabilities)
     }
 
     /// Runs the main run loop until `condition` holds or the time is up. The

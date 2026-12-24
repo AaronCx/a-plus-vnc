@@ -16,6 +16,7 @@ struct MediaTools: Sendable {
     var macPorts: @Sendable () -> PerChannel<UInt16> = { ARDNumbers.MediaExchange.ports }
     var probe: @Sendable (@escaping @Sendable (DecoderProbe.Answer) -> Void) -> Void = { DecoderProbe.shared.ask($0) }
     var makeDecoder: DecoderMaker = VideoToolboxSession.hardware
+    var makeSound: SoundDecoderMaker = SoundConverter.make
     /// Is told of each receiver, before its first offer leaves.
     var opened: @Sendable (MediaReceiver) -> Void = { _ in }
     /// For how long the video has run, in nanoseconds (29.5, row 99).
@@ -81,6 +82,7 @@ final class MediaDirector {
         case firstPacket
         /// The first picture of a round, on its way to the sink.
         case firstPicture
+        case soundFailed(SoundTrack.Failure)
         case failed(MediaReceiver.Failure)
     }
 
@@ -111,6 +113,7 @@ final class MediaDirector {
     private let limits: ARDLimits
     private let rfbLimits: RFBLimits
     private let memory: SessionMemory
+    private let sound: SoundOutlet
 
     private(set) var stage = Stage.waiting
     /// The newest one the session has read.
@@ -140,18 +143,23 @@ final class MediaDirector {
     private var mayWaitForOffer = false
     /// It does.
     private var waitsForOffer = false
+    /// It could not be decoded.
+    private var isSoundOver = false
 
-    init(proposals: MediaProposals?, tools: MediaTools, memory: SessionMemory, limits: ARDLimits,
-         rfbLimits: RFBLimits) {
+    init(proposals: MediaProposals?, tools: MediaTools, memory: SessionMemory, sound: SoundOutlet = SoundOutlet(),
+         limits: ARDLimits, rfbLimits: RFBLimits) {
         self.proposals = proposals
         self.tools = tools
         self.memory = memory
+        self.sound = sound
         self.limits = limits
         self.rfbLimits = rfbLimits
     }
 
     /// Video has the screen.
     var isShowing: Bool { stage == .showing }
+    /// The Mac's sound reaches the app's buffer, if there is one (28.5).
+    var hasSound: Bool { isShowing && !isSoundOver }
     /// An offer has left, and with it the list that stops the rectangles: they
     /// say nothing about the session any more.
     var hasOffered: Bool { offers > 0 }
@@ -217,7 +225,8 @@ final class MediaDirector {
         let tell = context.tell
         do {
             let receiver = try MediaReceiver(path: path, ports: tools.macPorts(), wantedPorts: tools.wantedPorts,
-                                             limits: limits, make: tools.makeDecoder) { event in
+                                             limits: limits, make: tools.makeDecoder, outlet: sound,
+                                             makeSound: tools.makeSound) { event in
                 Self.pass(event, to: screen, tell)
             }
             self.receiver = receiver
@@ -240,6 +249,8 @@ final class MediaDirector {
             // on its way to the screen.
             screen.show(picture)
             if isFirst { tell(News.firstPicture) }
+        case .soundFailed(let failure):
+            tell(News.soundFailed(failure))
         case .failed(let failure):
             tell(News.failed(failure))
         }
@@ -446,6 +457,11 @@ final class MediaDirector {
             }
             isChanging = false
             return hasLayoutWaiting ? effects + follow(context) : effects
+        case .soundFailed(let failure):
+            guard receiver != nil else { return [] }
+            isSoundOver = true
+            return [Self.note("media.sound", "\(failure)"),
+                    .post(.mode(RemoteSessionMode(name: Self.modeName, isEncrypted: true, notice: Self.noSound)))]
         case .failed(let failure):
             guard receiver != nil else { return [] }
             return giveUp(Self.reason(for: failure, wasShowing: isShowing), "\(failure)", context)
@@ -483,6 +499,7 @@ final class MediaDirector {
     // MARK: Words
 
     static let modeName = "High Performance"
+    static let noSound = "The Mac's sound cannot be played"
 
     /// The row of 29.4's table that a failure of the receiver's belongs to
     /// (29.5).

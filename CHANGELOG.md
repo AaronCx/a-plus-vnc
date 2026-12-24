@@ -11,8 +11,17 @@ listed here.
   lock and without allocating. `RemoteDesktopBackend.sound` is where the owner
   puts one, nil at first and with a default implementation, so a backend
   written before compiles and behaves as it did.
-  `RemoteBackendCapabilities.sound` says that sound arrives there. No client
-  writes to it yet, and the package never plays anything itself.
+  `RemoteBackendCapabilities.sound` says that sound arrives there. The package
+  never plays anything itself.
+- `PlusARD`: the Mac's sound in High Performance. `PlusARDBackend.sound` takes
+  the owner's buffer, at any time and for every connection the object makes, and
+  `capabilities` has `sound` while the video is on the screen. The client
+  decodes the Mac's AAC Enhanced Low Delay with the system's decoder, fills lost
+  packets so that they do not click, and evens out the two clocks. Without a
+  buffer nothing is decoded, as before. Sound that cannot be decoded is told
+  with a mode notice, "The Mac's sound cannot be played", and the video goes on.
+  Its format was found from a Mac's silence, and no real sound of one has been
+  decoded yet (`docs/protocol/ard.md` 28).
 
 ## 0.2.0 (2026-12-23)
 

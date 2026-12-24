@@ -55,6 +55,8 @@ actor MediaReceiver {
         /// The next whole picture. `isFirst`: of the last round, so the
         /// video's size is another one from here on, or video begins.
         case picture(RemoteVideoPicture, isFirst: Bool)
+        /// The sound cannot be decoded, and none follows. The video goes on.
+        case soundFailed(SoundTrack.Failure)
         /// Video cannot go on. The last event.
         case failed(Failure)
     }
@@ -103,6 +105,8 @@ actor MediaReceiver {
 
     private let limits: ARDLimits
     private let make: DecoderMaker
+    private let outlet: SoundOutlet
+    private let makeSound: SoundDecoderMaker
     private let tell: @Sendable (Event) -> Void
     private nonisolated let clock = RFBOptions.standard.clock
     /// Nil only while `init` runs.
@@ -116,6 +120,8 @@ actor MediaReceiver {
 
     private var rules: MediaRules
     private var decoder: StripDecoder?
+    /// Nil until there is sound that the app wants to hear.
+    private var track: SoundTrack?
     private let timer: any DispatchSourceTimer
     /// When the timer comes, if it is set.
     private var alarm: UInt64?
@@ -123,6 +129,7 @@ actor MediaReceiver {
 
     /// Opens both flows. `ports`: the Mac's, which it names before any offer
     /// (20.1). `wantedPorts`: ours, and only there the Mac finds us (21.2).
+    /// `outlet`: where the sound goes, while the app has put a buffer there.
     init(
         path: RemoteStreamPath,
         ports: PerChannel<UInt16>,
@@ -130,10 +137,14 @@ actor MediaReceiver {
         limits: ARDLimits = .standard,
         random: MediaOffer.RandomSource = RFBOptions.standard.random,
         make: @escaping DecoderMaker = VideoToolboxSession.hardware,
+        outlet: SoundOutlet = SoundOutlet(),
+        makeSound: @escaping SoundDecoderMaker = SoundConverter.make,
         tell: @escaping @Sendable (Event) -> Void
     ) throws(MediaFlowFailure) {
         self.limits = limits
         self.make = make
+        self.outlet = outlet
+        self.makeSound = makeSound
         self.tell = tell
         shared = Mutex((MediaCounts(), MediaLull(limits: limits)))
         // One 4-byte number for each flow and three for the name.
@@ -175,6 +186,7 @@ actor MediaReceiver {
     deinit {
         timer.cancel()
         decoder?.end()
+        track?.end()
     }
 
     private static func open(
@@ -303,7 +315,8 @@ actor MediaReceiver {
         guard !isOver else { return }
         let (now, read) = readUntilNow(&actions)
         rules.pass(at: now, readUntil: read, &actions)
-        let counts = rules.counts
+        var counts = rules.counts
+        counts.sound = track?.counts ?? counts.sound
         shared.withLock { shared in
             if counts.packets > shared.counts.packets { shared.lull.mediaCame(at: Self.steadyClock()) }
             shared.counts = counts
@@ -339,6 +352,9 @@ actor MediaReceiver {
             case .send(let packet, let channel): _ = flows.withLock { $0?[channel].send(packet) }
             case .expect(let size): expect(size)
             case .decode(let strip): decoder?.decode(strip)
+            case .sound(let packet, let round, let arrival):
+                // Off: counted, as always, and that is all.
+                if outlet.isOn { soundTrack().take(packet, round: round, arrival: arrival) }
             case .firstPacket: say(.firstPacket)
             case .fail(let failure):
                 close()
@@ -354,6 +370,21 @@ actor MediaReceiver {
             // One queue for all that is told, so one order, and one end.
             self.queue.async { self.assumeIsolated { $0.take(event) } }
         }
+    }
+
+    private func soundTrack() -> SoundTrack {
+        if let track { return track }
+        let made = SoundTrack(outlet: outlet, limits: limits, clock: clock, make: makeSound) { [weak self] failure in
+            guard let self else { return }
+            // The same queue again, and nothing behind `failed`.
+            self.queue.async {
+                self.assumeIsolated { receiver in
+                    if !receiver.isOver { receiver.say(.soundFailed(failure)) }
+                }
+            }
+        }
+        track = made
+        return made
     }
 
     private func take(_ event: StripDecoder.Event) {
@@ -389,6 +420,8 @@ actor MediaReceiver {
         flows.withLock { flows in MediaChannel.allCases.forEach { flows?[$0].cancel() } }
         decoder?.end()
         decoder = nil
+        track?.end()
+        track = nil
         rules.end()
     }
 

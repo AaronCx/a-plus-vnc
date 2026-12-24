@@ -35,6 +35,8 @@ struct MediaCounts: Equatable, Sendable {
     var packets = 0
     var bytes = 0
     var soundPackets = 0
+    /// What became of those, while the app wants to hear them.
+    var sound = SoundCounts()
     var reports = 0
     /// Packets that never came, by the numbers left out between those that
     /// did.
@@ -80,6 +82,9 @@ struct MediaRules {
         /// The strips behind this are of a new video of this size.
         case expect(RemotePixelSize)
         case decode(StripDecoder.Strip)
+        /// A packet of the sound, under the keys of this round. In the order
+        /// they came: `SoundRules` does the rest.
+        case sound(MediaPacket, round: Int, arrival: UInt64)
         case firstPacket
         /// The last action there is.
         case fail(MediaReceiver.Failure)
@@ -567,8 +572,11 @@ struct MediaRules {
         }
         receptions[channel].count(packet, at: arrival)
         guard channel == .picture else {
-            // Counted, and not played yet.
             counted.soundPackets += 1
+            // The session has sound once its video is on the screen (28.5).
+            if counted.pictures > 0 {
+                actions.append(.sound(packet, round: rounds[index].number, arrival: arrival))
+            }
             return
         }
         motion += min(attended - (lastPicturePacket ?? attended), limits.troubleGap)

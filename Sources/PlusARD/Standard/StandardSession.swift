@@ -224,7 +224,10 @@ final class StandardSession: SessionDriver {
 
     func heard(_ news: any Sendable, _ context: SessionContext) -> [SessionEffect] {
         guard let news = news as? MediaDirector.News else { return [] }
-        return direct(context) { $0.heard(news, context) }
+        let effects = direct(context) { $0.heard(news, context) }
+        // In front: whoever hears of another mode finds the capabilities that
+        // go with it.
+        return grant() + effects
     }
 
     func streamEnded(_ end: RemoteByteStreamEnd, _ context: SessionContext) -> [SessionEffect] {
@@ -493,12 +496,13 @@ final class StandardSession: SessionDriver {
     }
 
     /// What the session grants (design 6.3): statistics; the Mac's
-    /// clipboard when asked for; the display choice once a layout has come.
-    /// Again whenever that changes.
+    /// clipboard when asked for; the display choice once a layout has come;
+    /// the sound while video has the screen. Again whenever that changes.
     private func grant() -> [SessionEffect] {
         var capabilities: RemoteBackendCapabilities = [.updateStatistics]
         if clipboard == .fromMac { capabilities.insert(.clipboardReceive) }
         if layout != nil { capabilities.insert(.displayChoice) }
+        if director?.hasSound == true { capabilities.insert(.sound) }
         guard capabilities != granted else { return [] }
         granted = capabilities
         return [.post(.established(capabilities, isAppleHost: true))]

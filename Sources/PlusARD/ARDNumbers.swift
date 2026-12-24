@@ -169,6 +169,10 @@ enum ARDNumbers {
         /// The units of their time stamps in a second (23.1).
         static let pictureClock = 24_000.0
         static let soundClock = 48_000.0
+        /// The samples of each channel in a packet of the sound, 10
+        /// milliseconds, and the packet of silence that a Mac sends (28.1).
+        static let soundFrames = 480
+        static let silence: [UInt8] = [0x00, 0x68, 0x34, 0x00]
         /// Every picture is so many strips, each from a source of its own
         /// (24.2).
         static let strips = 4

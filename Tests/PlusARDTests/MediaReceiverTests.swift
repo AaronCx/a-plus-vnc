@@ -52,6 +52,7 @@ final class MediaReceiverTests: XCTestCase {
             var firstPackets = 0
             var shown: [Shown] = []
             var failures: [MediaReceiver.Failure] = []
+            var soundFailures: [SoundTrack.Failure] = []
             /// Behind `failed`, or behind the return of `end()`.
             var tooLate = 0
             var hasEnded = false
@@ -79,6 +80,7 @@ final class MediaReceiverTests: XCTestCase {
                 switch event {
                 case .firstPacket: record.firstPackets += 1
                 case .picture: record.shown.append(shown!)
+                case .soundFailed(let failure): record.soundFailures.append(failure)
                 case .failed(let failure): record.failures.append(failure)
                 }
             }
@@ -97,6 +99,7 @@ final class MediaReceiverTests: XCTestCase {
         init(film: Film = small, limits: ARDLimits = patient, road: Road = Road(), screen: Screen = Screen(),
              make: @escaping DecoderMaker = StripDecoderVideoTests.software, seed: UInt64 = 1,
              names: Bool = true, size: RemotePixelSize = smallSize, starts: Bool = true,
+             outlet: SoundOutlet = SoundOutlet(), makeSound: @escaping SoundDecoderMaker = SoundConverter.make,
              tell: (@Sendable (MediaReceiver.Event) -> Void)? = nil, prepare: (inout MediaMac) -> Void = { _ in }) throws {
             var made = MediaMac(film: film, seed: seed, begin: FakeMediaMac.now() + 5 * ms)
             prepare(&made)
@@ -105,7 +108,7 @@ final class MediaReceiverTests: XCTestCase {
             self.screen = screen
             receiver = try MediaReceiver(
                 path: LoopbackKind.ipv4.path, ports: PerChannel { $0 == .picture ? mac.picture.port : mac.sound.port },
-                wantedPorts: PerChannel { _ in 0 }, limits: limits, make: make
+                wantedPorts: PerChannel { _ in 0 }, limits: limits, make: make, outlet: outlet, makeSound: makeSound
             ) { event in
                 screen.tell(event)
                 tell?(event)
@@ -856,7 +859,7 @@ final class MediaReceiverTests: XCTestCase {
                 switch event {
                 case .firstPacket: isIt = wanted == 0
                 case .picture: isIt = screen.record.shown.count == wanted
-                case .failed: isIt = false
+                case .soundFailed, .failed: isIt = false
                 }
                 guard isIt else { return }
                 holder.receiver.withLock { $0 }?.end()
