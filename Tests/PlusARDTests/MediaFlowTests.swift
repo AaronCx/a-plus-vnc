@@ -228,6 +228,11 @@ final class MediaFlowTests: XCTestCase {
         XCTAssertTrue(flow.read().packets.isEmpty)
         XCTAssertTrue(flow.read().isEmptied)
         for number in 0..<300 { XCTAssertTrue(mac.send(NumberedPackets.packet(number, size: 100), to: flow.localPort)) }
+        // The system delivers them after `send` has returned, one behind the
+        // other: once a later one has come, all of them are there.
+        let other = try XCTUnwrap(LoopbackSocket())
+        XCTAssertTrue(mac.send([1], to: other.port))
+        XCTAssertNotNil(other.receive())
         let first = flow.read()
         XCTAssertEqual(first.packets.count, 256)
         XCTAssertFalse(first.isEmptied)
