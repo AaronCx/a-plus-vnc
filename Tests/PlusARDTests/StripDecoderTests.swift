@@ -265,22 +265,24 @@ final class StripDecoderTests: XCTestCase {
         let run = StripRun()
         run.send(0, key: true)
         run.script.finishAll()
-        for picture in 1...60 { run.send(picture, settles: false) }
+        for picture in 1...60 { run.send(picture) }
         // It gives back 270 strips in a second, and 240 more come in it.
         var (sent, given) = (60, 0)
         for step in 1...1_500 {
             run.pass(milliseconds: 1)
             if step % 17 == 0 {
                 sent += 1
-                run.send(sent, settles: false)
+                run.send(sent)
             }
             while given < step * 270 / 1_000, run.script.inside > 0 {
                 run.script.finish()
+                run.settle()
                 given += 1
             }
         }
         run.answerAtOnce()
         run.script.finishAll()
+        run.settle()
         XCTAssertEqual(run.told, (0...sent).map { "picture \($0)" })
     }
 
