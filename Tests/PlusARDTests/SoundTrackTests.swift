@@ -225,6 +225,54 @@ final class SoundTrackTests: XCTestCase {
         assertTheTone(line.heard.left[(220 * Self.frames)...])
     }
 
+    /// Found among a million packets of random bytes: the decoder reads this
+    /// one without an error and gives samples a million times as loud as sound
+    /// can be. They would go through the app's mixer as they are.
+    func testAPacketOfNonsenseIsNotLouderThanSoundCanBe() throws {
+        let hex = "7ee2a7420c823013fd73fe12f78b4d755fa2311c84d1c8bcfa805e1c8906a4ec2f16266d5e248db111b16d642c563a1d8764fd"
+            + "cdc6987260aa7e1c18cfa38318a0e0aa10704e12e54e3ba54e3ba54e8ff3a7f3a7f3a7f3a7f3a7f3a7f3a636363636363636363"
+            + "635807c00"
+        let nonsense = stride(from: 0, to: hex.count, by: 2).map { place -> UInt8 in
+            let first = hex.index(hex.startIndex, offsetBy: place)
+            return UInt8(hex[first...hex.index(after: first)], radix: 16)!
+        }
+        XCTAssertEqual(nonsense.count, 107)
+        // The decoder still does it, or this test shows nothing.
+        let decoder = try SoundConverter.make().get()
+        var block = [Float](repeating: 0, count: 2 * Self.frames)
+        let status = nonsense.withUnsafeBytes { packet in
+            block.withUnsafeMutableBufferPointer { decoder.decode(packet, into: $0) }
+        }
+        XCTAssertEqual(status, noErr)
+        XCTAssertGreaterThan(Heard.loudest(block[...]), 1_000_000)
+
+        let line = SoundLine()
+        line.come(nonsense, 0, at: 0)
+        line.play(1..<200)
+        XCTAssertEqual(line.counts, SoundCounts(decoded: 200))
+        XCTAssertLessThanOrEqual(max(Heard.loudest(line.heard.left[...]), Heard.loudest(line.heard.right[...])), 1)
+        assertTheTone(line.heard.left[(20 * Self.frames)...])
+    }
+
+    /// The same for whatever a decoder can give, and what is sound stays as it
+    /// is.
+    func testWhateverTheDecoderGivesStaysWithinFullScale() {
+        final class Wild: SoundDecoder {
+            static let samples: [Float] = [1, -1, 0.5, -0.25, 1.5, -2, 1e30, -1e30, .infinity, -.infinity, .nan, 0]
+            func decode(_ packet: UnsafeRawBufferPointer, into samples: UnsafeMutableBufferPointer<Float>) -> OSStatus {
+                for index in samples.indices { samples[index] = Self.samples[index % Self.samples.count] }
+                return noErr
+            }
+            func reset() {}
+        }
+        let line = SoundLine(make: { .success(Wild()) })
+        line.play(0..<20)
+        let heard = zip(line.heard.left, line.heard.right).dropFirst(10 * Self.frames).prefix(6)
+        XCTAssertEqual(heard.map(\.0).prefix(5), [1, 0.5, 1, 1, 1])
+        XCTAssertEqual(heard.map(\.1).prefix(5), [-1, -0.25, -1, -1, -1])
+        XCTAssertTrue((line.heard.left + line.heard.right).allSatisfy { (-1...1).contains($0) }, "a NaN is in no range")
+    }
+
     /// Row 110. Nothing is decoded any more, the decoder goes, and it is said
     /// once.
     func testTheSoundIsGivenUpAfterASecondOfNothing() {

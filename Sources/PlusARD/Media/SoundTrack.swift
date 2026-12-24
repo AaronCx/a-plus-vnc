@@ -170,6 +170,10 @@ actor SoundTrack {
         guard let decoder else { return }
         let status = samples.withUnsafeMutableBufferPointer { decoder.decode(packet, into: $0) }
         if status == noErr {
+            // Nonsense can be read without an error and be a million times as
+            // loud as sound can be (28.2). `minimum` and `maximum` bring in
+            // what is no number as well.
+            for index in samples.indices { samples[index] = .minimum(1, .maximum(-1, samples[index])) }
             samples.withUnsafeBufferPointer { samples in outlet.use(claim) { $0.write(samples) } }
         } else {
             lastError = status

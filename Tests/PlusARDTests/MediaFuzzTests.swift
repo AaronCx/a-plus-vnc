@@ -279,7 +279,7 @@ final class MediaFuzzTests: XCTestCase {
 
     /// The same with changed packets of real sound, Apple's decoder and the
     /// app's buffer, which is taken away and put back meanwhile. What is heard
-    /// are numbers, and behind it a good round is the tone.
+    /// is never beyond full scale, and behind it a good round is the tone.
     func testSoundNeverCrashes() {
         Self.each("sound", share: 10) { random, name in
             let line = SoundLine()
@@ -302,7 +302,7 @@ final class MediaFuzzTests: XCTestCase {
                 if !content.isEmpty { line.come(content, number, at: time) }
                 if let buffer = line.outlet.buffer { line.heard.read(buffer, Int(random.next() % 1_000)) }
             }
-            XCTAssertTrue(line.heard.left.allSatisfy(\.isFinite) && line.heard.right.allSatisfy(\.isFinite), name)
+            XCTAssertTrue((line.heard.left + line.heard.right).allSatisfy { (-1...1).contains($0) }, name)
             XCTAssertEqual(line.failures, [], name)
             let buffer = RemoteSoundBuffer()
             line.outlet.buffer = buffer
