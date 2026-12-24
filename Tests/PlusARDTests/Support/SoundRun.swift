@@ -48,6 +48,8 @@ struct SoundRun {
     /// Packets the decoder does not read, by their number.
     var refuses: (Int) -> Bool = { _ in false }
     var conceals = true
+    /// Packets of silence, by their number.
+    var isSilent: (Int) -> Bool = { _ in false }
     /// The most and the least that waited when a packet came, since these
     /// were set to nil.
     var most: Int?
@@ -73,8 +75,8 @@ struct SoundRun {
         most = max(most ?? 0, buffer.waiting)
         least = min(least ?? .max, buffer.waiting)
         let arrival = Self.begin + time
-        rules.take(SoundMaker.packet([UInt8(truncatingIfNeeded: number)], sequence: number, source: source), round: round,
-                   arrival: arrival, level)
+        let content = isSilent(number) ? ARDNumbers.MediaType.silence : [UInt8(truncatingIfNeeded: number)]
+        rules.take(SoundMaker.packet(content, sequence: number, source: source), round: round, arrival: arrival, level)
         while let step = rules.next(level, at: arrival + late) { carryOut(step) }
         mostKept = max(mostKept, rules.packetsKept)
     }

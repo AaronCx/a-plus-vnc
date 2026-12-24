@@ -7092,10 +7092,14 @@ video never waits. There, in this order:
    and to fill them now would only make the sound late.
 5. What the decoder gives is cut to full scale (section 28.2).
 6. Behind a packet that the decoder refuses everything begins anew (section
-   28.2). After 100 refused in a row the sound is given up for this connection
-   (row 110): the session says that it has no sound any more, with a sentence
-   for the person, and the video goes on. The same happens at once when the
-   system has no such decoder.
+   28.2). After 100 refused the sound is given up for this connection (row
+   110): the session says that it has no sound any more, with a sentence for
+   the person, and the video goes on. They need not come in a row. Each of them
+   empties the buffer, so with one in four nothing is ever heard; and between
+   short sounds that cannot be read the Mac sends silence, which can be, whatever
+   its sound is like. So the count begins anew only when 100 packets of sound
+   were read with none refused between them, and the packet of silence is no
+   sound. The same end comes at once when the system has no such decoder.
 
 **How much waits.** The Mac sends by its own clock and the app plays by its own,
 and the network adds its unevenness. So some sound waits in the buffer:
@@ -8038,7 +8042,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 107 | a packet of the sound that is missing (section 28.5) | 20 milliseconds from the first one behind it, and only while as much sound is in the app's buffer | it is lost |
 | 108 | packets of the sound that wait for the sound's own queue, and those that wait behind a missing one | 64 of each | the oldest is left out; the oldest hole is given up |
 | 109 | lost packets of the sound in a row for which something is heard | 20: the first two made up by the decoder, the others silence | everything begins anew |
-| 110 | packets of the sound in a row that cannot be decoded | 100, one second | no sound any more in this connection; the video goes on |
+| 110 | packets that cannot be decoded, counted until 100 packets of sound in a row could be; the packet of silence counts neither way | 100, one second | no sound any more in this connection; the video goes on |
 | 111 | sound that gathers in the app's buffer before the first of it is heard | 40 milliseconds, and 20 more each time it runs dry, at most 120; 10 fewer after each 30 seconds without that | |
 | 112 | sound that waits without need: the lowest level of the app's buffer in a second, above what row 111 says | 20 milliseconds; and at least 30 in all, which is what one lost packet can cost by row 107 | one packet in five is left out until it is as it was; below the 30, one block more is made up |
 

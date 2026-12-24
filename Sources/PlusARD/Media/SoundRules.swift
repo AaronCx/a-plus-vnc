@@ -78,8 +78,11 @@ struct SoundRules {
     private var startsAnew = true
 
     private var lostInARow = 0
-    private var refusedInARow = 0
     private var filledInARow = 0
+    /// Row 110: the packets refused since a second of sound was read without
+    /// one, and the packets of sound read since the last of them.
+    private var refused = 0
+    private var readSince = 0
     /// Blocks to make up before the next packet's turn.
     private var toFill = 0
     /// The decoder makes something of an empty packet.
@@ -174,7 +177,7 @@ struct SoundRules {
     /// to do before the next packet.
     mutating func next(_ level: Level, at now: UInt64) -> Step? {
         guard !isOver else { return nil }
-        if refusedInARow >= limits.soundPacketsRefused {
+        if refused >= limits.soundPacketsRefused {
             isOver = true
             return .giveUp
         }
@@ -231,14 +234,19 @@ struct SoundRules {
     mutating func decoderGave(_ isWhole: Bool) {
         if isWhole { gathered += Self.frames }
         switch lastStep {
-        case .decode where isWhole:
+        case .decode(let packet) where isWhole:
             counts.decoded += 1
-            (lostInARow, refusedInARow, filledInARow) = (0, 0, 0)
+            (lostInARow, filledInARow) = (0, 0)
+            // A Mac's silence can be read whatever its sound is like, and one
+            // packet of sound can by chance.
+            if !packet.bytes[packet.content].elementsEqual(ARDNumbers.MediaType.silence) { readSince += 1 }
+            if readSince >= limits.soundPacketsRefused { refused = 0 }
         case .decode:
             // The decoder forgets what it had, so nothing joins what follows
             // to what was heard before (28.2).
             counts.refused += 1
-            refusedInARow += 1
+            refused += 1
+            readSince = 0
             startsAnew = true
         case .conceal where !isWhole:
             canConceal = false

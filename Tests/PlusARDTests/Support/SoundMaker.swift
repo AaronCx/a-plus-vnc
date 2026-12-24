@@ -21,8 +21,9 @@ enum SoundMaker {
     }
 
     /// Sound as the packets of a Mac: AAC Enhanced Low Delay by Apple's
-    /// encoder, 480 samples in each (docs/protocol/ard.md 28.1).
-    static func packets(_ sound: [Float]) -> [[UInt8]] {
+    /// encoder, 480 samples in each (docs/protocol/ard.md 28.1). With another
+    /// number it is a kind of sound that the client does not know.
+    static func packets(_ sound: [Float], samplesInEach samples: Int = frames) -> [[UInt8]] {
         final class Input {
             var sound: [Float]
             var next = 0
@@ -31,6 +32,7 @@ enum SoundMaker {
             deinit { block.deallocate() }
         }
         var (from, to) = (SoundConverter.samples, SoundConverter.packets)
+        to.mFramesPerPacket = UInt32(samples)
         var made: AudioConverterRef?
         guard AudioConverterNew(&from, &to, &made) == noErr, let made else { return [] }
         defer { AudioConverterDispose(made) }
