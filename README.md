@@ -230,10 +230,17 @@ host, so that no user-interface framework is needed to describe either.
 - `RemoteVideoPicture`: one whole picture of a video stream, still in the
   decoder's own buffers and colours. `pixelWidth`, `pixelHeight`, `strips`
   (up to `maximumStripCount`, four, from the top down), `matrix`,
-  `isFullRange`, `timeStamp` (the host's own) and `arrivalTime` (on the
-  system's uptime clock). Its
-  `init(pixelWidth:pixelHeight:strips:matrix:timeStamp:arrivalTime:)` gives
-  nil for strips that do not cover the picture. A
+  `isFullRange`, `timeStamp` (the host's own), `arrivalTime` (on the
+  system's uptime clock) and `hostTime`, nil when a backend does not know it.
+  Its
+  `init(pixelWidth:pixelHeight:strips:matrix:timeStamp:arrivalTime:hostTime:)`
+  gives nil for strips that do not cover the picture. A
+  `RemoteVideoPicture.HostTime` says when the host took the picture, by the
+  host's clock: `seconds`, which do not wrap and never fall, and `stream`,
+  the count they belong to, both set through `init(stream:seconds:)`. Only the
+  difference between two pictures of one `stream` means anything: another
+  number says that the count began anew, and no number comes twice while the
+  app runs. It is the host's word, so a sink bears a jump. A
   `RemoteVideoPicture.Strip` has `pixels` (a `CVPixelBuffer`), `firstRow`
   and `rowCount`, set through `init(pixels:firstRow:rowCount:)`;
   `RemoteVideoPicture.Matrix` is `itu601`, `itu709` or `itu2020`. `PlusARD`

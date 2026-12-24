@@ -37,6 +37,8 @@ actor StripDecoder {
         /// When its first packet arrived, in nanoseconds on the clock of
         /// `RFBOptions.clock`.
         var arrival: UInt64
+        /// `timeStamp` as a time that a sink can count with.
+        var hostTime: RemoteVideoPicture.HostTime?
 
         /// Whether decoding can start with it (25.1).
         var isKeyPicture: Bool {
@@ -100,6 +102,7 @@ actor StripDecoder {
         let number: Int
         let shape: Shape
         let timeStamp: UInt32
+        let hostTime: RemoteVideoPicture.HostTime?
         /// The arrival of the strip that came first.
         var arrival: UInt64
         /// The places given to the decoder.
@@ -377,7 +380,8 @@ actor StripDecoder {
         }
         lastPicture += 1
         pictures.append(OpenPicture(number: lastPicture, shape: shape, timeStamp: strip.timeStamp,
-                                    arrival: strip.arrival, given: [strip.place], inside: 1))
+                                    hostTime: strip.hostTime, arrival: strip.arrival, given: [strip.place],
+                                    inside: 1))
         return lastPicture
     }
 
@@ -432,7 +436,8 @@ actor StripDecoder {
         }
         guard let picture = RemoteVideoPicture(
             pixelWidth: shape.size.width, pixelHeight: shape.size.height, strips: strips, matrix: shape.matrix,
-            timeStamp: whole.timeStamp, arrivalTime: TimeInterval(whole.arrival) / 1_000_000_000
+            timeStamp: whole.timeStamp, arrivalTime: TimeInterval(whole.arrival) / 1_000_000_000,
+            hostTime: whole.hostTime
         ) else { return trouble(.unfitting) }
         troubleSince = nil
         isBeginning = false
