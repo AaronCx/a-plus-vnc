@@ -250,16 +250,18 @@ host, so that no user-interface framework is needed to describe either.
   `read(left:right:frames:)` always fills both blocks, with silence where
   nothing is there, and returns false when that is all. It takes no lock and
   allocates nothing, so it may be called in a real-time callback. The
-  backend is the writer: `write(_:)` takes left and right in turn, and what
-  finds no room is dropped; `clear()` lets everything go that waits;
-  `target` is how many frames gather before the first is heard, at the start
-  and each time the buffer ran dry (40 ms at first, from 10 to 150 ms).
+  backend is the writer: `write(_:)` takes left and right in turn; `clear()`
+  lets everything go that waits; `target` is how many frames gather before the
+  first is heard, at the start and each time the buffer ran dry (40 ms at
+  first, from 10 to 150 ms).
   `waiting` is how many frames wait, and `dryCount` how often it ran dry. A
-  reader that was away and comes back to more than 200 ms, or to a buffer
-  that had no more room, goes on with the newest `target` frames of those
-  that wait. Every place where the sound stops, starts or jumps is a fade of
-  2 ms. One writer and one reader at a time. The package opens no audio
-  device and no audio session: playing is the app's.
+  reader that was away and comes back to more than 200 ms goes on with the
+  newest `target` frames of those that wait. When nobody reads for about 340
+  ms there is no more room: what is written then is dropped and what waits is
+  cleared, so nothing from a long absence is heard behind it. Every place
+  where the sound stops, starts or jumps is a fade of 2 ms. One writer and one
+  reader at a time. The package opens no audio device and no audio session:
+  playing is the app's.
 
 **Statistics**
 
