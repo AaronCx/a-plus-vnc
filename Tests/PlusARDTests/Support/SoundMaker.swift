@@ -113,7 +113,8 @@ struct Heard {
     /// How loud a tone is, by its power. The highest sample of all would be
     /// the noise of the encoder's as well.
     static func loudness(_ samples: ArraySlice<Float>) -> Double {
-        (2 * samples.reduce(0) { $0 + Double($1) * Double($1) } / Double(max(samples.count, 1))).squareRoot()
+        let power: Double = samples.reduce(0) { $0 + Double($1) * Double($1) }
+        return (2 * power / Double(max(samples.count, 1))).squareRoot()
     }
 
     static func loudest(_ samples: ArraySlice<Float>) -> Float { samples.reduce(0) { max($0, abs($1)) } }
@@ -123,6 +124,14 @@ struct Heard {
     static func click(_ samples: ArraySlice<Float>) -> Float {
         let s = Array(samples)
         guard s.count > 4 else { return 0 }
-        return (4..<s.count).reduce(0) { max($0, abs(s[$1] - 4 * s[$1 - 1] + 6 * s[$1 - 2] - 4 * s[$1 - 3] + s[$1 - 4])) }
+        var largest: Float = 0
+        for at in 4..<s.count {
+            // In three steps: older compilers give up on the whole of it.
+            let outer: Float = s[at] + s[at - 4]
+            let inner: Float = s[at - 1] + s[at - 3]
+            let difference: Float = outer - 4 * inner + 6 * s[at - 2]
+            largest = max(largest, abs(difference))
+        }
+        return largest
     }
 }
