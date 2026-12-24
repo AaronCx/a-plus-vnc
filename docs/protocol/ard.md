@@ -34,7 +34,7 @@ package has to decide.
 | A2 | Can be written, with the pictures plain VNC has. A picture that moves has come in ZRLE and in the zlib picture, by itself after the automatic updates message, in one compression stream for the session; the cursor has come as RFB's own shape and as Apple's; the first display layouts, the host scale and the order of a whole Standard session of Apple's viewer have been recorded (sections 33.7 and 33.8); and our own start, with our list, was sent to a Mac and brought the layout, Apple's cursor and pictures, whose ZRLE tiles were decoded in memory, with a compact pixel of 3 bytes and the bytes of red and blue moving as the format moves them; nobody looked at a picture (section 33.9). What has not been tried yet is everything the client sends when a person types, points or copies, a second display, and a Mac that locks (section 35.2 has the list). Apple's adaptive tiles (section 12.6), which Apple's viewer lives on in Standard mode, its three reduced pictures (section 12.5) and the message that asks for the clipboard (section 16.3) cannot be written: their layouts are not known |
 | A3 | Can be written. Which sizes and shapes a Mac accepts is not known (section 18.4) |
 | A4 | Can be written, the media offer included: since noon of 2026-12-22 the fields of the two proposals are known as far as one Mac needs them, and our client makes its own (section 20.6). Offers that we built ourselves brought video from that Mac, to a bench program and, handed in from it, to PlusARD (sections 33.14 and 33.15). The published standards behind the packets are allowed, and each is read when its part is written (section 36). That an iPhone decodes the video in hardware, and fast enough, has been measured on one phone (section 25.2). PlusARD with the proposals of its own making has shown that Mac's video for minutes, through bad moments and gaps of a Wi-Fi network (section 33.16). Open are other Macs, one with two displays, other networks, and a phone (section 35.2) |
-| A5 | Not yet: the offer for the sound is known and is sent (sections 20.6 and 28.4), but not the parameters that a decoder needs (section 28.1) |
+| A5 | Can be written: the offer for the sound is known and is sent (sections 20.6 and 28.4), and since 2026-12-24 what a packet holds and what a decoder needs (sections 28.1 and 28.2). It was found from the packets of a Mac's silence and from sound of our own. No packet of real sound has come from a Mac yet (E44) |
 
 [inferred from the sections named]
 
@@ -6885,34 +6885,43 @@ gives the strips to the decoder keeps two things from it: [our choice]
 
 ### 28.1 What is known
 
-The gaps in this table are Q57.
+What this table leaves open is Q57.
 
 | Item | Value | Standing |
 |---|---|---|
-| Codec | AAC Enhanced Low Delay. One section says "with SBR", another does not. Which bits of the offer stand for it is not known (section 28.4) | (stated) [write-up, sections 10.3 and 10.4] |
+| Codec | AAC Enhanced Low Delay, without SBR. One section of the write-up says "with SBR", another does not. The Mac's four bytes of silence decide it: Apple's encoder makes them with this codec, and with no other that was tried (section 28.2). Which bits of the offer stand for it is not known (section 28.4) | (stated) [write-up, sections 10.3 and 10.4]; [own capture, 2026-12-22, Apple's viewer in a High Performance session; scratch check, 2026-12-24, macOS 27.2.1 on an M4; inferred] |
 | Packets | RTP, payload type 101, UDP, the port with the control port's number | (seen) [write-up, section 10.4] |
 | Protection | the same as the picture's, with the two sound keys | [write-up, sections 10.3 and 10.5] |
 | Rate on the wire | about 21 kbit/s. The write-up adds: whatever is asked above a floor. Nothing is asked: the field it means is a set of bits (section 28.4) | (seen) [write-up, section 10.3]. We had 20.8 kbit/s of silence, see below |
-| Sampling rate, channels, samples per packet | not mentioned. The time stamps rise by 480 for each packet and by 48,000 a second, which fits 480 samples a packet at 48 kHz [own capture, 2026-12-22, Apple's viewer in a High Performance session; inferred]. The channels are open | E44 |
-| What is in a packet: one block of sound or several, with or without a header in front | not mentioned | E44 |
-| Decoder configuration data ("cookie") | not mentioned | E44 |
-| Time stamps, and how sound and picture are aligned | not mentioned | E44 |
+| Sampling rate, samples per packet | 48,000 a second, 480 samples a packet, so 10 milliseconds. Both come from the time stamps, which rise by 480 for each packet and by 48,000 a second. The bytes of silence do not tell: they are the same at 512 samples and at two other rates | [own capture, 2026-12-22, Apple's viewer in a High Performance session; scratch check, 2026-12-24, macOS 27.2.1 on an M4; inferred] |
+| Channels | two. Silence in one channel is `68 00` | [scratch check, 2026-12-24, macOS 27.2.1 on an M4; inferred] |
+| What is in a packet | one block of sound, and nothing in front of it: the four bytes are a whole block, as the encoder makes it | [own capture, 2026-12-22, Apple's viewer in a High Performance session; scratch check, 2026-12-24, macOS 27.2.1 on an M4] |
+| Decoder configuration data ("cookie") | none needed. With the codec, the rate, two channels and 480 samples named, the decoder reads the Mac's packets, 480 samples from each | [scratch check, 2026-12-24, macOS 27.2.1 on an M4] |
+| How sound and picture are aligned | not mentioned. Their time stamps run at different rates, and nothing has been measured | E44 [needs our own observation] |
 
-[needs our own observation, for the last four rows]
+All of it rests on silence, because nothing else has come from a Mac yet. The
+number 480 gets a check of its own with the first real sound: read with the
+wrong one, sound in two channels fails (section 28.2). (E44) [scratch check,
+2026-12-24, macOS 27.2.1 on an M4; inferred]
 
 **Silence is sent too.** Through the whole recorded session the Mac sent 100
 packets of sound a second, by their time stamps. 3,812 arrived in 39.8
 seconds, which is 96 a second, and 199 were missing by their sequence numbers.
 Each has 26 bytes: 12 of header, 10 of tag, and four of payload, which were
 `00 68 34 00` in all 1,554 that were opened. Nothing on that Mac was playing a
-sound as far as we know. As it was sent, that makes 20,800 bit/s, header and
+sound as far as we know, and the four bytes are what Apple's encoder makes of
+silence (section 28.2). As it was sent, that makes 20,800 bit/s, header and
 tag counted: just the figure of the write-up, which found it whatever rate was
-asked for. So its 21 kbit/s may be the rate of silence and not that of sound.
+asked for. So its 21 kbit/s are most likely the rate of silence and not that of
+sound: a tone of our own took 105 to 213 bytes a packet at the encoder's own
+rate, where silence takes four. How large the Mac's packets of real sound are
+is not known.
 In our own sessions the same packets came all the time, and about 100 a second
 with offers of our own that had the bits of Apple's viewer. (Q57, E44) [own
 capture, 2026-12-22, Apple's viewer in a High Performance session; own
 observation, 2026-12-22, our first High Performance sessions; own observation,
-2026-12-22, our own media offers; write-up, section 10.3; inferred]
+2026-12-22, our own media offers; write-up, section 10.3; scratch check,
+2026-12-24, macOS 27.2.1 on an M4; inferred]
 
 ### 28.2 What AudioToolbox needs
 
@@ -6923,27 +6932,67 @@ After a gap, `AudioConverterReset`. Configuration data, if there are any, go
 in as `kAudioConverterDecompressionMagicCookie`. [Apple SDK header,
 `AudioConverter.h`, lines 137 to 139, 630 to 646, 749 to 812 and 829 to 872]
 
-What we saw with sound of our own, made and read back by the same machinery:
-[scratch check, 2026-12-13, macOS 27.2.1 on an M4]
+What we saw with sound of our own, made and read back in memory by the same
+machinery: [scratch check, 2026-12-13, macOS 27.2.1 on an M4; scratch check,
+2026-12-24, macOS 27.2.1 on an M4]
 
 - The format codes are `aace` for Enhanced Low Delay and `aacf` for the same
   with SBR. `AudioFormatGetProperty` gave both names, and both among the
   formats that can be decoded.
-- The encoder made 512 samples per packet at 24,000, 44,100 and 48,000 Hz, in
-  both variants.
+- The encoder makes 512 samples per packet when it is not told how many, at
+  24,000, 44,100 and 48,000 Hz and in both variants. Asked for 480 it makes
+  480. These notes had only the first half of that, and with it the wrong idea
+  that 480 is nothing Apple's encoder does.
 - The decoder needs no configuration data for these streams, if the input
   format has the sampling rate, the channels and **the number of samples per
   packet**.
 - With that number left at 0, the SBR variant came out twice as long and
-  almost silent, without any error. With 480 instead of 512, stereo failed
-  with "bad data" (`bada`), and one channel played something without an error.
-  So the absence of an error does not prove that the number is right.
+  almost silent, without any error. With the wrong one of 480 and 512, in
+  either direction, stereo failed with "bad data" (`bada`), and one channel
+  played something without an error. So the absence of an error does not prove
+  that the number is right, but with two channels an error comes soon.
 - Naming the wrong one of the two variants did no visible harm: the same
   loudness and the same length to within 32 samples. A 440 Hz tone has little
   in the high range that SBR is there for, so this does not say that music
   survives it.
+- One packet took 6.4 millionths of a second. Encoder and decoder together were
+  1,985 samples late, most of it the encoder's.
 
-iOS was not tried. (E44) [needs our own observation]
+**Which codec the Mac's silence is.** Half a second of silence, given to each
+encoder of this kind that the system has, at 480 and 512 samples a packet and
+at 24,000, 44,100 and 48,000 Hz: [scratch check, 2026-12-24, macOS 27.2.1 on
+an M4]
+
+| Codec | Channels | A packet of silence |
+|---|---|---|
+| Enhanced Low Delay | 2 | `00 68 34 00`, at every rate and both counts: the Mac's bytes |
+| Enhanced Low Delay | 1 | `68 00` |
+| the same with SBR | 1, 2 | 7 and 11 bytes |
+| Low Delay | 1, 2 | 4 and 5 bytes, and not these |
+
+**What a lost packet does.** A tone of two frequencies, one packet of it lost.
+The click is the largest fourth difference of the samples around the hole; the
+tone itself has 0.0037. [scratch check, 2026-12-24, macOS 27.2.1 on an M4]
+
+| What the decoder gets in its place | Click | What comes out |
+|---|---|---|
+| nothing: the next packet follows at once | 0.0037 | no hole, the sound is 10 milliseconds shorter. Each block overlaps with its neighbours, and that joins the two sides |
+| the packet of silence, `00 68 34 00` | 0.0036 | a soft dip of 10 milliseconds |
+| the packet in front of it once more | 0.0037 | no hole |
+| an empty packet, of 0 bytes | 0.0035 | no hole: no error, 480 samples, which the decoder makes up. After five of them in a row it is still half as loud |
+| nothing, and zeros are put among the samples behind the decoder, with `AudioConverterReset` or without | 1.07 | a loud click |
+
+So a loss is repaired in front of the decoder and never behind it, and sound is
+made shorter by leaving a packet out in front of it.
+
+**What cannot be read.** Of 40 bytes `ff`, of half a packet and of a single byte
+no sample came, and the next good packet was decoded as if nothing had been.
+2,000 bytes of nonsense gave 480 samples of silence and no error. Nothing
+crashed. [scratch check, 2026-12-24, macOS 27.2.1 on an M4]
+
+iOS was not tried: neither its decoder with these packets nor whether it makes
+up a sound for an empty one. The packet of silence needs nothing special of a
+decoder. (E44) [needs our own observation]
 
 ### 28.3 Playing it
 
@@ -7706,7 +7755,7 @@ its own.
 | 33 | the size of decoded video pictures and of the parameter sets | that of a strip [write-up, section 10.7] | that of the whole picture [write-up, section 10.9] | a strip: seen (section 24.3) [own observation, 2026-12-22, our first High Performance sessions] |
 | 34 | the height of a strip | 544 rows [write-up, section 10.7] | four times 540 rows make the picture [write-up, section 10.7] | 544, with 16 rows of padding under the last strip: seen (section 24.3) [own observation, 2026-12-22, our first High Performance sessions] |
 | 35 | when a new media offer is due | after a change of size that the client asked for [write-up, section 8.4] | after any real change of size [write-up, section 8.11] | after any that changes the size of the video; a host scale does not (section 24.3) [own capture, 2026-12-22, Apple's viewer in a High Performance session] |
-| 36 | the sound's codec | AAC Enhanced Low Delay [write-up, section 10.3] | the same with SBR [write-up, section 10.4] | open (E44); either decoder read the other in our check, section 28.2 |
+| 36 | the sound's codec | AAC Enhanced Low Delay [write-up, section 10.3] | the same with SBR [write-up, section 10.4] | the first: of silence Apple's encoder makes the Mac's four bytes only without SBR (section 28.2) [own capture, 2026-12-22, Apple's viewer in a High Performance session; scratch check, 2026-12-24, macOS 27.2.1 on an M4; inferred] |
 | 37 | the sound's bit rate | what is asked for selects a step [write-up, section 10.3] | there is only one step, while the Mac's standard value is 15 times what arrives [write-up, section 10.3] | neither: no bit rate is asked for (row 61) |
 | 38 | falling back to rectangles | a duty [write-up, section 11.3] | a recommendation [write-up, section 12] | we always fall back |
 | 39 | identifiers in the media offer | one for the session and its calls together [write-up, section 10.3] | one for the session and another for the calls [write-up, section 10.9] | one in the offer, and one more in each proposal; the Mac took any of them (section 20.6) [own capture, 2026-12-22, Apple's viewer in a High Performance session; own observation, 2026-12-22, our first High Performance sessions] |
@@ -7922,7 +7971,7 @@ beyond a crop, is not checked, because we do not read the sets ourselves.
 | 65 | one unit in each strip; the largest had 161,517 bytes, in 120 packets that made 165,715 bytes of UDP |
 | 66 | 23, 82 and 7 bytes, three sets |
 | 67 | a strip was as wide as the video, and 4 rows, 14 rows and nothing higher than a quarter of it, at a host scale of 0.5 or less |
-| 71 | 26 bytes |
+| 71 | 26 bytes, silence. A tone of our own made packets of up to 213 bytes, without header and tag (section 28.1) |
 | 73 | 78 bytes with the protection, one block |
 | 74 | about 1.8 seconds from a second display request to the first packet of the new size: 1.7 to the layout, 0.11 and 0.15 from our offer to the packet |
 
@@ -8030,8 +8079,8 @@ had a notice, within 14 thousandths of a second, and every other had none
 
 ### 33.4 Checks behind High Performance and sound
 
-All on 2026-12-13, on macOS 27.2.1 (build 26B131) on an Apple M4, with streams
-and keys we made up. No connection was made to any host.
+All of the table on 2026-12-13, on macOS 27.2.1 (build 26B131) on an Apple M4,
+with streams and keys we made up. No connection was made to any host.
 
 | What | How to do it again |
 |---|---|
@@ -8042,6 +8091,17 @@ and keys we made up. No connection was made to any host.
 | Public frameworks (section 20.6) | List the framework folder of the iOS 27.2 SDK |
 
 [scratch check, 2026-12-13]
+
+**The sound again, on 2026-12-24,** on the same system, in memory and without
+playing anything (sections 28.1 and 28.2): [scratch check, 2026-12-24, macOS
+27.2.1 on an M4]
+
+| What | How to do it again |
+|---|---|
+| Which codec the Mac's silence is | Encode half a second of zeros with an `AudioConverter` for each of the codes `aace`, `aacf` and `aacl`, one and two channels, 480 and 512 samples a packet, three rates, and look for `00 68 34 00`. Then give that packet to each decoder 50 times, and count what comes out |
+| That 480 is right for the decoder | Encode a tone of 440 Hz in one channel and 660 in the other with 480 samples a packet, decode it with 480 and with 512, and count the passes through zero |
+| What a lost packet does | Encode a second of a tone with 480 samples a packet. Decode it several times, each with the fiftieth packet replaced in one of the ways of section 28.2's table, and take the largest fourth difference from one block in front of the hole to four behind it. The same with two and with five lost |
+| What cannot be read | Decode 20 good packets, then a broken one, then two good ones, and look at the status, the number of samples and their size after each. The callback that hands over a packet has a status of its own for "no more", and the call returns that one when the packet gave nothing |
 
 Section 22 again, on 2026-12-22, with a program that shares no code with the
 package or with the checks above: AES one block at a time from OpenSSL's
@@ -10067,7 +10127,7 @@ keeps its row and its number, and says so.
 | Q54 | A4 | **Answered on one Mac:** a change of size works as section 27 says, with fresh keys. Left is a turn in mid-session, which came out in the wrong size (section 18.5), and a change made at the Mac itself | nothing: a turn makes a new connection | E45, done for this; E28 |
 | Q55 | A4 | What a second picture stream is for, and its port (section 21.1) | nothing: we never ask for one | not needed |
 | Q56 | A4 | Whether media keys must be new in each round (section 22.7) | nothing: ours always are | not needed |
-| Q57 | A5 | The sound: sampling rate, channels, samples per packet, layout of a packet, how it is aligned with the picture (section 28.1). **Seen:** 100 packets sent a second, whose time stamps fit 480 samples at 48 kHz, and four bytes of payload, the same in every packet that was opened, most likely silence. And what each bit of the sound's field 4 stands for, in the offer and in the answer, and with it the numbers in the answer's fields 5 and 6 (section 28.4) | A5 | E44 |
+| Q57 | A5 | **Answered in part:** AAC Enhanced Low Delay without SBR, 48 kHz, two channels, 480 samples and one block in a packet, no configuration data (section 28.1), all of it from a Mac's silence and from sound of our own. **Left:** whether real sound from a Mac reads like that, and how large its packets are; how it is aligned with the picture; whether the Mac goes on playing the sound itself; whether the decoder of an iPhone makes up a sound for an empty packet. And what each bit of the sound's field 4 stands for, in the offer and in the answer, and with it the numbers in the answer's fields 5 and 6 (section 28.4) | nothing: the format is known, and the offer is the one of Apple's viewer | E44 |
 | Q58 | A1 | **Answered in part:** the list and the key reply do not depend on answering the greeting with 3.889 or with 3.8 (section 4.1). Left is whether anything later does | nothing: we answer 3.889, as was recorded | E1, done for the first part; E5 |
 | Q59 | A2 | **Answered on one Mac:** the Mac announces our own 32-bit format in ServerInit and takes Apple's form with a depth of 32 as well; ZRLE's compact pixel has 3 bytes at our depth of 24 and also at 32, where the RFC asks for 4; the Mac follows SetPixelFormat inside records, and ZRLE in our format has the bytes of red and blue where Raw in that format has them (sections 12.2 and 33.9). The byte our format calls red holds red, in the picture our client keeps (section 12.2). Left are the zlib picture's pixels; ZRLE after a change of format; and other Macs | nothing at our depth of 24 on this Mac | E6, done for the first part; E10, done for the compact pixel and the order of the bytes; E11 for the zlib picture |
 | Q60 | A2 | **Answered:** ServerInit has the size in pixels; the first layout gave the same 2880 by 1800 in pixels and 1440 by 900 as the logical size (sections 7.1 and 17.1). Left is what the 22 bytes in front of the Mac's name are; their six bytes that are not zero changed between two days (section 7.1) | nothing | E10 and E37, done for the size |
@@ -10247,7 +10307,7 @@ observation]
 | E41 | A4 | Whether media gets through a private tunnel and through a mobile network, and whether long packets survive (Q53) | E39's client, the phone once on the tunnel over Wi-Fi and once on mobile data. Log the longest packet received and the losses | a login; a picture; the owner, with the phone away from home |
 | E42 | A4 | What a Mac does that cannot or will not do it (Q49) | Our client's own offer (section 20.6) to a Mac with UDP 5900 and 5901 blocked; to an Intel Mac or an older macOS if one can be had, where a refusal may have the form of section 20.7. If another Mac with Apple silicon refuses, the fields we leave out, one at a time | a login; the owner, for the firewall or the other Mac |
 | E43 | A4 | Whether rectangles go on during media, and what brings them back (Q50). **Seen:** arming again during media, as Apple's viewer did, brings none; a list without 1010 brings about 17 and then none (section 19.1). Behind a gap in the network the video goes on by itself (section 33.16). **Left:** what follows | During media: arm again (section 11.3); close the UDP sockets; stop the reports. Log what comes on the control stream for ten seconds after each | a login; a picture |
-| E44 | A5 | Sound: everything in section 28.1 that is open, and what the bits of field 4 stand for (Q57). **Done:** a number there that silences the sound, 1,000, is no clean way to do it: the Mac's sound decoder then fails 50 times a second (section 28.4) | A steady tone playing on the Mac, and offers of our own with one bit of the 7,807 at a time, each with a look at the answer's fields 4 to 6, at what comes and at the Mac's log. Try the decoder with the two variants and the likely sample counts, and compare the pitch | a login; sound playing on the Mac |
+| E44 | A5 | Sound: what Q57 has left, and what the bits of field 4 stand for. **Done:** the format, from silence and without a Mac (sections 28.1 and 28.2); a number there that silences the sound, 1,000, is no clean way to do it: the Mac's sound decoder then fails 50 times a second (section 28.4) | First a steady tone playing on the Mac, with our own offer: compare its pitch and its loudness, note the sizes of the packets, and listen at the Mac whether it plays too. Then a click together with a flash on the screen, for how the two are aligned. Then offers with one bit of the 7,807 at a time, each with a look at the answer's fields 4 to 6, at what comes and at the Mac's log. For the iPhone's decoder no Mac is needed: the last table of section 33.4, in an app | a login; sound playing on the Mac |
 | E45 | A4 | That a size change works as section 27 says, and that fresh keys are accepted (Q54). **Done** for a new size asked for by us (section 33.13). **Left:** one made at the Mac itself; whether the Mac takes our reports when their numbers go on after the new keys (section 22.6) | One resize at the Mac itself during media, then one of ours with a request for a key picture behind it | a login; a picture |
 
 [needs our own observation, every row]
@@ -10306,16 +10366,17 @@ answered there. [RFC 3550; RFC 4585; RFC 5104; RFC 7798]
 | RFC 4585 and RFC 5104, named by the write-up; read | The layouts of the requests for a key picture and for lost packets: types 205 and 206; type 206 with format 4 |
 | the document on RTP and RTCP sharing a port; from memory RFC 5761 | How to tell them apart |
 | the encoding rules of protobuf, a public document of Google's; **allowed and read on 2026-12-22** | Answered in section 20.6: tags, numbers, lengths, messages inside messages, fields that come several times or not at all, and that the order of different fields does not count |
-| ISO/IEC 14496-3 (AAC), if the proposals carry codec configuration bytes | The meaning of those bytes. Stage A5 |
+| ISO/IEC 14496-3 (AAC), if the proposals carry codec configuration bytes | **Not needed:** they carry none, and Apple's decoder needs none (section 28.1) |
 
 [write-up, sections 10.5, 10.6, 10.8, 15.1 and 15.2, for what it names and
 leaves out; inferred]
 
 Allowed with these, and not yet read: RFC 3551 (the profile for sound and
 video over RTP), RFC 7714 (AES-GCM for SRTP), RFC 4566 (the description of a
-media session) and RFC 3640 (MPEG-4 streams over RTP, which may carry the sound
-of stage A5). Which questions each answers is decided when stage A4 begins.
-[our choice]
+media session) and RFC 3640 (MPEG-4 streams over RTP). The last one is not
+needed for the sound of stage A5: its packets have one block each and nothing
+in front of it (section 28.1). Which questions the others answer is decided
+when somebody needs them. [our choice]
 
 ### 36.4 Not needed
 
