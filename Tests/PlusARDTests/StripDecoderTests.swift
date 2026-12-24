@@ -251,10 +251,67 @@ final class StripDecoderTests: XCTestCase {
         XCTAssertEqual(run.told, (1...5).map { "picture \($0)" })
     }
 
+    /// A mark that a short test reaches.
+    private static let few: ARDLimits = {
+        var limits = ARDLimits.standard
+        limits.stripsWaiting = 64
+        return limits
+    }()
+
+    /// Behind a pause of the line everything comes at once, a second of it here.
+    /// A decoder with a little to spare gets through, and nobody asks for a key
+    /// picture (33.17).
+    func testABurstOfASecondIsDecoded() {
+        let run = StripRun()
+        run.send(0, key: true)
+        run.script.finishAll()
+        for picture in 1...60 { run.send(picture, settles: false) }
+        // It gives back 270 strips in a second, and 240 more come in it.
+        var (sent, given) = (60, 0)
+        for step in 1...1_500 {
+            run.pass(milliseconds: 1)
+            if step % 17 == 0 {
+                sent += 1
+                run.send(sent, settles: false)
+            }
+            while given < step * 270 / 1_000, run.script.inside > 0 {
+                run.script.finish()
+                given += 1
+            }
+        }
+        run.answerAtOnce()
+        run.script.finishAll()
+        XCTAssertEqual(run.told, (0...sent).map { "picture \($0)" })
+    }
+
+    /// One that does not get through is found by the time that a strip has
+    /// waited. A pause in which no strip comes hardly counts: the client may not
+    /// have run, and then the decoder had no turn either.
+    func testAStripThatWaitedForTooLong() {
+        for pause in [0, 60_000] as [UInt64] {
+            let run = StripRun()
+            run.send(0, key: true)
+            run.script.finishAll()
+            for picture in 1...12 {
+                run.pass(milliseconds: 17)
+                run.send(picture)
+            }
+            run.pass(milliseconds: pause)
+            var last = 12
+            while !run.told.contains("key fellBehind"), last < 100 {
+                last += 1
+                run.pass(milliseconds: 17)
+                run.send(last)
+            }
+            // Two pictures are inside, so the third has waited longest.
+            XCTAssertEqual(last, pause == 0 ? 62 : 48, accuracy: 1, "a pause of \(pause) ms")
+        }
+    }
+
     /// Beyond the marks the newest key picture that waits is where decoding
     /// goes on: nothing is asked for, and what was skipped is just not shown.
     func testWhatWaitsIsLetGoUpToTheNewestKeyPicture() {
-        let run = StripRun()
+        let run = StripRun(limits: Self.few)
         run.send(1, key: true)
         run.send(2)
         for picture in 3...10 { run.send(picture, key: picture == 5 || picture == 9) }
@@ -273,7 +330,7 @@ final class StripDecoderTests: XCTestCase {
     /// The picture of which some strips were let go is not missing anything:
     /// no key picture is asked for, because the next one is there already.
     func testAPictureCutShortByFallingBehindAsksForNothing() {
-        let run = StripRun()
+        let run = StripRun(limits: Self.few)
         run.send(1, key: true)
         for picture in 2...8 { run.send(picture) }
         // Two of picture 3's strips go in, and two wait.
@@ -293,7 +350,7 @@ final class StripDecoderTests: XCTestCase {
 
     /// Without one, everything is let go until the host sends one.
     func testWithNoKeyPictureAllIsLetGoAndOneIsAskedFor() {
-        let run = StripRun()
+        let run = StripRun(limits: Self.few)
         run.send(1, key: true)
         for picture in 2...18 { run.send(picture) }
         run.settle()
@@ -315,7 +372,7 @@ final class StripDecoderTests: XCTestCase {
     /// Parameter sets hold for what comes after them, also when the strip
     /// that brought them is let go.
     func testSetsAreTakenFromStripsThatAreLetGo() {
-        let run = StripRun()
+        let run = StripRun(limits: Self.few)
         run.send(1, key: true)
         for picture in 2...19 { run.send(picture) }
         run.answerAtOnce()
@@ -347,7 +404,7 @@ final class StripDecoderTests: XCTestCase {
     /// it that could be let go, and the marks hold all the same. So they do
     /// when it is too much by itself.
     func testTheMarksHoldBehindAKeyPictureThatWaits() {
-        let run = StripRun()
+        let run = StripRun(limits: Self.few)
         run.send(1, key: true)
         run.send(2)
         run.send(3, key: true)
@@ -385,8 +442,8 @@ final class StripDecoderTests: XCTestCase {
             run.send(0, key: true)
             run.settle()
             run.script.answer(nil)
-            // Three seconds at 60 pictures a second.
-            for picture in 1...180 {
+            // Four seconds at 60 pictures a second.
+            for picture in 1...240 {
                 run.pass(milliseconds: 17)
                 run.send(picture, key: picture % keyEvery == 0)
             }
@@ -575,7 +632,7 @@ final class StripDecoderTests: XCTestCase {
         XCTAssertEqual(run.pictures.map(\.pixelHeight), [192, 192, 192, 180, 180])
 
         // The strip behind which it was named is let go, and it holds.
-        let behind = StripRun(height: 192)
+        let behind = StripRun(height: 192, limits: Self.few)
         behind.send(1, key: true, sets: sets)
         behind.send(2)
         behind.decoder.expect(size: RemotePixelSize(width: 128, height: 180))
@@ -1006,7 +1063,7 @@ final class StripDecoderTests: XCTestCase {
         let entered = DispatchSemaphore(value: 0)
         let script = ScriptedDecoder()
         let make = script.maker
-        let run = StripRun(make: { format in
+        let run = StripRun(limits: Self.few, make: { format in
             entered.signal()
             stuck.wait()
             return make(format)

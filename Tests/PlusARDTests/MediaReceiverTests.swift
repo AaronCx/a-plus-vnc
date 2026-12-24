@@ -33,7 +33,7 @@ final class MediaReceiverTests: XCTestCase {
     /// Nor does a gap between two packets look like a loss.
     private static var veryPatient: ARDLimits {
         var limits = patient
-        for wait in [\.silentLineWait, \.unfinishedWait, \.latePacketWait, \.decoderDoubtWait]
+        for wait in [\.silentLineWait, \.unfinishedWait, \.latePacketWait]
             as [WritableKeyPath<ARDLimits, UInt64>] { limits[keyPath: wait] = 600_000_000_000 }
         return limits
     }
@@ -296,6 +296,36 @@ final class MediaReceiverTests: XCTestCase {
         XCTAssertGreaterThan(session.mac.mac.requests, 0)
         print("media-receiver: \(record.shown.count) of \(session.mac.mac.pictures.count) pictures shown, "
             + "\(session.mac.mac.requests) requests, \(session.receiver.counts)")
+        session.end()
+    }
+
+    /// The line pauses for up to a second, inside a picture, between two and in
+    /// the first one, and then brings everything at once (33.17). Nothing is
+    /// lost, so nothing is asked for, and every picture is shown.
+    func testPausesOfTheLine() throws {
+        let script = ScriptedDecoder()
+        script.answer { ScriptedDecoder.pixels($0) }
+        var road = Road()
+        road.pause = { datagram, _ in
+            switch datagram.label {
+            case .strip(0, 0, 3, _, _): 300 * Self.ms
+            case .strip(30, 1, 0, _, _): 250 * Self.ms
+            case .strip(60, 3, 0, _, _): 500 * Self.ms
+            case .strip(100, 3, 1, _, _): 400 * Self.ms
+            case .strip(140, 0, 1, _, _): 1_000 * Self.ms
+            default: nil
+            }
+        }
+        let session = try Session(film: .made(bytes: 60, sets: CarriedStrips.small.sets), road: road,
+                                  screen: Screen(sums: false), make: script.maker, prepare: { $0.pieceBytes = 32 })
+        XCTAssertTrue(session.wait { $0.screen.record.shown.count > 230 || $0.mac.mac.requests > 0 })
+        check(session) { _ in [] }
+        XCTAssertEqual(session.mac.mac.requests, 0)
+        let counts = session.receiver.counts
+        XCTAssertEqual(counts.keyPicturesAsked, 0)
+        XCTAssertEqual(counts.lost, 0)
+        let shown = session.screen.record.shown.map(\.timeStamp)
+        XCTAssertEqual(shown, session.mac.mac.pictures.prefix(shown.count).map(\.timeStamp), "every one of them")
         session.end()
     }
 

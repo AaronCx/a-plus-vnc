@@ -22,20 +22,35 @@ struct KeyPictureRequests {
     /// repeated, another one once an answer has come (RFC 5104, 4.3.1.1).
     private var number: UInt8 = 0
     private var isNumberUsed = false
+    /// What the caller knows of both flows. It keeps it up to date.
+    var line: MediaLine
 
-    init(limits: ARDLimits) { self.limits = limits }
+    init(limits: ARDLimits) {
+        self.limits = limits
+        line = MediaLine(limits: limits)
+    }
 
-    /// When the next one may go to this source, if one is needed.
-    func due(for source: UInt32) -> UInt64 {
+    /// When the next one may go to this source, if one is needed. `isCutOff`:
+    /// the network is gone, and whatever goes out may be the first to find the
+    /// Mac again (26.3, item 11), so nothing waits for the line.
+    func due(for source: UInt32, isCutOff: Bool = false) -> UInt64 {
         var due: UInt64 = 0
         if let last {
             // Rows 84 and 92.
             let isRepeated = first != nil && source == asked && !isDamaged
-            due = MediaOrder.later(last, by: isRepeated ? limits.keyRequestRepeat : limits.keyRequestSpacing)
+            due = isRepeated ? answerEnd(last, limits.keyRequestRepeat, isCutOff)
+                : MediaOrder.later(last, by: limits.keyRequestSpacing)
         }
         // A key picture that is coming in is waited for, as long as it is.
-        if let part, !isDamaged { due = max(due, MediaOrder.later(part, by: limits.silentLineWait)) }
+        if let part, !isDamaged { due = max(due, answerEnd(part, limits.silentLineWait, isCutOff)) }
         return due
+    }
+
+    /// When the wait for an answer is over. In a silence of the line it is late
+    /// with all the rest, and another one would only make the next heap larger.
+    private func answerEnd(_ begin: UInt64, _ wait: UInt64, _ isCutOff: Bool) -> UInt64 {
+        let end = MediaOrder.later(begin, by: wait)
+        return isCutOff ? end : line.end(end, latest: MediaOrder.later(begin, by: limits.unfinishedWait))
     }
 
     /// The request that goes now.

@@ -47,6 +47,9 @@ final class MediaRun {
     /// too slow.
     var behind: UInt64 = 0
     var keepsRecords = true
+    /// The real `StripDecoder` in place of the model, if the test sets it before
+    /// the run. The film needs real parameter sets.
+    var timed: TimedDecoder?
 
     private(set) var shown: [Shown] = []
     private(set) var shownCount = 0
@@ -59,7 +62,10 @@ final class MediaRun {
     private(set) var asks: [UInt64] = []
     /// The packets of the sound that go on to the sound's own rules.
     private(set) var sounds: [(time: UInt64, round: Int, arrival: UInt64)] = []
+    /// What the real decoder complained of.
+    private(set) var troubles: [String] = []
     /// The strips the decoder was given, with their pictures' times.
+    var lastGiven: UInt32 { decoded.last?.timeStamp ?? 0 }
     private(set) var decoded: [(timeStamp: UInt32, hostTime: RemoteVideoPicture.HostTime?)] = []
     private(set) var problems: [String] = []
 
@@ -98,8 +104,10 @@ final class MediaRun {
     /// So many packets of a flow are read in one go (row 90).
     var readings: Int
     /// What the decoder will say, and when.
-    private var said: [(time: UInt64, picture: MediaMac.Sent?)] = []
+    private var said: [(time: UInt64, picture: MediaMac.Sent, isWhole: Bool)] = []
     private var plan: [(time: UInt64, work: (MediaRun) -> Void)] = []
+    /// What the real one said while it was given a strip.
+    private var later: [StripDecoder.Event] = []
 
     init(mac: MediaMac = MediaMac(begin: MediaRun.begin + 200 * MediaRun.ms), limits: ARDLimits = .standard,
          road: Road = Road()) {
@@ -158,7 +166,8 @@ final class MediaRun {
         let end = Self.begin + end
         while true {
             let due = isAsleep(now) ? nil : rules.deadline
-            let next = [mac.next, road.next, back.next, due, said.first?.time, plan.first?.time, mac.nextSign, signs.first]
+            let next = [mac.next, road.next, back.next, due, said.first?.time, plan.first?.time, mac.nextSign, signs.first,
+                        timed?.next]
                 .compactMap { $0 }.min()!
             guard max(now, next) <= end else { break }
             now = max(now, next)
@@ -192,9 +201,10 @@ final class MediaRun {
                 act { run, _ in run.rules.macSpoke(at: run.now) }
             }
             receive()
+            while let next = timed?.next, next <= now { hear(timed!.finish()) }
             while let first = said.first, first.time <= now {
                 said.removeFirst()
-                speak(first.picture)
+                if first.isWhole { speak(first.picture) } else { trouble(about: first.picture.timeStamp) }
             }
             if let deadline = rules.deadline, deadline <= now {
                 act { _, _ in }
@@ -253,6 +263,10 @@ final class MediaRun {
         let until = MediaChannel.allCases.map { read($0, &actions) }.min()!
         rules.pass(at: now, readUntil: until, &actions)
         carryOut(actions)
+        guard !later.isEmpty else { return }
+        let events = later
+        later = []
+        hear(events)
     }
 
     /// Until when nothing is left unread.
@@ -281,7 +295,9 @@ final class MediaRun {
                 }
                 if keepsRecords { sent.append((now, flow)) }
                 back.put(MediaMac.Datagram(flow: flow, bytes: bytes, label: .sound), at: now)
-            case .expect(let size): sizes.append(size)
+            case .expect(let size):
+                sizes.append(size)
+                timed?.expect(size)
             case .decode(let strip): decode(strip)
             case .sound(_, let round, let arrival): if keepsRecords { sounds.append((now, round, arrival)) }
             case .fail(let failure): self.failure = (now, failure)
@@ -307,21 +323,22 @@ final class MediaRun {
         lastStrip = (picture.round, index)
         if keepsRecords { decoded.append((strip.timeStamp, strip.hostTime)) }
         guard !isDecoderGone else { return }
+        if let timed { return later += timed.decode(strip, at: now) }
         skipsToKeyPicture = skipsToKeyPicture && !isKey
-        guard !skipsToKeyPicture else { return said.append((now, nil)) }
+        guard !skipsToKeyPicture else { return said.append((now, picture, false)) }
         strips = isKey ? 1 : strips + 1
         guard decoding(picture, strip.place) == .decodes else {
             strips = -1_000
             damaged.append(picture.number)
-            return said.append((now + decodingTime, nil))
+            return said.append((now + decodingTime, picture, false))
         }
         guard strip.place == 3 else { return }
-        said.append((max(now + decodingTime, (said.last?.time ?? 0) + decodingPace), strips > 0 ? picture : nil))
+        said.append((max(now + decodingTime, (said.last?.time ?? 0) + decodingPace), picture, strips > 0))
         guard said.count > decoderRoom else { return }
         // Two pictures are inside, and the rest waits.
-        damaged += said.dropFirst(2).compactMap(\.picture?.number)
+        damaged += said.dropFirst(2).map(\.picture.number)
         said.removeLast(said.count - 2)
-        said.append((said.last?.time ?? now, nil))
+        said.append((said.last?.time ?? now, picture, false))
         skipsToKeyPicture = true
     }
 
@@ -336,8 +353,29 @@ final class MediaRun {
         return mac.pictures[next]
     }
 
-    private func speak(_ picture: MediaMac.Sent?) {
-        guard let picture else { return act { run, _ in run.rules.decoderIsInTrouble(at: run.now) } }
+    private func hear(_ events: [StripDecoder.Event]) {
+        for event in events {
+            switch event {
+            case .picture(let picture): if let picture = self.picture(picture.timeStamp) { speak(picture) }
+            case .needsKeyPicture(let trouble, let timeStamp):
+                troubles.append("\(trouble)")
+                self.trouble(about: timeStamp)
+            case .failed(let failure): act { run, actions in run.rules.fail(MediaReceiver.failure(for: failure), &actions) }
+            }
+        }
+    }
+
+    /// The decoder is in trouble with a strip of this picture.
+    func trouble(about timeStamp: UInt32) {
+        act { run, _ in run.rules.decoderIsInTrouble(about: timeStamp, at: run.now) }
+    }
+    /// The same, by the picture's number.
+    func trouble(about picture: Int) {
+        guard let sent = mac.pictures.first(where: { $0.number == picture }) else { return problem("trouble about nothing") }
+        trouble(about: sent.timeStamp)
+    }
+
+    private func speak(_ picture: MediaMac.Sent) {
         act { run, actions in
             guard case .show(let isFirst) = run.rules.decoded(picture.timeStamp, at: run.now, &actions) else { return }
             let shown = Shown(time: run.now, picture: picture, isFirst: isFirst)

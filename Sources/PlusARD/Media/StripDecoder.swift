@@ -56,7 +56,10 @@ actor StripDecoder {
         /// 32, row 84). On a still screen no strip comes and nothing is said,
         /// so he sees by himself that the last picture has a hole (24.2), and
         /// repeats a request that brought nothing (26.3).
-        case needsKeyPicture(Trouble)
+        ///
+        /// With the time stamp of the strip's picture: when this is heard, a
+        /// key picture may be here already that came after it.
+        case needsKeyPicture(Trouble, of: UInt32)
         /// Video cannot go on in this session. The last event.
         case failed(Failure)
     }
@@ -120,6 +123,8 @@ actor StripDecoder {
         let strip: Strip
         /// The size that `expect` named right in front of it.
         let newSize: RemotePixelSize?
+        /// When it began to wait, on the clock of `stripTime`.
+        let since: UInt64
     }
 
     /// How strips of the current format make up a picture.
@@ -169,8 +174,8 @@ actor StripDecoder {
     private var session = 1
     /// How often the decoder was not available since the last picture.
     private var unavailable = 0
-    /// Row 68 counts time in which strips come. This clock stands still while
-    /// none do, as on a screen on which nothing moves.
+    /// Rows 68 and 69 count time in which strips come. This clock stands still
+    /// while none do, as on a screen on which nothing moves.
     private var stripTime: UInt64 = 0
     private var lastStrip: UInt64?
     /// Since when there has been trouble and no picture, on that clock.
@@ -241,12 +246,12 @@ actor StripDecoder {
         let now = clock()
         if let lastStrip, now > lastStrip { stripTime += min(now - lastStrip, limits.troubleGap) }
         lastStrip = now
-        let next = Waiting(strip: strip, newSize: namedSize)
+        let next = Waiting(strip: strip, newSize: namedSize, since: stripTime)
         namedSize = nil
         if skipsToKeyPicture {
             guard strip.isKeyPicture else {
                 reach(next)
-                return trouble(.fellBehind)
+                return trouble(.fellBehind, of: strip.timeStamp)
             }
             skipsToKeyPicture = false
         }
@@ -261,8 +266,12 @@ actor StripDecoder {
     /// How many pictures are not whole yet.
     var openPictures: Int { pictures.count }
 
+    /// What came at once behind a pause of the line is decoded, though much of it
+    /// will never be shown: later strips build on it, and to let it go would
+    /// cost a key picture. The time says whether the decoder gets it done.
     private var tooMuchWaits: Bool {
         waiting.count > limits.stripsWaiting || waitingBytes > limits.stripBytesWaiting
+            || waiting.first.map { stripTime - $0.since > limits.stripWait } == true
     }
 
     /// The decoder is too slow for the stream. A key picture starts afresh
@@ -275,10 +284,10 @@ actor StripDecoder {
             // never answers would let the picture stand still for good.
             if isTooMuch(.fellBehind) { return }
         }
-        guard tooMuchWaits else { return }
+        guard tooMuchWaits, let newest = waiting.last?.strip else { return }
         letGo(waiting.count)
         skipsToKeyPicture = true
-        trouble(.fellBehind)
+        trouble(.fellBehind, of: newest.timeStamp)
     }
 
     /// The first `count` strips that wait are not decoded. Parameter sets
@@ -317,17 +326,19 @@ actor StripDecoder {
         let units = strip.units.filter { $0.count >= 2 && !ParameterSets.types.contains(Self.type(of: $0)) }
         guard !units.isEmpty else { return }
 
-        guard let format else { return trouble(.noFormat) }
+        guard let format else { return trouble(.noFormat, of: strip.timeStamp) }
         guard let shape else { return finish(.wrongSize(width: format.width, height: format.height)) }
-        guard (0..<shape.count).contains(strip.place) else { return trouble(.unfitting) }
+        guard (0..<shape.count).contains(strip.place) else { return trouble(.unfitting, of: strip.timeStamp) }
 
         let number = open(strip, shape)
         let session = session
-        let place = strip.place
+        let (place, timeStamp) = (strip.place, strip.timeStamp)
         inside += 1
         lane.decode(DecoderLane.Job(units: units, format: format, session: session)) { result in
             self.queue.async {
-                self.assumeIsolated { $0.took(result, place: place, picture: number, session: session) }
+                self.assumeIsolated {
+                    $0.took(result, place: place, picture: number, of: timeStamp, session: session)
+                }
             }
         }
     }
@@ -387,7 +398,7 @@ actor StripDecoder {
 
     // MARK: Out of the decoder
 
-    private func took(_ result: DecodedStrip, place: Int, picture number: Int, session: Int) {
+    private func took(_ result: DecodedStrip, place: Int, picture number: Int, of timeStamp: UInt32, session: Int) {
         inside -= 1
         guard !isOver else { return }
         if let index = pictures.firstIndex(where: { $0.number == number }) {
@@ -406,8 +417,8 @@ actor StripDecoder {
         case .pixels: break
         // What comes after it can be decoded, so nothing is asked for.
         case .withheld: _ = isTooMuch(.withheld)
-        case .tooSoon: trouble(.sessionPause)
-        case .failed(let status): failed(status, session: session)
+        case .tooSoon: trouble(.sessionPause, of: timeStamp)
+        case .failed(let status): failed(status, of: timeStamp, session: session)
         }
         pump()
     }
@@ -421,8 +432,8 @@ actor StripDecoder {
         // that was withheld is no trouble by itself. And one that never came is
         // none of row 68's: nothing here could not be read. How long a network
         // may lose them the receiver says.
-        if older.contains(where: { $0.given.count < $0.shape.count && !$0.isPassedOver }) {
-            say(.needsKeyPicture(.incomplete))
+        if let last = older.last(where: { $0.given.count < $0.shape.count && !$0.isPassedOver }) {
+            say(.needsKeyPicture(.incomplete, of: last.timeStamp))
         }
     }
 
@@ -438,7 +449,7 @@ actor StripDecoder {
             pixelWidth: shape.size.width, pixelHeight: shape.size.height, strips: strips, matrix: shape.matrix,
             timeStamp: whole.timeStamp, arrivalTime: TimeInterval(whole.arrival) / 1_000_000_000,
             hostTime: whole.hostTime
-        ) else { return trouble(.unfitting) }
+        ) else { return trouble(.unfitting, of: whole.timeStamp) }
         troubleSince = nil
         isBeginning = false
         unavailable = 0
@@ -446,7 +457,7 @@ actor StripDecoder {
     }
 
     /// The table of section 25.4.
-    private func failed(_ status: OSStatus, session failed: Int) {
+    private func failed(_ status: OSStatus, of timeStamp: UInt32, session failed: Int) {
         switch Remedy(status) {
         case .keyPicture:
             break
@@ -463,7 +474,7 @@ actor StripDecoder {
         case .none:
             return finish(.cannotDecode(status))
         }
-        trouble(.decoder(status))
+        trouble(.decoder(status), of: timeStamp)
     }
 
     /// What helps against an error of the decoder's.
@@ -489,9 +500,9 @@ actor StripDecoder {
 
     // MARK: Telling
 
-    private func trouble(_ trouble: Trouble) {
+    private func trouble(_ trouble: Trouble, of timeStamp: UInt32) {
         guard !isOver, !isTooMuch(trouble) else { return }
-        say(.needsKeyPicture(trouble))
+        say(.needsKeyPicture(trouble, of: timeStamp))
     }
 
     /// Row 68: whether strips that did come have been in trouble for too long

@@ -731,9 +731,7 @@ final class MediaRulesTests: XCTestCase {
         run.road = Self.losing { if case .strip(100, 3, _, _, _) = $0 { true } else { false } }
         // What the decoder says about picture 100, whose lowest strip it
         // never got, comes with the next picture it finishes.
-        run.at(200 * Self.ms + 1_667 * Self.ms + 200 * Self.ms) { run in
-            run.act { run, _ in run.rules.decoderIsInTrouble(at: run.now) }
-        }
+        run.at(200 * Self.ms + 1_667 * Self.ms + 200 * Self.ms) { $0.trouble(about: 100) }
         run.run(until: 5 * Self.second)
         check(run)
         XCTAssertEqual(run.requests.count, 1)
@@ -745,7 +743,7 @@ final class MediaRulesTests: XCTestCase {
     func testWhatIsInTheDecoderWhenItIsInTroubleIsNotShown() {
         let run = session { $0.answers = { _ in 60 * Self.ms } }
         run.decodingTime = 150 * Self.ms
-        run.at(2 * Self.second) { run in run.act { run, _ in run.rules.decoderIsInTrouble(at: run.now) } }
+        run.at(2 * Self.second) { $0.trouble(about: $0.mac.last!.number - 5) }
         run.run(until: 5 * Self.second)
         XCTAssertEqual(run.allProblems, [])
         XCTAssertEqual(run.requests.count, 1)
@@ -766,7 +764,7 @@ final class MediaRulesTests: XCTestCase {
         // the wait for the packet is over 50 ms later.
         run.at(1_945 * Self.ms) { run in
             XCTAssertEqual(run.rules.counts.keyPicturesAsked, 1)
-            run.act { run, _ in run.rules.decoderIsInTrouble(at: run.now) }
+            run.trouble(about: 97)
         }
         run.run(until: 5 * Self.second)
         check(run)
@@ -775,7 +773,7 @@ final class MediaRulesTests: XCTestCase {
         XCTAssertTrue(run.isUpToDate)
     }
 
-    /// But when no picture follows, it was the key picture itself (row 94).
+    /// But when it is about the key picture itself, another one is needed.
     func testAKeyPictureThatFailsIsAskedForAgain() {
         let run = session { mac in
             mac.standsStill = { $0 > MediaRun.begin + 2 * Self.second }
@@ -805,9 +803,7 @@ final class MediaRulesTests: XCTestCase {
         later.at(2 * Self.second) { $0.isDecoderGone = true }
         // The strip decoder says so when too much waits (row 69), and ends
         // video itself long before this (`StripDecoderTests`).
-        for tenth in 23..<140 { later.at(UInt64(tenth) * 100 * Self.ms) { $0.act { run, _ in
-            run.rules.decoderIsInTrouble(at: run.now)
-        } } }
+        for tenth in 23..<140 { later.at(UInt64(tenth) * 100 * Self.ms) { $0.trouble(about: $0.lastGiven) } }
         let (end, second) = try XCTUnwrap(failure(later))
         XCTAssertEqual(second, .stopped)
         XCTAssertEqual(end, 12_300, accuracy: 60)
@@ -818,6 +814,7 @@ final class MediaRulesTests: XCTestCase {
     func testPicturesInTheDecoderAreRememberedUpToABound() {
         var limits = ARDLimits.standard
         limits.firstVideoPictureWait = 600 * Self.second
+        limits.stripsWaiting = 64
         let run = session(limits: limits)
         run.isDecoderGone = true
         for step in 1...50 {
@@ -842,7 +839,7 @@ final class MediaRulesTests: XCTestCase {
         let counts = run.rules.counts
         actions = []
         XCTAssertEqual(run.rules.decoded(inside.timeStamp, at: run.now, &actions), .drop)
-        run.rules.decoderIsInTrouble(at: run.now)
+        run.rules.decoderIsInTrouble(about: inside.timeStamp, at: run.now)
         run.rules.displayChanges(true, at: run.now)
         run.rules.answered(at: run.now)
         for (_, datagram) in run.mac.send(until: run.now + Self.second) {
