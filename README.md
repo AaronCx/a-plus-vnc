@@ -397,8 +397,9 @@ backend's `sound`, the client decodes into it what the Mac plays: stereo at
 48,000 Hz, with 40 milliseconds waiting in the buffer, and more after it has run
 dry. Lost packets are filled so that they do not click, and the difference of
 the two computers' clocks is evened out. Without a buffer nothing is decoded.
-Sound that cannot be decoded for a second is given up for that connection, with
-a mode notice and without the capability, and the video goes on.
+When a hundred packets of it cannot be decoded, and no whole second of sound
+between them could be, the sound is given up for that connection, with a mode
+notice and without the capability, and the video goes on.
 `docs/protocol/ard.md` 28.5 has the rules.
 
 When the Mac's display goes to sleep the last picture stands for as long as it

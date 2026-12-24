@@ -161,23 +161,45 @@ final class SoundRulesTests: XCTestCase {
         XCTAssertEqual(run.rules.counts.filled, 0)
     }
 
-    /// Row 110: a second of it, and the sound is given up. One packet that is
-    /// read is reason enough to go on.
-    func testAHundredRefusedInARowAreTheEnd() {
+    /// Row 110: a second of it, and the sound is given up.
+    func testAHundredRefusedAreTheEnd() {
         var run = playing()
-        run.refuses = { $0 != 199 }
-        run.play(100..<298, from: 1_000 * Self.ms)
+        run.refuses = { $0 >= 100 }
+        run.play(100..<199, from: 1_000 * Self.ms)
         XCTAssertFalse(run.done.contains(.giveUp))
-        run.play(298..<299, from: 2_980 * Self.ms)
-        XCTAssertFalse(run.done.contains(.giveUp), "99 behind the one that was read")
-        run.play(299..<300, from: 2_990 * Self.ms)
+        run.play(199..<200, from: 1_990 * Self.ms)
         XCTAssertEqual(run.done.last, .giveUp)
         XCTAssertTrue(run.rules.isOver)
         let count = run.done.count
         run.refuses = { _ in false }
-        run.play(300..<400, from: 3_000 * Self.ms)
+        run.play(200..<300, from: 2_000 * Self.ms)
         XCTAssertEqual(run.done.count, count, "that was the last step")
         XCTAssertEqual(run.rules.packetsKept, 0)
+    }
+
+    /// ... with other packets between them too, unless that is a second of sound
+    /// without one that is refused. Each of them empties the buffer, so with one
+    /// in four nothing is ever heard, and a Mac's silence is read whatever its
+    /// sound is like.
+    func testRefusedPacketsCountUntilASecondOfSoundIsRead() {
+        typealias Rule = (Int) -> Bool
+        let cases: [(what: String, refused: Rule, silent: Rule, refusedAtTheEnd: Int?)] = [
+            ("one in two", { $0 % 2 == 0 }, { _ in false }, 100),
+            ("one in four", { $0 % 4 == 0 }, { _ in false }, 100),
+            ("90, and 10 of silence", { $0 % 100 < 90 }, { $0 % 100 >= 90 }, 100),
+            ("10, and 3 seconds of silence", { $0 % 310 < 10 }, { $0 % 310 >= 10 }, 100),
+            ("one in 100", { $0 % 100 == 0 }, { _ in false }, 100),
+            ("one in 101", { $0 % 101 == 0 }, { _ in false }, nil),
+            ("one in 201, half of them silent", { $0 % 201 == 0 }, { $0 % 201 % 2 == 1 }, nil),
+            ("one in 200, half of them silent", { $0 % 200 == 0 }, { $0 % 200 % 2 == 1 }, 100),
+        ]
+        for (what, refused, silent, refusedAtTheEnd) in cases {
+            var run = SoundRun()
+            (run.refuses, run.isSilent) = (refused, silent)
+            run.play(0..<40_000, from: 0)
+            XCTAssertEqual(run.rules.isOver, refusedAtTheEnd != nil, what)
+            if let refusedAtTheEnd { XCTAssertEqual(run.rules.counts.refused, refusedAtTheEnd, what) }
+        }
     }
 
     // MARK: Old

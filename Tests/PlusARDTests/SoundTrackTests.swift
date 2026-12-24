@@ -273,6 +273,30 @@ final class SoundTrackTests: XCTestCase {
         XCTAssertTrue((line.heard.left + line.heard.right).allSatisfy { (-1...1).contains($0) }, "a NaN is in no range")
     }
 
+    /// What row 110 is there for: the Mac's sound is of a kind that this decoder
+    /// cannot read (E44), and only short sounds are played, with a Mac's silence
+    /// between them, which can always be read. A hundred packets refused are
+    /// enough, in however many of them. With 480 samples in each the same sounds
+    /// are heard.
+    func testShortSoundsOfAnotherKindAreGivenUpToo() {
+        let beep = SoundMaker.tone(440, frames: 24_000)
+        let sound = (0..<20).flatMap { _ in beep + [Float](repeating: 0, count: 2 * 24_000) }
+        for samples in [480, 512] {
+            let packets = SoundMaker.packets(sound, samplesInEach: samples)
+            XCTAssertTrue(packets.contains(ARDNumbers.MediaType.silence))
+            let line = SoundLine()
+            line.play(0..<packets.count, of: packets)
+            if samples == 480 {
+                XCTAssertEqual(line.counts.refused, 0)
+                XCTAssertEqual(line.failures, [])
+                XCTAssertGreaterThan(Heard.loudest(line.heard.left[...]), 0.25)
+            } else {
+                XCTAssertEqual(line.counts.refused, 100, "\(line.counts)")
+                XCTAssertEqual(line.failures.count, 1)
+            }
+        }
+    }
+
     /// Row 110. Nothing is decoded any more, the decoder goes, and it is said
     /// once.
     func testTheSoundIsGivenUpAfterASecondOfNothing() {

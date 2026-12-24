@@ -220,7 +220,8 @@ package struct ARDLimits: Sendable, Equatable {
     /// decoder's own making, and in all.
     var soundPacketsConcealed = 2
     var soundPacketsMadeUp = 20
-    /// Row 110: packets in a row that the decoder refuses.
+    /// Row 110: packets that the decoder refuses, with never as many packets of
+    /// sound in a row between them that it reads.
     var soundPacketsRefused = 100
     /// Row 111: the frames that gather in the app's buffer before the first
     /// one is heard; what they grow by each time it runs dry, and fall by when
