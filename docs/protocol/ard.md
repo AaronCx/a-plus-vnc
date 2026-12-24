@@ -7103,6 +7103,10 @@ and the network adds its unevenness. So some sound waits in the buffer:
   milliseconds above what has to gather, packets are left out, one in five,
   until it is as it was. If it is less than one packet, the Mac's clock is the
   slower one, and one packet of 10 milliseconds is made up (row 112).
+- What the network has held back can come all at once, before the app reads
+  again. The buffer has room for 680 milliseconds, more than the 64 packets of
+  row 108, so the app goes on with the newest of it (row 72). Only what waits
+  while nobody reads for longer than that goes as a whole.
 - What is left out or made up is so in front of the decoder, which joins the two
   sides.
 

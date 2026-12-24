@@ -142,6 +142,28 @@ final class SoundTrackTests: XCTestCase {
         XCTAssertGreaterThan(line.counts.leftOut, 0)
     }
 
+    /// The network holds everything back for as long as row 108 allows, and
+    /// then all of it is decoded before the app reads again. That is no absence
+    /// of the app: it goes on with the newest of it at once (row 72).
+    func testTheNewestOfALongBurstIsHeardAtOnce() throws {
+        let count = ARDLimits.standard.soundPacketsWaiting
+        let line = SoundLine()
+        let buffer = try XCTUnwrap(line.outlet.buffer)
+        line.play(0..<200)
+        for _ in 0..<count { line.heard.read(buffer, Self.frames) }
+        for number in 200..<(200 + count) {
+            line.come(SoundMaker.loop[number % 100], number, at: UInt64(200 + count) * Self.step)
+        }
+        XCTAssertEqual(buffer.waiting, count * Self.frames)
+        line.heard = Heard()
+        XCTAssertTrue(line.heard.read(buffer, Self.frames))
+        XCTAssertGreaterThan(Heard.loudest(line.heard.left[...]), 0.25)
+        XCTAssertEqual(buffer.waiting, buffer.target - Self.frames)
+        line.play((200 + count)..<(400 + count))
+        XCTAssertEqual(buffer.dryCount, 1, "in the gap, and not again")
+        assertTheTone(line.heard.left[Self.frames...])
+    }
+
     /// Ten minutes of a Mac whose clock is not this device's, with the real
     /// decoder and the real buffer.
     func testTenMinutesOfTwoClocks() {
