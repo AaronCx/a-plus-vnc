@@ -495,6 +495,10 @@ Mac's packets when the client leaves were seen too.
 **Built from what was seen, and tried only with a Mac that the tests play:**
 the new connection after a pause in which the Mac closed in order; a display
 that wakes with another size; and what happens in a gap longer than 40 seconds.
+So is what the client does when nothing at all comes for a moment and then
+everything at once, as on a weak wireless network: pauses of up to a second at
+random places brought no request for a key picture and cost no picture
+(`docs/protocol/ard.md` 26.3 and 33.17).
 
 **The sound, seen once:** a quiet tone that we played on the Mac was decoded
 whole, with the loudness it was made with.
