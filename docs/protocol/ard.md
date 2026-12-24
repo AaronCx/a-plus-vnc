@@ -34,7 +34,7 @@ package has to decide.
 | A2 | Can be written, with the pictures plain VNC has. A picture that moves has come in ZRLE and in the zlib picture, by itself after the automatic updates message, in one compression stream for the session; the cursor has come as RFB's own shape and as Apple's; the first display layouts, the host scale and the order of a whole Standard session of Apple's viewer have been recorded (sections 33.7 and 33.8); and our own start, with our list, was sent to a Mac and brought the layout, Apple's cursor and pictures, whose ZRLE tiles were decoded in memory, with a compact pixel of 3 bytes and the bytes of red and blue moving as the format moves them; nobody looked at a picture (section 33.9). What has not been tried yet is everything the client sends when a person types, points or copies, a second display, and a Mac that locks (section 35.2 has the list). Apple's adaptive tiles (section 12.6), which Apple's viewer lives on in Standard mode, its three reduced pictures (section 12.5) and the message that asks for the clipboard (section 16.3) cannot be written: their layouts are not known |
 | A3 | Can be written. Which sizes and shapes a Mac accepts is not known (section 18.4) |
 | A4 | Can be written, the media offer included: since noon of 2026-12-22 the fields of the two proposals are known as far as one Mac needs them, and our client makes its own (section 20.6). Offers that we built ourselves brought video from that Mac, to a bench program and, handed in from it, to PlusARD (sections 33.14 and 33.15). The published standards behind the packets are allowed, and each is read when its part is written (section 36). That an iPhone decodes the video in hardware, and fast enough, has been measured on one phone (section 25.2). PlusARD with the proposals of its own making has shown that Mac's video for minutes, through bad moments and gaps of a Wi-Fi network (section 33.16). Open are other Macs, one with two displays, other networks, and a phone (section 35.2) |
-| A5 | Can be written: the offer for the sound is known and is sent (sections 20.6 and 28.4), and since 2026-12-24 what a packet holds and what a decoder needs (sections 28.1 and 28.2). It was found from the packets of a Mac's silence and from sound of our own. Our client decodes it into the app's buffer (section 28.5), and has done so with sound of our own only: no packet of real sound has come from a Mac yet (E44) |
+| A5 | Can be written: the offer for the sound is known and is sent (sections 20.6 and 28.4), and since 2026-12-24 what a packet holds and what a decoder needs (sections 28.1 and 28.2). It was found from the packets of a Mac's silence and from sound of our own. Our client decodes it into the app's buffer (section 28.5), and has done so with a tone that a Mac played (section 28.1). What is left is in Q57 (E44) |
 
 [inferred from the sections named]
 
@@ -6899,10 +6899,15 @@ What this table leaves open is Q57.
 | Decoder configuration data ("cookie") | none needed. With the codec, the rate, two channels and 480 samples named, the decoder reads the Mac's packets, 480 samples from each | [scratch check, 2026-12-24, macOS 27.2.1 on an M4] |
 | How sound and picture are aligned | not mentioned. Their time stamps run at different rates, and nothing has been measured | E44 [needs our own observation] |
 
-All of it rests on silence, because nothing else has come from a Mac yet. The
-number 480 gets a check of its own with the first real sound: read with the
-wrong one, sound in two channels fails (section 28.2). (E44) [scratch check,
-2026-12-24, macOS 27.2.1 on an M4; inferred]
+The format was found from silence, and the first real sound has confirmed it.
+On a Mac we played a quiet tone twice, 9 seconds each time, with a pause in
+between, while our client had its video. All 2,803 packets of the session were
+decoded and none was refused. The loudest sample was 0.030 during the tone,
+which is what we had made it with, and 0.000 before it, in the pause and at the
+end. Once, for a moment, it was 0.050, when the buffer had run dry and began
+anew. So 480 is right as well: read with the wrong number, sound in two channels
+fails (section 28.2). The pitch was not measured, and nobody listened. (E44)
+[own observation, 2026-12-24, a tone of our own played on a Mac]
 
 **Silence is sent too.** Through the whole recorded session the Mac sent 100
 packets of sound a second, by their time stamps. 3,812 arrived in 39.8
@@ -6915,7 +6920,7 @@ tag counted: just the figure of the write-up, which found it whatever rate was
 asked for. So its 21 kbit/s are most likely the rate of silence and not that of
 sound: a tone of our own took 105 to 213 bytes a packet at the encoder's own
 rate, where silence takes four. How large the Mac's packets of real sound are
-is not known.
+was not noted.
 In our own sessions the same packets came all the time, and about 100 a second
 with offers of our own that had the bits of Apple's viewer. (Q57, E44) [own
 capture, 2026-12-22, Apple's viewer in a High Performance session; own
@@ -7060,7 +7065,7 @@ Our client: [our choice]
 
 ### 28.5 What our client does with it
 
-All of this is [our choice], for a Mac whose sound nobody has heard yet. The
+All of this is [our choice], and nobody has listened to it on a phone yet. The
 rows are those of section 32.4.
 
 **On and off.** The app hands in a buffer, or takes it away, at any time. Without
@@ -10224,7 +10229,7 @@ keeps its row and its number, and says so.
 | Q54 | A4 | **Answered on one Mac:** a change of size works as section 27 says, with fresh keys. Left is a turn in mid-session, which came out in the wrong size (section 18.5), and a change made at the Mac itself | nothing: a turn makes a new connection | E45, done for this; E28 |
 | Q55 | A4 | What a second picture stream is for, and its port (section 21.1) | nothing: we never ask for one | not needed |
 | Q56 | A4 | Whether media keys must be new in each round (section 22.7) | nothing: ours always are | not needed |
-| Q57 | A5 | **Answered in part:** AAC Enhanced Low Delay without SBR, 48 kHz, two channels, 480 samples and one block in a packet, no configuration data (section 28.1), all of it from a Mac's silence and from sound of our own. **Left:** whether real sound from a Mac reads like that, and how large its packets are; how it is aligned with the picture; whether the Mac goes on playing the sound itself; whether the decoder of an iPhone makes up a sound for an empty packet. And what each bit of the sound's field 4 stands for, in the offer and in the answer, and with it the numbers in the answer's fields 5 and 6 (section 28.4) | nothing: the format is known, and the offer is the one of Apple's viewer | E44 |
+| Q57 | A5 | **Answered in part:** AAC Enhanced Low Delay without SBR, 48 kHz, two channels, 480 samples and one block in a packet, no configuration data, found from a Mac's silence and confirmed with a tone that a Mac played (section 28.1). **Left:** how large the packets of real sound are; how it is aligned with the picture; whether the Mac goes on playing the sound itself; whether the decoder of an iPhone makes up a sound for an empty packet. And what each bit of the sound's field 4 stands for, in the offer and in the answer, and with it the numbers in the answer's fields 5 and 6 (section 28.4) | nothing: the format is known, and the offer is the one of Apple's viewer | E44 |
 | Q58 | A1 | **Answered in part:** the list and the key reply do not depend on answering the greeting with 3.889 or with 3.8 (section 4.1). Left is whether anything later does | nothing: we answer 3.889, as was recorded | E1, done for the first part; E5 |
 | Q59 | A2 | **Answered on one Mac:** the Mac announces our own 32-bit format in ServerInit and takes Apple's form with a depth of 32 as well; ZRLE's compact pixel has 3 bytes at our depth of 24 and also at 32, where the RFC asks for 4; the Mac follows SetPixelFormat inside records, and ZRLE in our format has the bytes of red and blue where Raw in that format has them (sections 12.2 and 33.9). The byte our format calls red holds red, in the picture our client keeps (section 12.2). Left are the zlib picture's pixels; ZRLE after a change of format; and other Macs | nothing at our depth of 24 on this Mac | E6, done for the first part; E10, done for the compact pixel and the order of the bytes; E11 for the zlib picture |
 | Q60 | A2 | **Answered:** ServerInit has the size in pixels; the first layout gave the same 2880 by 1800 in pixels and 1440 by 900 as the logical size (sections 7.1 and 17.1). Left is what the 22 bytes in front of the Mac's name are; their six bytes that are not zero changed between two days (section 7.1) | nothing | E10 and E37, done for the size |
@@ -10404,7 +10409,7 @@ observation]
 | E41 | A4 | Whether media gets through a private tunnel and through a mobile network, and whether long packets survive (Q53) | E39's client, the phone once on the tunnel over Wi-Fi and once on mobile data. Log the longest packet received and the losses | a login; a picture; the owner, with the phone away from home |
 | E42 | A4 | What a Mac does that cannot or will not do it (Q49) | Our client's own offer (section 20.6) to a Mac with UDP 5900 and 5901 blocked; to an Intel Mac or an older macOS if one can be had, where a refusal may have the form of section 20.7. If another Mac with Apple silicon refuses, the fields we leave out, one at a time | a login; the owner, for the firewall or the other Mac |
 | E43 | A4 | Whether rectangles go on during media, and what brings them back (Q50). **Seen:** arming again during media, as Apple's viewer did, brings none; a list without 1010 brings about 17 and then none (section 19.1). Behind a gap in the network the video goes on by itself (section 33.16). **Left:** what follows | During media: arm again (section 11.3); close the UDP sockets; stop the reports. Log what comes on the control stream for ten seconds after each | a login; a picture |
-| E44 | A5 | Sound: what Q57 has left, and what the bits of field 4 stand for. **Done:** the format, from silence and without a Mac (sections 28.1 and 28.2); a number there that silences the sound, 1,000, is no clean way to do it: the Mac's sound decoder then fails 50 times a second (section 28.4) | First a steady tone playing on the Mac, with our own offer: compare its pitch and its loudness, note the sizes of the packets, and listen at the Mac whether it plays too. Then a click together with a flash on the screen, for how the two are aligned. Then offers with one bit of the 7,807 at a time, each with a look at the answer's fields 4 to 6, at what comes and at the Mac's log. For the iPhone's decoder no Mac is needed: the last table of section 33.4, in an app | a login; sound playing on the Mac |
+| E44 | A5 | Sound: what Q57 has left, and what the bits of field 4 stand for. **Done:** the format, from silence and without a Mac (sections 28.1 and 28.2), and a steady tone played on a Mac, which came with the loudness it was made with (section 28.1); a number there that silences the sound, 1,000, is no clean way to do it: the Mac's sound decoder then fails 50 times a second (section 28.4) | First the steady tone once more: compare its pitch, note the sizes of the packets, and listen at the Mac whether it plays too. Then a click together with a flash on the screen, for how the two are aligned. Then offers with one bit of the 7,807 at a time, each with a look at the answer's fields 4 to 6, at what comes and at the Mac's log. For the iPhone's decoder no Mac is needed: the last table of section 33.4, in an app | a login; sound playing on the Mac |
 | E45 | A4 | That a size change works as section 27 says, and that fresh keys are accepted (Q54). **Done** for a new size asked for by us (section 33.13). **Left:** one made at the Mac itself; whether the Mac takes our reports when their numbers go on after the new keys (section 22.6) | One resize at the Mac itself during media, then one of ours with a request for a key picture behind it | a login; a picture |
 
 [needs our own observation, every row]

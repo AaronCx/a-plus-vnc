@@ -12,7 +12,7 @@ called `PlusRemote`.
 |---|---|---|
 | `RemoteCore` | The interface every backend is written against: connection state, input events, keysyms, the keyboard layer, frame surfaces, sound, statistics. | In use by a+Terminal. |
 | `PlusRFB` | Our own RFB (VNC) client. | A whole client, written from `docs/protocol/rfb.md`. In a+Terminal's test builds, behind a switch; not in an App Store build yet. It has: no login, the VNC password, and the account login of a Mac (security type 30, with our own small integer arithmetic); Raw, CopyRect, Hextile and ZRLE; pointer shapes; changes of size; the clipboard. Still to come: Tight with JPEG, continuous updates, and asking a host for a size. |
-| `PlusARD` | Our own Apple Screen Sharing client. | Written from `docs/protocol/ard.md`, for Standard mode. In a+Terminal's test builds, behind a switch of its own; not in an App Store build. It has: the login of type 33, Apple's encrypted records, the basic session (a still picture refreshed by requests), Standard mode with moving pictures, the cursor, input, the Mac's clipboard and the choice of displays, the attempt policy with the way back to the basic session, and new tries when a Mac closes before its greeting. High Performance, the Mac's screen as video, is written, off by default, and has shown the video of one real Mac for minutes: see [High Performance](#high-performance). Its sound is decoded into a buffer that the app hands in, and has been tried with sound of our own only. Still to come: what `docs/protocol/ard.md` 35 still asks of real Macs. |
+| `PlusARD` | Our own Apple Screen Sharing client. | Written from `docs/protocol/ard.md`, for Standard mode. In a+Terminal's test builds, behind a switch of its own; not in an App Store build. It has: the login of type 33, Apple's encrypted records, the basic session (a still picture refreshed by requests), Standard mode with moving pictures, the cursor, input, the Mac's clipboard and the choice of displays, the attempt policy with the way back to the basic session, and new tries when a Mac closes before its greeting. High Performance, the Mac's screen as video, is written, off by default, and has shown the video of one real Mac for minutes: see [High Performance](#high-performance). Its sound is decoded into a buffer that the app hands in, and a tone played on a Mac came out as it went in. Still to come: what `docs/protocol/ard.md` 35 still asks of real Macs. |
 
 ## Using it
 
@@ -468,19 +468,18 @@ nothing. The Mac's refusal, the new connection behind video, and the end of the
 Mac's packets when the client leaves were seen too.
 
 **Built from what was seen, and tried only with a Mac that the tests play:**
-the sound, whose format was found from the packets a Mac sends while it is
-silent; the new connection after a pause in which the Mac closed in order; a
-display that wakes with another size; and what happens in a gap longer than 40
-seconds.
+the new connection after a pause in which the Mac closed in order; a display
+that wakes with another size; and what happens in a gap longer than 40 seconds.
 
-**Not proved:** a sound that a Mac plays: none has come from one yet, so
-neither how it reads, nor how it sits beside the picture, nor whether the Mac
-goes on playing it itself is known; a phone, on which it has never run against
-a Mac, and so a pause of the app there, and its decoder of the sound; a Mac
-whose display is dark before the session begins: if it does not answer the
+**The sound, seen once:** a quiet tone that we played on the Mac was decoded
+whole, with the loudness it was made with.
+
+**Not proved:** how the sound sits beside the picture, and whether the Mac goes
+on playing it itself; a pause of the app on a phone, and a phone's decoder of
+the sound; a Mac whose display is dark before the session begins: if it does not answer the
 offer, the session stays in Standard mode; another Mac or version of macOS, and
-what one says that cannot do it; several displays; any other network, a router
-or a tunnel; sessions longer than some minutes, and the memory they take.
+what one says that cannot do it; several displays; a network with a router in
+between; sessions longer than some minutes, and the memory they take.
 
 ### Trying it against a real Mac
 

@@ -20,8 +20,8 @@ listed here.
   packets so that they do not click, and evens out the two clocks. Without a
   buffer nothing is decoded, as before. Sound that cannot be decoded is told
   with a mode notice, "The Mac's sound cannot be played", and the video goes on.
-  Its format was found from a Mac's silence, and no real sound of one has been
-  decoded yet (`docs/protocol/ard.md` 28).
+  A tone played on a Mac came out as it went in; nobody has listened to it on
+  a phone yet (`docs/protocol/ard.md` 28).
 
 ## 0.2.0 (2026-12-23)
 
