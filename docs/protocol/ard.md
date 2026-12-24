@@ -5959,6 +5959,24 @@ otherwise]
    front of the silence, the 200 of item 5 count as they are. The same rule
    holds back a request that would be repeated (section 26.3, item 3).
 
+   *Before the first packet of the sound* nobody knows whether there will be
+   any. The first packet of all, whichever it is, counts as one of the sound's,
+   so a silence that begins within 200 milliseconds of it is the line's, also
+   inside the first key picture. From then on the 200 of item 5 count as they
+   are, until the sound is there. For Apple's viewer that was 0.36 seconds
+   behind the first packet of the picture (section 21.2). So two things can go
+   wrong once, at the start of a video. A silence of more than 200 milliseconds
+   that begins inside a picture between those two times is taken for a loss,
+   and costs a key picture that nobody needed. And when no sound comes at all,
+   and the screen stands still from the first picture on, a loss at the end of
+   that picture is asked for 50 milliseconds behind the next packet, which is
+   the Mac's report within the first second or two, or after 2 seconds; with
+   the sound it is 200 milliseconds. A request that would be repeated then
+   waits as long. To believe in the sound for longer would make the first of
+   the two rarer and the second one more frequent, so the 200 stay. [own
+   capture, 2026-12-22, Apple's viewer in a High Performance session; scratch
+   check, 2026-12-24, in simulated time; our choice]
+
 So no wait is without an end: a picture in front of another one has 50
 milliseconds from the first packet of a later one, and the newest one 200 from
 its own last packet, or longer while nothing at all comes, but never more than 2
