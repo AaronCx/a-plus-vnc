@@ -24,10 +24,15 @@ final class SoundSessionTests: XCTestCase {
     /// Reads as much as comes, for so long that a second and more of it is
     /// there. It never reads the buffer empty: how fast this machine is makes no
     /// difference then.
+    ///
+    /// Where nothing waits it reads all the same, and keeps nothing of that. A
+    /// test that is held up for longer than the buffer has room finds it
+    /// cleared, and nothing more finds room in it until somebody has read.
     private func listen(_ session: VideoSession, _ buffer: RemoteSoundBuffer, blocks: Int = 160,
                         file: StaticString = #filePath, line: UInt = #line) -> Heard {
-        var heard = Heard()
+        var (heard, nothing) = (Heard(), Heard())
         session.wait("no sound", file: file, line: line) { _ in
+            if buffer.waiting == 0 { nothing.read(buffer, SoundMaker.frames) }
             while buffer.waiting >= buffer.target + SoundMaker.frames { heard.read(buffer, SoundMaker.frames) }
             return heard.left.count >= blocks * SoundMaker.frames
         }
@@ -67,6 +72,19 @@ final class SoundSessionTests: XCTestCase {
         XCTAssertFalse(session.backend.capabilities.contains(.sound))
         session.watcher.wait { log.alive == 0 }
         XCTAssertEqual([log.made, log.alive], [1, 0])
+    }
+
+    /// The app does not read for as long as the buffer has room and longer, as
+    /// when something else took its audio away. Then it reads again.
+    func testAnAppThatDidNotReadHearsTheSoundAgain() {
+        let session = self.session()
+        let buffer = RemoteSoundBuffer()
+        session.backend.sound = buffer
+        session.connectWithVideo()
+        session.wait { counts($0).decoded > 120 }
+        XCTAssertEqual(buffer.waiting, 0, "nothing from the absence is kept")
+        assertTheTone(listen(session, buffer))
+        session.finish()
     }
 
     /// Off: the packets come and are counted, as before there was any sound,
