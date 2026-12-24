@@ -325,8 +325,43 @@ final class SoundRulesTests: XCTestCase {
                 XCTAssertGreaterThan(run.least ?? 0, 0, what)
                 let counts = run.rules.counts
                 XCTAssertTrue((2...9).contains(error > 0 ? counts.filled : counts.leftOut), "\(what): \(counts)")
-                XCTAssertEqual(error > 0 ? counts.leftOut : counts.filled, 0, what)
+                // Of 40 milliseconds less than 30 are left behind a call, so
+                // at the beginning one block is made up.
+                XCTAssertEqual(error > 0 ? counts.leftOut : counts.filled, error > 0 ? 0 : 1, what)
             }
+        }
+    }
+
+    /// Row 112: 30 milliseconds are enough, and with a frame less one block more
+    /// is made up, once.
+    func testTooLittleIsMadeMore() {
+        for (taken, filled) in [(0, 0), (1, 1)] {
+            var run = playing()
+            _ = run.buffer.read(taken)
+            XCTAssertEqual(run.buffer.waiting, 1_440 - taken)
+            run.play(100..<500, from: 1_000 * Self.ms)
+            XCTAssertEqual(run.rules.counts, SoundCounts(decoded: 500, filled: filled))
+            XCTAssertEqual(run.buffer.waiting, 1_440 - taken + filled * 480)
+        }
+    }
+
+    /// Row 112. The wait for a lost packet holds back what comes behind it, so
+    /// the hole costs more than its own 10 milliseconds. With the other clock the
+    /// faster one the buffer is as low as it is ever let become, and there has to
+    /// be enough in it for that. An hour each, with one packet in 200 lost.
+    func testALostPacketDoesNotMakeALowBufferRunDry() {
+        for (block, error) in [(512, 300.0), (1_024, 100)] {
+            var random = SplitMix64Local(seed: 112)
+            var run = SoundRun()
+            run.keepsSteps = false
+            var reader = SoundRun.Reader(block: block, error: error)
+            for number in 0..<360_000 {
+                let now = UInt64(number) * Self.step + random.next() % 3_000_000
+                guard random.next() % 200 != 0 else { continue }
+                reader.read(&run.buffer, until: now)
+                run.come(number, at: now)
+            }
+            XCTAssertLessThan(run.buffer.dryCount, 3, "\(error) ppm, \(block) frames")
         }
     }
 

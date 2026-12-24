@@ -296,7 +296,8 @@ struct SoundRules {
     /// leaves in it is heard late from then on. Right before a write it is at
     /// its lowest, and the lowest of a second is what is there all the time.
     /// Too much of that is worked off by leaving out packets. When there is
-    /// hardly any, it is about to run dry, and one more block is made up.
+    /// less than one lost packet can cost, its own block and the wait for it
+    /// (row 107), one more block is made up before it happens.
     private mutating func isRunningLow(at now: UInt64) -> Bool {
         guard gathered >= target, tooMany == 0 else { return false }
         let waiting = min(lowest?.waiting ?? level.waiting, level.waiting)
@@ -307,6 +308,6 @@ struct SoundRules {
         }
         lowest = nil
         if waiting > target + limits.soundExcess { tooMany = (waiting - target) / Self.frames }
-        return waiting < Self.frames && level.waiting > 0
+        return waiting < limits.lateSoundLevel + Self.frames && level.waiting > 0
     }
 }

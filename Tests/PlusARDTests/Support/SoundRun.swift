@@ -108,8 +108,9 @@ struct SoundRun {
     }
 
     /// Lets packets come one every 10 milliseconds from `time` on while the
-    /// buffer is read, `block` frames at a time.
-    mutating func play(_ numbers: Range<Int>, from time: UInt64, block: Int = 512) {
+    /// buffer is read, `block` frames at a time. With as many as a packet has,
+    /// 1,440 are the least that ever wait, and row 112 has nothing to do.
+    mutating func play(_ numbers: Range<Int>, from time: UInt64, block: Int = SoundMaker.frames) {
         var clock = Reader(block: block, from: time)
         for (index, number) in numbers.enumerated() {
             let now = time + UInt64(index) * SoundMaker.step
