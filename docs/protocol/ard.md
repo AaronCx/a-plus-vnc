@@ -6630,9 +6630,35 @@ Performance sessions]
 13. What a decoder gets behind a silence of the line is a burst: at 60 pictures a
     second 240 strips for each second of it. All of it is decoded, also the
     pictures that nobody will show, because the later ones build on them. Section
-    32, row 69, says how much may wait. The price is paid with a decoder that is
-    too slow for good: its pictures get up to a second late before it is given
-    up, where that was a quarter of one before.
+    32, row 69, says how much may wait. Until 2026-12-24 a burst of more than 64
+    strips was let go, and the pictures were on time again for the price of one
+    key picture. The price now is paid by two kinds of decoder:
+    - one that is too slow for good: its pictures get up to 1.1 seconds late
+      before all that waits is let go, where that was a quarter of one before;
+    - one that is only a little quicker than the stream. Its pictures are late
+      by as long as the line was silent, and only what it does more than the
+      stream needs brings it back. Behind a silence of up to a second no limit
+      of row 69 is reached, so nothing is asked for and nothing else helps. The
+      table has some such decoders.
+
+    | Strips a second, where the stream has 240 | Late by more than 100 ms for so long behind a silence of 460 ms | of 900 |
+    |---|---|---|
+    | 357 | 0.8 s | 1.7 s |
+    | 285 | 2.1 s | 4.4 s |
+    | 266 | 3.6 s | 7.7 s |
+    | 258 | 5.2 s | 11 s |
+    | 250 | 9.4 s | 20 s |
+    | 242 | 47 s | more than 98 s |
+
+    They are late by the longest silence and what the decoder takes for a strip,
+    and never by more. With a silence of 91 milliseconds every 250 to 400, as in
+    section 33.17, those of up to 266 a second are late all the time, by 101 to
+    117 milliseconds in the middle, and were so before. A second limit would end
+    that with a key picture each time, which makes the next silence longer, so
+    there is none: the phone of section 25.2 did 356 a second at the largest
+    size and 719 at the next. What it does when it is hot or busy has not been
+    measured. [own observation, 2026-12-22, an iPhone's decoder; scratch check,
+    2026-12-24, in simulated time; our choice]
 
 **What was asked for without need, and what is now.** Streams of a played Mac
 in which nothing is lost and nothing comes out of order, with one pause of the
