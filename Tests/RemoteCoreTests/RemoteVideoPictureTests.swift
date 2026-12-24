@@ -38,6 +38,16 @@ final class RemoteVideoPictureTests: XCTestCase {
         XCTAssertTrue(made.isFullRange)
         XCTAssertEqual(made.timeStamp, 90_000)
         XCTAssertEqual(made.arrivalTime, 12.5)
+        XCTAssertNil(made.hostTime, "a backend that says nothing of it")
+    }
+
+    func testTheHostsTimeIsKept() throws {
+        let strip = RemoteVideoPicture.Strip(pixels: try pixels(64, 32), firstRow: 0, rowCount: 32)
+        let made = RemoteVideoPicture(
+            pixelWidth: 64, pixelHeight: 32, strips: [strip], matrix: .itu709, timeStamp: 1, arrivalTime: 2,
+            hostTime: RemoteVideoPicture.HostTime(stream: 3, seconds: 4.5)
+        )
+        XCTAssertEqual(made?.hostTime, RemoteVideoPicture.HostTime(stream: 3, seconds: 4.5))
     }
 
     /// The range is that of the pixels themselves, so nobody can say

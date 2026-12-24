@@ -56,6 +56,28 @@ public struct RemoteVideoPicture: Sendable {
         case itu2020
     }
 
+    /// When the host took a picture, by the host's own clock: how evenly it
+    /// took them, however unevenly the network let them arrive.
+    public struct HostTime: Sendable, Equatable {
+        /// Which count `seconds` belongs to. A new stream begins a new count,
+        /// and no number comes twice while the app runs, in no session. Between
+        /// two counts nothing can be compared.
+        public let stream: Int
+        /// Seconds on the host's clock. Only the difference between two
+        /// pictures of one `stream` means anything: it begins anywhere, does
+        /// not wrap, and never falls.
+        ///
+        /// It is the host's word. One that is wrong or hostile can let it jump
+        /// ahead as far as it likes, so a sink that shows pictures by it needs
+        /// `arrivalTime` as well, and a bound.
+        public let seconds: TimeInterval
+
+        public init(stream: Int, seconds: TimeInterval) {
+            self.stream = stream
+            self.seconds = seconds
+        }
+    }
+
     /// The picture's size in pixels.
     public let pixelWidth: Int
     public let pixelHeight: Int
@@ -78,6 +100,9 @@ public struct RemoteVideoPicture: Sendable {
     /// `ProcessInfo.systemUptime`, which is also a display link's: what a
     /// sink subtracts from the time of showing it to know the picture's age.
     public let arrivalTime: TimeInterval
+    /// When the host took it, by its own clock. Nil when the backend does not
+    /// know.
+    public let hostTime: HostTime?
 
     /// Nil when the strips do not make up a picture of this size: when there
     /// are none or too many, when they leave a gap, overlap or stand out of
@@ -90,7 +115,8 @@ public struct RemoteVideoPicture: Sendable {
         strips: [Strip],
         matrix: Matrix,
         timeStamp: UInt32,
-        arrivalTime: TimeInterval
+        arrivalTime: TimeInterval,
+        hostTime: HostTime? = nil
     ) {
         guard pixelWidth > 0, let first = strips.first, strips.count <= Self.maximumStripCount else { return nil }
         let format = CVPixelBufferGetPixelFormatType(first.pixels)
@@ -115,5 +141,6 @@ public struct RemoteVideoPicture: Sendable {
         self.matrix = matrix
         self.timeStamp = timeStamp
         self.arrivalTime = arrivalTime
+        self.hostTime = hostTime
     }
 }

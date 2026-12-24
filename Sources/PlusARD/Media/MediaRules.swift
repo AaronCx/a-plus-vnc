@@ -104,6 +104,8 @@ struct MediaRules {
         let sealers: PerChannel<ReportSealer>
         var assembler: PictureAssembler
         var tail: TailLoss
+        /// The Mac's own time of its pictures.
+        var hostClock = HostClock()
         /// The last packets in front of a still screen are lost.
         var hasLostTail = false
         /// The source the Mac's reports come from: that of the first strip,
@@ -616,6 +618,7 @@ struct MediaRules {
     /// item 5).
     private mutating func give(_ strip: VideoStrip, _ index: Int, _ actions: inout [Action]) {
         guard !strip.followsLoss, strip.isKey || !isChainBroken else { return }
+        let hostTime = rounds[index].hostClock.time(of: strip.timeStamp)
         let round = rounds[index]
         if !round.hasBegun {
             // Right in front of the first strip of a group, and none of the
@@ -642,8 +645,10 @@ struct MediaRules {
             lastKey = lastGiven
             isKeyShown = false
         }
-        actions.append(.decode(StripDecoder.Strip(units: strip.units.map(\.bytes), place: strip.place,
-                                                  timeStamp: strip.timeStamp, arrival: strip.firstArrival)))
+        actions.append(.decode(StripDecoder.Strip(
+            units: strip.units.map(\.bytes), place: strip.place, timeStamp: strip.timeStamp,
+            arrival: strip.firstArrival, hostTime: hostTime
+        )))
     }
 
     // MARK: The decoder

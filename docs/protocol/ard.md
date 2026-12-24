@@ -98,7 +98,9 @@ sentence that introduces a list or a table covers the whole of it too.
   its proposals were made by the bench program, in the second by itself, and
   there `[own observation, 2026-12-22, a Mac's own system log]` is what that Mac
   wrote down meanwhile. With the date 2026-12-23 both are the second part of
-  section 33.16, the next morning.
+  section 33.16, the next morning. With the date 2026-12-24 they are section
+  33.17: when each packet arrived in four short sessions of ours, and the log of
+  a Mac that a phone was connected to.
 - `[protobuf encoding guide, "Section title"]` is Google's public description
   of protobuf's wire format, a page of its documentation, and `[ITU-T H.265,
   section N]` the standard of HEVC. The owner of this package allowed both on
@@ -5708,6 +5710,12 @@ likely"]
   RFC 7798, section 4.1, asks for (section 31, row 58). A step of 400 is a
   sixtieth of a second; 800 and 1,200 came too, when pictures were left out.
   The sound's clock runs at 48,000, with 480 for each packet.
+  So the time stamps say when the Mac took a picture, and they do so evenly
+  while the packets arrive in heaps (section 33.17). The client hands them on in
+  seconds: the steps from strip to strip added up, each taken the shorter way
+  round, so the count does not wrap. Every offer's video has a count of its own,
+  because its time stamps begin anywhere, and one that goes back begins
+  another. [our choice]
 - *One time stamp for the four strips of a picture.* Of 1,809 time stamps
   1,735 had all four sources. In the other 74 pictures 151 strips were absent,
   and for every single one the sequence numbers of its own source have a gap
@@ -9150,6 +9158,57 @@ session. How long behind the end of a session, between 0.37 and 1.0 second, a
 new connection is safe. Whether the Mac still sends its signs of life when
 another version of the viewer description asks for none (section 7.2).
 [inferred]
+
+### 33.17 How the packets arrive on a weak wireless network
+
+2026-12-24. Four sessions of our own client with the Mac of section 33.16, on
+the same Wi-Fi network with a weak signal, of 18 to 28 seconds each, with a
+page that moves all the time. Written down were the time of arrival, the
+source, the sequence number and the time stamp of each packet, and nothing of
+the content. In the last two the sound's packets were written down as well.
+[own observation, 2026-12-24, our own Swift client]
+
+| What was looked at | What came |
+|---|---|
+| the Mac's time stamps | pictures one or two sixtieths of a second apart, evenly |
+| the arrival of a picture against the quickest one, by its time stamp | later by 39 ms in the middle, 112 for 90 percent, 132 for 95 |
+| pauses of more than 60 ms in the picture's packets | one every 255 to 390 ms; 91 to 93 ms in the middle. The longest was 150 and 156 ms in two sessions, 219 in the third and 457 in the fourth, which had six above 200 |
+| behind a pause | everything that was sent meanwhile, within some 20 ms and in order: 83 ms' worth of pictures in the middle |
+| the sound in those pauses | it paused too: in the two sessions with sound 71 and 73 times nothing at all came for more than 50 ms on either flow, as often as the picture paused (71 and 72 times). Else a packet of it comes every 10 ms (section 28.1) |
+| packets out of order | none; and no picture began before the one in front of it was complete, where nothing was lost |
+| strips that did not come | 9 in the first two sessions and none in the last two. Six had a hole in the sequence numbers of their source: they were lost. **Three had none**, all of them the lowest strip, within the first second of one session, 340 ms from one to the next |
+
+So the pauses are the line's and not the picture's, whoever makes them: the
+radio, or a Mac that is busy. When the picture pauses and the sound goes on,
+that is something else, and a packet may be lost. [inferred]
+
+**The three strips without a hole were left out by the Mac.** Their source went
+on with the next sequence number, in the next picture. Each came shortly after
+a large key picture of about 200 packets that the client had asked for because
+of the one before: a request, 110 ms later the key picture, the next strip left
+out, the next request, three times a second, while the count of lost packets
+stood still. [own observation, 2026-12-24, our own Swift client; inferred, that
+one caused the other]
+
+**A Mac's log says the same of another session,** in which a phone was the
+client. Its encoder's figures, once a second for 287 seconds: every strip that
+went in was encoded, and 584 of them, in 83 of these seconds, were not sent.
+They were never made up for. 294 key pictures were made; 180 of them in a second
+with such strips or in the one behind it, and 114 in seconds without any. 54 to
+60 pictures a second were sent in most of the time, and 38 to 45 at times. By
+our reports next to nothing was lost, and the jitter was 4 to 5 ms while the
+screen was quiet and 10 to 24 in use. [own observation, 2026-12-24, a Mac's own
+system log]
+
+So a strip that is left out was encoded, and the strips behind it build on it.
+The decoder refuses them (section 25.5), and nothing but a key picture helps:
+the first cause of key pictures without a lost packet is not the client's to
+remove. The other is, and section 26.3 has what was changed. [inferred]
+
+**What it does not show.** Whether the Mac gives such a strip its decoding
+number, because the numbers were not written down. Why it leaves one out: that
+its sender is behind, with as much to send as the network takes, is a guess.
+Whether the pauses are the radio's. How the packets arrive at a phone.
 
 ## 34. Test vectors
 

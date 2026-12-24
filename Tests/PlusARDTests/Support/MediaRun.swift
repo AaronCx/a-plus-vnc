@@ -59,6 +59,8 @@ final class MediaRun {
     private(set) var asks: [UInt64] = []
     /// The packets of the sound that go on to the sound's own rules.
     private(set) var sounds: [(time: UInt64, round: Int, arrival: UInt64)] = []
+    /// The strips the decoder was given, with their pictures' times.
+    private(set) var decoded: [(timeStamp: UInt32, hostTime: RemoteVideoPicture.HostTime?)] = []
     private(set) var problems: [String] = []
 
     /// Pictures of which a packet did not come, or came later than anybody
@@ -303,6 +305,7 @@ final class MediaRun {
             problem("a strip without the one it depends on")
         }
         lastStrip = (picture.round, index)
+        if keepsRecords { decoded.append((strip.timeStamp, strip.hostTime)) }
         guard !isDecoderGone else { return }
         skipsToKeyPicture = skipsToKeyPicture && !isKey
         guard !skipsToKeyPicture else { return said.append((now, nil)) }

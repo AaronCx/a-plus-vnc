@@ -6,6 +6,12 @@ listed here.
 
 ## Unreleased
 
+- `RemoteCore`: `RemoteVideoPicture.hostTime`, a
+  `RemoteVideoPicture.HostTime`, says when the host took a picture, in seconds
+  on the host's own clock, without a wrap. With it a sink can show pictures as
+  evenly as the host took them, however unevenly they arrived. Its `stream`
+  tells one count from the next. The new parameter of the initialiser is nil by
+  default, and `PlusARD` sets it.
 - `RemoteCore`: a way for the host's sound. `RemoteSoundBuffer` stands between
   a backend, which writes, and the app's audio thread, which reads without a
   lock and without allocating. `RemoteDesktopBackend.sound` is where the owner
