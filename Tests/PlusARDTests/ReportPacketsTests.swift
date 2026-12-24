@@ -286,6 +286,41 @@ final class ReportPacketsTests: XCTestCase {
         XCTAssertEqual(reception.blocks(at: 0)[0].jitter, 30)
     }
 
+    /// Time stamps that begin anew, ahead or behind, are no lateness, and neither
+    /// is what a host makes up. A packet that is late counts all the same.
+    func testTheJitterBeginsAnewBehindAJump() {
+        for jump in [1 << 31, 909_324_648, 24_000 * 3, UInt32(bitPattern: -24_000 * 3), 0 &- 909_324_648] as [UInt32] {
+            var reception = Reception()
+            var (time, stamp, sequence) = (0 as UInt64, 1_000 as UInt32, 0 as UInt16)
+            /// By turns in time and 10 ms late: 20 ms from one to the next.
+            func send(_ count: Int) -> UInt32 {
+                for step in 0..<count {
+                    sequence += 1
+                    reception.count(packet(sequence, stamp), at: time + (step % 2 == 1 ? 10_000_000 : 0))
+                    time += 20_000_000
+                    stamp &+= 480
+                }
+                return reception.blocks(at: time)[0].jitter
+            }
+            XCTAssertEqual(Double(send(200)), 240, accuracy: 1, "10 ms")
+            stamp &+= jump
+            // From nothing: 15/16 of the mean's way are left after one packet.
+            XCTAssertEqual(Double(send(2)), 15, accuracy: 1, "\(jump)")
+            XCTAssertEqual(Double(send(200)), 240, accuracy: 1, "\(jump)")
+        }
+        // One that jumps with every packet.
+        var reception = Reception()
+        for step in 0..<100 as Range<UInt32> {
+            reception.count(packet(UInt16(step), step &* 0x9e37_79b9), at: UInt64(step) * 1_000_000)
+        }
+        XCTAssertLessThanOrEqual(reception.blocks(at: 0)[0].jitter, 48_000, "no more than the 2 seconds of row 63")
+        // A second late, as behind a silence of the line.
+        reception = Reception()
+        reception.count(packet(1, 0), at: 0)
+        reception.count(packet(2, 480), at: 1_020_000_000)
+        XCTAssertEqual(reception.blocks(at: 0)[0].jitter, 1_500)
+    }
+
     func testTheTimeSinceTheSenderReport() throws {
         var reception = Reception()
         let report = try XCTUnwrap(read(try vector("sender report"))?.first)

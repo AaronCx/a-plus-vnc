@@ -19,6 +19,8 @@ listed here.
   away what was more than 16 pictures. Before, such a pause in a key picture
   brought a request for another one, three times a second without an end, though
   no packet was lost. A loss is asked for as soon as before.
+- `PlusARD`: the jitter in the client's reports begins anew when the time stamps
+  jump. A jump was taken for lateness, and a Mac was told of hours of it.
 - `RemoteCore`: a way for the host's sound. `RemoteSoundBuffer` stands between
   a backend, which writes, and the app's audio thread, which reads without a
   lock and without allocating. `RemoteDesktopBackend.sound` is where the owner
