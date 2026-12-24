@@ -202,6 +202,17 @@ final class SoundRulesTests: XCTestCase {
         }
     }
 
+    /// The last of the hundred was late, and others have waited for it.
+    func testNothingIsKeptOfASoundThatIsGivenUp() {
+        var run = SoundRun()
+        run.refuses = { $0 < 99 || $0 == 150 }
+        run.play(0..<150, from: 0)
+        for number in [151, 152, 150] { run.come(number, at: 1_500 * Self.ms) }
+        XCTAssertEqual(run.done.suffix(2), [.decode(150), .giveUp])
+        XCTAssertEqual(run.mostKept, 2)
+        XCTAssertEqual(run.rules.packetsKept, 0)
+    }
+
     // MARK: Old
 
     /// Row 72: what has waited in the socket for longer than 200 milliseconds,

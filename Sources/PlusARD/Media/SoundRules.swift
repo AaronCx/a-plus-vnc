@@ -179,6 +179,9 @@ struct SoundRules {
         guard !isOver else { return nil }
         if refused >= limits.soundPacketsRefused {
             isOver = true
+            // What has waited behind the last of them is of no use either.
+            ready = []
+            order = Self.order(limits)
             return .giveUp
         }
         if let target = newTarget(level, now) { return .gather(target) }
