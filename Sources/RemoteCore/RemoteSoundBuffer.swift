@@ -21,16 +21,16 @@ import Synchronization
 ///    they were written.
 /// 2. When too few are left the buffer runs dry. That counts in `dryCount`,
 ///    and there is silence until `target` frames wait again.
-/// 3. When the reader was away and comes back to more than 200 ms, or to a
-///    buffer that had no more room, the oldest go, and it goes on with the
-///    newest `target` frames of those that wait. After a long absence these
-///    are from its beginning: from then on there was no room.
+/// 3. When the reader was away and comes back to more than 200 ms, the
+///    oldest go, and it goes on with the newest `target` frames of those that
+///    wait. After an absence that left no room nothing from it is heard: it
+///    waits for `target` frames that are written from then on.
 /// 4. Wherever two pieces of sound meet that do not belong together, or
 ///    sound and silence, 2 ms join them, so that nothing clicks.
 ///
 /// The writer never writes over a frame that has not been read or passed
 /// over. When there is no room, because nobody reads, it drops what it was
-/// given.
+/// given and clears what waits.
 ///
 /// Unchecked, because the frames and the reader's notes are plain memory.
 /// The two counters `written` and `taken` say whose each frame is at any
@@ -63,10 +63,6 @@ public final class RemoteSoundBuffer: @unchecked Sendable {
     /// moves it. It cannot move `taken`, because the reader may be in the
     /// middle of those frames.
     private let cleared = Atomic<Int>(0)
-    /// What `written` was when there was no room the last time. It tells the
-    /// reader that it was away, which the frames that wait cannot when some
-    /// of the room is taken by frames that were cleared.
-    private let full = Atomic<Int>(0)
     private let wanted = Atomic<Int>(1_920)
     /// Only the reader changes it.
     private let dry = Atomic<Int>(0)
@@ -76,9 +72,6 @@ public final class RemoteSoundBuffer: @unchecked Sendable {
     /// Behind a pointer, because Swift checks each access to a variable of a
     /// class while the program runs, and the audio thread needs none of that.
     private let reader: UnsafeMutablePointer<Reader>
-    /// The writer's own: joins the sound behind dropped frames to the sound
-    /// in front of them.
-    private var gap = Seam()
 
     /// What the reader keeps from one call to the next.
     private struct Reader {
@@ -86,8 +79,6 @@ public final class RemoteSoundBuffer: @unchecked Sendable {
         var isPlaying = false
         /// The `clear()` it has carried out last.
         var cleared = 0
-        /// The value of `full` it has seen last.
-        var full = 0
         /// The frame it gave last.
         var left: Float = 0
         var right: Float = 0
@@ -153,13 +144,7 @@ public final class RemoteSoundBuffer: @unchecked Sendable {
             next = clearedNow
             reader.pointee.play(false)
         }
-        var allowed = Self.limit
-        let fullNow = full.load(ordering: .relaxed)
-        if fullNow != reader.pointee.full {
-            reader.pointee.full = fullNow
-            allowed = target
-        }
-        if end - next > allowed {
+        if end - next > Self.limit {
             next = end - target
             reader.pointee.play(false)
         }
@@ -215,30 +200,22 @@ public final class RemoteSoundBuffer: @unchecked Sendable {
     // MARK: The writer's side
 
     /// Adds frames behind those that wait, left and right in turn. Returns
-    /// at once. When there is no room for all of them, none is taken.
+    /// at once. When there is no room for all of them, none is taken, and
+    /// what waits is cleared.
     public func write(_ interleaved: UnsafeBufferPointer<Float>) {
         let frames = interleaved.count / Self.channelCount
         let first = written.load(ordering: .relaxed)
         // Acquired, so that the reader's last look at a place comes before
         // the first write to it.
         guard first + frames - taken.load(ordering: .acquiring) <= Self.capacity else {
-            full.store(first, ordering: .relaxed)
-            // What is taken next does not follow what was taken last. Right
-            // behind a `clear()` nothing is there to be joined to.
-            if first > cleared.load(ordering: .relaxed) {
-                let last = (first - 1) & (Self.capacity - 1)
-                gap.open(left: left[last], right: right[last])
-            }
-            return
+            // Nobody has read for a third of a second. If it stays like that
+            // for a minute, what waits is a minute old when somebody comes.
+            return clear()
         }
         for frame in 0..<frames {
-            var sample = (left: interleaved[2 * frame], right: interleaved[2 * frame + 1])
-            if gap.isOpen {
-                sample = gap.join(left: sample.left, right: sample.right)
-            }
             let place = (first + frame) & (Self.capacity - 1)
-            left[place] = sample.left
-            right[place] = sample.right
+            left[place] = interleaved[2 * frame]
+            right[place] = interleaved[2 * frame + 1]
         }
         written.store(first + frames, ordering: .releasing)
     }
@@ -273,7 +250,6 @@ public final class RemoteSoundBuffer: @unchecked Sendable {
     /// before.
     public func clear() {
         cleared.store(written.load(ordering: .relaxed), ordering: .releasing)
-        gap = Seam()
     }
 }
 

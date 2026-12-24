@@ -225,16 +225,14 @@ final class RemoteSoundBufferTests: XCTestCase {
                 angle += 2
                 write(tone(2_400), to: buffer)
                 listener.read(buffer, frames)
-                // Nobody reads until there is no room, and what comes then is
-                // lost. The sound behind the hole is heard after that in
-                // front of it.
-                for _ in 0..<35 { write(tone(Self.packet), to: buffer) }
-                XCTAssertGreaterThan(buffer.waiting, 16_384 - Self.packet)
-                angle += Float(phase)
+                // Nobody reads until there is no room. What waited is gone,
+                // and other sound is heard behind what was heard last.
+                while buffer.waiting <= 16_384 - Self.packet { write(tone(Self.packet), to: buffer) }
                 write(tone(Self.packet), to: buffer)
+                XCTAssertEqual(buffer.waiting, 0)
                 listener.read(buffer, frames)
-                XCTAssertEqual(buffer.waiting, Self.firstTarget - frames)
-                write(tone(2_400), to: buffer)
+                angle += Float(phase)
+                write(tone(4_400), to: buffer)
                 for _ in 0..<3_000 / frames { listener.read(buffer, frames) }
                 XCTAssertEqual(buffer.dryCount, 1)
 
@@ -265,9 +263,10 @@ final class RemoteSoundBufferTests: XCTestCase {
         XCTAssertEqual(buffer.dryCount, 0, "that is not running dry")
     }
 
-    /// A second goes by without the reader. The buffer keeps what it had
-    /// room for, and the reader goes on with the newest of that.
-    func testAReaderThatWasAwayGoesOnWithTheNewest() {
+    /// A second goes by without the reader. The buffer has room for a third
+    /// of it, so what it kept would be from the beginning of the absence.
+    /// Nothing of it is heard: neither what waited nor what came too late.
+    func testNothingFromALongAbsenceIsHeard() {
         let buffer = RemoteSoundBuffer()
         var listener = Listener()
         write(numbered(1..<Self.firstTarget + 1), to: buffer)
@@ -275,34 +274,29 @@ final class RemoteSoundBufferTests: XCTestCase {
         assertFrames(listener, from: Self.seam - 1, are: Self.seam..<513)
 
         var next = Self.firstTarget + 1
-        var kept = 0
-        for _ in 0..<100 {
+        func writePacket() {
             write(numbered(next..<next + Self.packet), to: buffer)
             next += Self.packet
-            // The last frame that found room.
-            if buffer.waiting > kept { kept = buffer.waiting }
         }
-        XCTAssertEqual(kept, buffer.waiting, "what waits stays when there is no room")
-        XCTAssertGreaterThan(kept, 16_384 - Self.packet)
-        XCTAssertLessThanOrEqual(kept, 16_384)
-        let newest = 512 + kept
+        while buffer.waiting <= 16_384 - Self.packet { writePacket() }
+        XCTAssertGreaterThan(buffer.waiting, Self.limit)
+        for _ in 0..<70 {
+            writePacket()
+            XCTAssertEqual(buffer.waiting, 0, "it is cleared, and there is no room before the reader comes")
+        }
 
-        listener.read(buffer, 512)
-        XCTAssertEqual(buffer.waiting, Self.firstTarget - 512)
-        let start = newest + 1 - Self.firstTarget
-        assertFrames(listener, from: 512 + Self.seam - 1, are: start + Self.seam - 1..<start + 512)
-
-        // There is room again. What is written now does not follow what
-        // waits, so 2 ms join the two.
-        write(numbered(next..<next + 960), to: buffer)
-        XCTAssertEqual(buffer.waiting, 37 * 64)
-        for _ in 0..<37 { listener.read(buffer, 64) }
-        let joint = 512 + Self.firstTarget
-        assertFrames(listener, from: 1_024, are: start + 512..<newest + 1, "up to the hole")
-        XCTAssertGreaterThan(listener.left[joint], Float(newest))
-        XCTAssertLessThan(listener.left[joint], Float(next))
-        assertFrames(listener, from: joint + Self.seam - 1, are: next + Self.seam - 1..<next + 960, "behind it")
-        XCTAssertEqual(buffer.dryCount, 0)
+        XCTAssertTrue(listener.read(buffer, 512), "what was heard last fades out")
+        XCTAssertLessThan(listener.left[512], 512, "without another frame")
+        assertSilence(listener, from: 512 + Self.seam - 1)
+        let start = next
+        while buffer.waiting < Self.firstTarget {
+            XCTAssertFalse(listener.read(buffer, 32), "it gathers `target` again")
+            writePacket()
+        }
+        let again = listener.left.count
+        XCTAssertTrue(listener.read(buffer, 512))
+        assertFrames(listener, from: again + Self.seam - 1, are: start + Self.seam - 1..<start + 512)
+        XCTAssertEqual(buffer.dryCount, 0, "that is not running dry")
     }
 
     // MARK: Clearing
@@ -379,10 +373,9 @@ final class RemoteSoundBufferTests: XCTestCase {
     }
 
     /// Cleared while nobody reads, a buffer gets full with less than 200 ms
-    /// of new sound in it, because the old frames keep their places. That
-    /// the writer had no room tells the reader that it was away, and it goes
-    /// on with the newest here as well.
-    func testAFullBufferLetsTheOldestGoEvenBelowTheLimit() {
+    /// of new sound in it, because the old frames keep their places. That is
+    /// as old as the rest when the reader comes.
+    func testAFullBufferClearsWhatWaitsEvenBelowTheLimit() {
         let buffer = RemoteSoundBuffer()
         write(numbered(1..<10_001), to: buffer)
         buffer.clear()
@@ -393,18 +386,18 @@ final class RemoteSoundBufferTests: XCTestCase {
         }
         XCTAssertEqual(buffer.waiting, 6_240)
         write(numbered(next..<next + Self.packet), to: buffer)
-        XCTAssertEqual(buffer.waiting, 6_240, "there is no room for this one")
+        XCTAssertEqual(buffer.waiting, 0, "there is no room for this one")
 
         var listener = Listener()
-        listener.read(buffer, 512)
-        XCTAssertEqual(buffer.waiting, Self.firstTarget - 512)
-        let start = next - Self.firstTarget
-        assertFrames(listener, from: Self.seam - 1, are: start + Self.seam - 1..<start + 512)
+        XCTAssertFalse(listener.read(buffer, 512))
+        assertSilence(listener, from: 0)
         // Once is enough: with room again it plays on, however much comes.
         write(numbered(next..<next + 4_800), to: buffer)
         listener.read(buffer, 512)
-        assertFrames(listener, from: 512, are: start + 512..<start + 1_024)
-        XCTAssertEqual(buffer.waiting, Self.firstTarget + 4_800 - 1_024)
+        write(numbered(next + 4_800..<next + 9_600), to: buffer)
+        listener.read(buffer, 512)
+        assertFrames(listener, from: 512 + Self.seam - 1, are: next + Self.seam - 1..<next + 1_024)
+        XCTAssertEqual(buffer.waiting, 9_600 - 1_024)
         XCTAssertEqual(buffer.dryCount, 0)
     }
 
@@ -548,7 +541,7 @@ final class RemoteSoundBufferTests: XCTestCase {
         let oldest = Atomic<Int>(0)
         let blocks = Atomic<Int>(0)
         let clears = Atomic<Int>(0)
-        /// How often the reader came back to more than may wait.
+        /// How often the reader came back from an absence.
         let returns = Atomic<Int>(0)
         /// The reader stays away on purpose.
         let isAway = Atomic<Bool>(false)
@@ -678,11 +671,11 @@ final class RemoteSoundBufferTests: XCTestCase {
             hall.isAway.store(true, ordering: .relaxed)
             hall.wait { hall.blocks.load(ordering: .relaxed) > then + 40 }
             hall.isAway.store(false, ordering: .relaxed)
-            if buffer.waiting > Self.limit { hall.returns.add(1, ordering: .relaxed) }
+            hall.returns.add(1, ordering: .relaxed)
         }
         XCTAssertEqual(judge.faults, [])
         XCTAssertGreaterThanOrEqual(judge.last, last, "the time was over")
-        XCTAssertGreaterThan(hall.returns.load(ordering: .relaxed), 10, "the reader was never too late")
+        XCTAssertGreaterThan(hall.returns.load(ordering: .relaxed), 10, "the reader was never away")
         XCTAssertGreaterThan(hall.clears.load(ordering: .relaxed), 10)
         XCTAssertGreaterThan(judge.skipped, 0)
         XCTAssertGreaterThan(judge.whole, last / 20, "hardly anything was heard as written")
