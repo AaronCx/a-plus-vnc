@@ -1201,6 +1201,9 @@ final class MediaRulesTests: XCTestCase {
                 return throwOf < losses ? .lost : throwOf < 300 ? .late(dice.next() % (40 * Self.ms))
                     : throwOf < 400 ? .twice(dice.next() % (300 * Self.ms)) : .arrives
             }
+            // A burst may take whole strips of one source, and nothing shows
+            // that before the source goes on.
+            run.mayBeMisled = true
             run.back = Road { _, time in
                 time < MediaRun.begin + end && dice.next() % 20 == 0 ? .lost : .late(dice.next() % (20 * Self.ms))
             }
@@ -1268,7 +1271,11 @@ final class MediaRulesTests: XCTestCase {
                     return throwOf < 15 ? .lost : throwOf < 300 ? .late(dice.next() % (40 * Self.ms)) : .arrives
                 }
             } else {
-                run.road = Road { _, _ in dice.next() % 100 < 2 ? .late(dice.next() % (8 * Self.ms)) : .arrives }
+                // Not the first packets of all, in front of which nothing is
+                // known.
+                run.road = Road { _, time in
+                    time > MediaRun.begin + 300 * Self.ms && dice.next() % 100 < 2 ? .late(dice.next() % (8 * Self.ms)) : .arrives
+                }
             }
             run.run(until: end + 3 * Self.second)
             XCTAssertEqual(run.allProblems, [], name)
