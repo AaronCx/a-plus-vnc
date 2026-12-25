@@ -47,10 +47,16 @@ final class MediaRun {
     /// too slow.
     var behind: UInt64 = 0
     var keepsRecords = true
-    /// Strips of one source are lost, and nothing comes of it any more that
-    /// could show the hole. Then the rules may take them for left out, and the
-    /// decoder refuses what needs them.
+    /// Whole strips of one source are lost, and nothing comes of it any more
+    /// that could show the hole. Then the rules may take them for left out, and
+    /// the decoder refuses what needs them. Never one of which a packet came.
+    /// And a picture is not known while each strip that was sent of it lacks its
+    /// first packet: the next one may go to the decoder then.
     var mayBeMisled = false
+    /// The strips of which a packet has been read, and of which the first has
+    /// been, four numbers a picture.
+    private var came: Set<Int> = []
+    private var began: Set<Int> = []
     /// The real `StripDecoder` in place of the model, if the test sets it before
     /// the run. The film needs real parameter sets.
     var timed: TimedDecoder?
@@ -282,6 +288,10 @@ final class MediaRun {
         let packets = sockets[flow.rawValue].packets.prefix(readings)
         sockets[flow.rawValue].packets.removeFirst(packets.count)
         for (time, datagram) in packets {
+            if mayBeMisled, case .strip(let number, let place, let piece, _, _) = datagram.label {
+                came.insert(4 * number + place)
+                if piece == 0 { began.insert(4 * number + place) }
+            }
             rules.receive(FlowPacket(bytes: datagram.bytes, arrival: time), on: flow, at: now, &actions)
         }
         // A bound that is reached says that there may be more.
@@ -331,7 +341,12 @@ final class MediaRun {
         var needed = index - 1
         while needed > 0, mac.leavesOut(picture.number - picture.picture + needed / 4, needed % 4) { needed -= 1 }
         if !isKey, lastStrip?.round != picture.round || lastStrip?.index != needed {
-            guard mayBeMisled else { return problem("a strip without the one it depends on") }
+            // Strips in this film and those of the whole run.
+            let offset = 4 * (picture.number - picture.picture)
+            let after = lastStrip?.round == picture.round ? lastStrip!.index + 1 : 0
+            guard mayBeMisled, after <= needed, (after...needed).contains(where: {
+                !began.contains(offset + $0) && !mac.leavesOut((offset + $0) / 4, $0 % 4)
+            }) else { return problem("a strip without the one it depends on") }
             if strips > 0 { said.append((now + decodingTime, picture, false)) }
             strips = -1_000
             return
@@ -359,7 +374,8 @@ final class MediaRun {
 
     private func leaveOut(_ places: [Int], of timeStamp: UInt32) {
         guard let picture = picture(timeStamp) else { return problem("the end of a picture that nobody sent") }
-        if places != leftOut(of: picture), !mayBeMisled {
+        let wrong = Set(places).symmetricDifference(leftOut(of: picture))
+        if !wrong.isEmpty, !mayBeMisled || wrong.contains(where: { !places.contains($0) || came.contains(4 * picture.number + $0) }) {
             problem("\(places) of picture \(picture.number) are said to be left out")
         }
         guard !isDecoderGone else { return }

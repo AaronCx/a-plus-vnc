@@ -6128,6 +6128,10 @@ What the client does, by the packets alone: [our choice]
   them, which asks as well. What a phone's does is not known (E40): there damage
   may show until the key picture is here that is asked for when the source goes
   on, or after 60 pictures (row 113).
+- When the Mac left out so many strips of a picture that each of the others lacks
+  its first packet, the client does not know of that picture before the hole's
+  time is over, and the next one may go to the decoder up to 50 milliseconds too
+  soon. Then the loss is known, and a key picture is asked for.
 - The picture is shown, and the rows of the strip stay as they are. The other
   way, not to show it, would keep the whole screen still for the half second in
   which only its lower half gets nothing new.
