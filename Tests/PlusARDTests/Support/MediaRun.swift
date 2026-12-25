@@ -47,6 +47,10 @@ final class MediaRun {
     /// too slow.
     var behind: UInt64 = 0
     var keepsRecords = true
+    /// Strips of one source are lost, and nothing comes of it any more that
+    /// could show the hole. Then the rules may take them for left out, and the
+    /// decoder refuses what needs them.
+    var mayBeMisled = false
     /// The real `StripDecoder` in place of the model, if the test sets it before
     /// the run. The film needs real parameter sets.
     var timed: TimedDecoder?
@@ -301,6 +305,7 @@ final class MediaRun {
                 sizes.append(size)
                 timed?.expect(size)
             case .decode(let strip): decode(strip)
+            case .leftOut(let places, let timeStamp): leaveOut(places, of: timeStamp)
             case .stats(let figures): stats.append((now, figures))
             case .sound(_, let round, let arrival): if keepsRecords { sounds.append((now, round, arrival)) }
             case .fail(let failure): self.failure = (now, failure)
@@ -320,13 +325,19 @@ final class MediaRun {
             || picture.round != mac.round else { return problem("a strip that is not as it was sent") }
         let isKey = strip.isKeyPicture
         if isKey { lastKey = picture.number }
-        if !isKey, lastStrip?.round != picture.round || lastStrip?.index != index - 1 {
-            problem("a strip without the one it depends on")
+        // The last one in front of it that the Mac did not leave out.
+        var needed = index - 1
+        while needed > 0, mac.leavesOut(picture.number - picture.picture + needed / 4, needed % 4) { needed -= 1 }
+        if !isKey, lastStrip?.round != picture.round || lastStrip?.index != needed {
+            guard mayBeMisled else { return problem("a strip without the one it depends on") }
+            if strips > 0 { said.append((now + decodingTime, picture, false)) }
+            strips = -1_000
+            return
         }
         lastStrip = (picture.round, index)
         if keepsRecords { decoded.append((strip.timeStamp, strip.hostTime)) }
         guard !isDecoderGone else { return }
-        if let timed { return later += timed.decode(strip, at: now) }
+        if let timed { return later += timed.decode(strip, index, needs: needed, at: now) }
         skipsToKeyPicture = skipsToKeyPicture && !isKey
         guard !skipsToKeyPicture else { return said.append((now, picture, false)) }
         strips = isKey ? 1 : strips + 1
@@ -335,7 +346,25 @@ final class MediaRun {
             damaged.append(picture.number)
             return said.append((now + decodingTime, picture, false))
         }
-        guard strip.place == 3 else { return }
+        if strip.place == 3, leftOut(of: picture).isEmpty { say(picture) }
+    }
+
+    private func leftOut(of picture: MediaMac.Sent) -> [Int] {
+        (0..<4).filter { mac.leavesOut(picture.number, $0) }
+    }
+
+    private func leaveOut(_ places: [Int], of timeStamp: UInt32) {
+        guard let picture = picture(timeStamp) else { return problem("the end of a picture that nobody sent") }
+        if places != leftOut(of: picture), !mayBeMisled {
+            problem("\(places) of picture \(picture.number) are said to be left out")
+        }
+        guard !isDecoderGone else { return }
+        if let timed { return later += timed.leaveOut(places, of: timeStamp, at: now) }
+        guard !skipsToKeyPicture, strips > 0 else { return }
+        say(picture)
+    }
+
+    private func say(_ picture: MediaMac.Sent) {
         said.append((max(now + decodingTime, (said.last?.time ?? 0) + decodingPace), picture, strips > 0))
         guard said.count > decoderRoom else { return }
         // Two pictures are inside, and the rest waits.

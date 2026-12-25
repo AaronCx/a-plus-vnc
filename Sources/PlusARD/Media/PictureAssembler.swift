@@ -22,9 +22,11 @@ struct VideoStrip: Equatable, Sendable {
 struct VideoPictureEnd: Equatable, Sendable {
     var timeStamp: UInt32
     /// All four strips were given out, and nothing they depend on is
-    /// missing. Otherwise the last whole picture stays on the screen: a
-    /// strip that did not come is a hole, and never an unchanged one.
+    /// missing.
     var isWhole: Bool
+    /// The places that the Mac left out (24.2), when nothing was lost: the rows
+    /// there stay as they are, and what follows does not need those strips.
+    var leftOut: [Int]
     var firstArrival: UInt64
     var lastArrival: UInt64
 }
@@ -40,8 +42,10 @@ enum VideoLoss: Equatable, Sendable {
     /// The beginning or the end of a strip did not come, or its time was over
     /// before anything of it had.
     case unfinished
-    /// A whole strip did not come: its source has gone on without it. When no
-    /// packets are missing the Mac has left it out (24.2).
+    /// A whole strip did not come, and it is not known that the Mac left it out
+    /// (24.2): its source has gone on behind a hole, or was not heard before, or
+    /// the strip came and had no place. Or strips were left out in too many
+    /// pictures in a row (row 113).
     case absent
     /// Strips came that belong to no picture here: the stream did not begin
     /// with a key picture, new sources came without one, or the time stamps
@@ -88,6 +92,8 @@ struct PictureAssembler {
         let source: UInt32
         let timeStamp: UInt32
         let beginning: Beginning
+        /// The time stamp of the packet before its first one, if it has come.
+        let previous: UInt32?
         var units: [VideoUnit] = []
         var bytes = 0
         var parameterSets = 0
@@ -106,6 +112,10 @@ struct PictureAssembler {
         var open: Strip?
         /// What is in front of its next strip.
         var next: Beginning = .unheard
+        /// The time stamp of its last packet, whatever became of it.
+        var last: UInt32?
+        /// It was waited for in vain in a picture, and has not spoken since.
+        var isQuiet = false
         /// What it sends has no place in a picture, and only a key picture
         /// can give it one.
         var isAstray = false
@@ -119,10 +129,15 @@ struct PictureAssembler {
         case whole(Strip)
         case given
         case lost
+        /// The Mac did not send it (24.2): its source has gone on with a later
+        /// picture, and no packet is missing in between. Or nothing says yet that
+        /// one is; if so, the source's next strip will.
+        case leftOut
 
         var isMissing: Bool { if case .missing = self { true } else { false } }
         var isLost: Bool { if case .lost = self { true } else { false } }
         var isGiven: Bool { if case .given = self { true } else { false } }
+        var isLeftOut: Bool { if case .leftOut = self { true } else { false } }
     }
 
     private struct Picture {
@@ -155,6 +170,8 @@ struct PictureAssembler {
     private var over: UInt32 = 0
     /// Something before the front picture is missing.
     private var followsLoss = false
+    /// Row 113: so many pictures in a row were cut.
+    private var cutInARow = 0
     /// Whole strips that have no place, but a key strip that is still on its
     /// way may give them one.
     private var strays: [Strip] = []
@@ -273,8 +290,30 @@ struct PictureAssembler {
     private func due(_ picture: Picture) -> UInt64 {
         // Row 65: no more time.
         if pictures.count > limits.picturesUnfinished { return 0 }
-        if let overtaken = picture.overtakenAt { return MediaOrder.later(overtaken, by: limits.latePacketWait) }
+        if let overtaken = picture.overtakenAt {
+            // Row 113: a Mac may leave out the same strips for half a second.
+            let lacksOnlyQuiet = picture.parts.indices.allSatisfy { place in
+                switch picture.parts[place] {
+                case .missing: isLeftOut(place) && source(at: place)?.isQuiet == true
+                case .open: false
+                case .whole, .given, .lost, .leftOut: true
+                }
+            }
+            return MediaOrder.later(overtaken, by: lacksOnlyQuiet ? limits.quietSourceWait : limits.latePacketWait)
+        }
         return silence(picture.firstArrival, picture.lastArrival)
+    }
+
+    /// Whether nothing says that the strip at this place, of which nothing is
+    /// here, was lost: its source was heard before, and no packet of it waits
+    /// behind a hole. Lost packets show when the source goes on.
+    private func isLeftOut(_ place: Int) -> Bool {
+        guard let source = source(at: place), source.next == .seen else { return false }
+        return !order.isWaiting(source.id)
+    }
+
+    private func source(at place: Int) -> Source? {
+        base.flatMap { base in sources.first { $0.id == base &+ UInt32(place) } }
     }
 
     private func silence(after strip: Strip) -> UInt64 { silence(strip.firstArrival, strip.lastArrival) }
@@ -292,9 +331,16 @@ struct PictureAssembler {
         for place in picture.parts.indices {
             let id = base &+ UInt32(place)
             switch picture.parts[place] {
-            case .whole, .given, .lost: continue
+            case .whole, .given, .lost, .leftOut: continue
             // Its packets may be here, behind a hole that is not as old.
             case .missing, .open: if order.giveUp(id, for: picture.timeStamp, into: &items) { continue }
+            }
+            // Later pictures are here, and will show what was in front of them.
+            if picture.overtakenAt != nil, picture.parts[place].isMissing, isLeftOut(place),
+               let index = sources.firstIndex(where: { $0.id == id }) {
+                sources[index].isQuiet = true
+                pictures[0].parts[place] = .leftOut
+                continue
             }
             if let index = sources.firstIndex(where: { $0.id == id }), sources[index].open?.timeStamp == picture.timeStamp {
                 breakOpen(index, .unfinished, &events)
@@ -361,6 +407,7 @@ struct PictureAssembler {
             begin(index, header, at: arrival, &events)
             read(content, index, &events)
         }
+        sources[index].last = header.timeStamp
         // Parameter sets may have a marker of their own.
         if header.marker, let open = sources[index].open, open.hasPicture || open.isBroken { close(index, &events) }
     }
@@ -379,9 +426,12 @@ struct PictureAssembler {
             }
             return
         }
-        let strip = Strip(source: header.source, timeStamp: header.timeStamp, beginning: sources[index].next,
+        let next = sources[index].next
+        let strip = Strip(source: header.source, timeStamp: header.timeStamp, beginning: next,
+                          previous: next == .seen ? sources[index].last : nil,
                           firstArrival: arrival, lastArrival: arrival)
         sources[index].next = .seen
+        sources[index].isQuiet = false
         sources[index].open = strip
         guard enter(strip, as: .open, &events) else { return }
         // Strips of it that had no place cannot be given out any more, and
@@ -423,8 +473,14 @@ struct PictureAssembler {
         if strip.beginning == .behindHole { pictures[at].followsHole = true }
         note(strip.firstArrival, strip.lastArrival, at)
         for earlier in pictures[..<at].indices where pictures[earlier].parts[place].isMissing {
-            pictures[earlier].parts[place] = .lost
-            events.append(.keyPictureNeeded(.absent))
+            // No packet is missing in front of this strip, and the one before
+            // it is of a picture in front of that one: there never was any.
+            if let previous = strip.previous, Self.isAfter(pictures[earlier].timeStamp, previous) {
+                pictures[earlier].parts[place] = .leftOut
+            } else {
+                pictures[earlier].parts[place] = .lost
+                events.append(.keyPictureNeeded(.absent))
+            }
         }
         return true
     }
@@ -559,7 +615,7 @@ struct PictureAssembler {
     /// Begins a group with a key strip of its first source. Everything
     /// before it is over.
     private mutating func start(_ key: Strip, _ events: inout [VideoEvent]) {
-        for picture in pictures { tellEnd(picture, isWhole: false, &events) }
+        for picture in pictures { tellEnd(picture, isSound: false, &events) }
         pictures = []
         base = key.source
         over = key.timeStamp &- 1
@@ -585,7 +641,7 @@ struct PictureAssembler {
                 switch pictures[0].parts[place] {
                 case .missing, .open: return
                 case .whole(let strip): give(strip, place, &events)
-                case .given, .lost: break
+                case .given, .lost, .leftOut: break
                 }
             }
             end(&events)
@@ -597,7 +653,7 @@ struct PictureAssembler {
     private mutating func skipToKeyPicture(_ events: inout [VideoEvent]) {
         guard let at = pictures.lastIndex(where: \.hasKey), at > 0,
               followsLoss || pictures[..<at].contains(where: \.isBroken) else { return }
-        for picture in pictures[..<at] { tellEnd(picture, isWhole: false, &events) }
+        for picture in pictures[..<at] { tellEnd(picture, isSound: false, &events) }
         pictures.removeFirst(at)
     }
 
@@ -617,8 +673,16 @@ struct PictureAssembler {
     private mutating func end(_ events: inout [VideoEvent]) {
         let picture = pictures.removeFirst()
         followsLoss = picture.isBroken || followsLoss && !picture.hasKey
+        let isCut = !followsLoss && picture.parts.contains(where: \.isLeftOut)
+        cutInARow = isCut ? cutInARow + 1 : 0
+        // Row 113. Some rows have been old for too long.
+        if cutInARow > limits.picturesCut {
+            cutInARow = 0
+            followsLoss = true
+            events.append(.keyPictureNeeded(.absent))
+        }
         over = picture.timeStamp
-        tellEnd(picture, isWhole: !followsLoss, &events)
+        tellEnd(picture, isSound: !followsLoss, &events)
         // The group is well, so nobody waits for other sources that have
         // fallen silent.
         guard !followsLoss else { return }
@@ -628,9 +692,11 @@ struct PictureAssembler {
     }
 
     /// Every picture of which a strip was given out gets an end.
-    private func tellEnd(_ picture: Picture, isWhole: Bool, _ events: inout [VideoEvent]) {
+    private func tellEnd(_ picture: Picture, isSound: Bool, _ events: inout [VideoEvent]) {
         guard picture.parts.contains(where: \.isGiven) else { return }
-        events.append(.pictureEnd(VideoPictureEnd(timeStamp: picture.timeStamp, isWhole: isWhole,
+        let leftOut = isSound ? picture.parts.indices.filter { picture.parts[$0].isLeftOut } : []
+        events.append(.pictureEnd(VideoPictureEnd(timeStamp: picture.timeStamp, isWhole: isSound && leftOut.isEmpty,
+                                                  leftOut: leftOut,
                                                   firstArrival: picture.firstArrival, lastArrival: picture.lastArrival)))
     }
 
@@ -640,7 +706,7 @@ struct PictureAssembler {
     /// added to, because it is the newest and may be a key strip; and
     /// nothing leaves before one is whole, as at the start.
     private mutating func letGoOfAll(but own: Int, _ events: inout [VideoEvent]) {
-        for picture in pictures { tellEnd(picture, isWhole: false, &events) }
+        for picture in pictures { tellEnd(picture, isSound: false, &events) }
         pictures = []
         strays = []
         base = nil

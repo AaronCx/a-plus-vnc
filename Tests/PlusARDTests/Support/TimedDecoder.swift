@@ -8,7 +8,8 @@ import VideoToolbox
 ///
 /// The decoder has up to eight strips inside at a time and gives them back in
 /// their order. It refuses a strip whose predecessor it has not decoded, as the
-/// system's does (docs/protocol/ard.md 25.5).
+/// system's does (docs/protocol/ard.md 25.5). A strip that the Mac left out is
+/// nobody's predecessor.
 final class TimedDecoder {
     /// From a strip's way in to its way out at the least, and from one way out
     /// to the next.
@@ -22,6 +23,8 @@ final class TimedDecoder {
     /// The last strip it decoded, by its place in the film; nil behind one that
     /// it could not.
     private var last: Int?
+    /// By a strip's place in the film: the one it was made from.
+    private var needed: [Int: Int] = [:]
 
     init(strip: UInt64) {
         let limits = ARDLimits.standard
@@ -36,9 +39,16 @@ final class TimedDecoder {
     func expect(_ size: RemotePixelSize) { run.decoder.expect(size: size) }
 
     /// What the decoder says at once.
-    func decode(_ strip: StripDecoder.Strip, at now: UInt64) -> [StripDecoder.Event] {
+    func decode(_ strip: StripDecoder.Strip, _ index: Int, needs before: Int, at now: UInt64) -> [StripDecoder.Event] {
+        needed[index] = before
         run.record.time.withLock { $0 = now }
         run.decoder.decode(strip)
+        return settle(at: now)
+    }
+
+    func leaveOut(_ places: [Int], of timeStamp: UInt32, at now: UInt64) -> [StripDecoder.Event] {
+        run.record.time.withLock { $0 = now }
+        run.decoder.leaveOut(places, of: timeStamp)
         return settle(at: now)
     }
 
@@ -47,7 +57,7 @@ final class TimedDecoder {
         let now = ends.removeFirst()
         run.record.time.withLock { $0 = now }
         run.script.finish(0) { [self] given in
-            let isSound = given.isKey || last.map { $0 + 1 == given.mark } == true
+            let isSound = given.isKey || last.map { $0 == needed[given.mark] } == true
             last = isSound ? given.mark : nil
             return isSound ? ScriptedDecoder.pixels(given) : .failed(kVTVideoDecoderBadDataErr)
         }

@@ -302,6 +302,7 @@ final class MediaGapTests: XCTestCase {
                 guard case .strip(_, 1, _, _, _) = datagram.label else { return .arrives }
                 return time > MediaRun.begin + 9_900 * Self.ms && time < MediaRun.begin + 10 * Self.second ? .lost : .arrives
             }
+            run.mayBeMisled = true
             run.at(9_990 * Self.ms) { run in
                 run.mac.answers = { _ in nil }
                 run.act { run, _ in run.rules.displayChanges(true, at: run.now) }

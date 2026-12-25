@@ -178,6 +178,12 @@ final class StripRun: Sendable {
         if settles { settle() }
     }
 
+    /// The Mac left these out of the picture that was given last.
+    func leaveOut(_ picture: Int, _ places: [Int]) {
+        decoder.leaveOut(places, of: UInt32(picture))
+        settle()
+    }
+
     /// Begins again after 64 pictures.
     static func tag(_ picture: Int, _ place: Int) -> UInt8 { UInt8(truncatingIfNeeded: picture * 4 + place) }
 

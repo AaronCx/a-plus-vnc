@@ -172,6 +172,34 @@ final class StripDecoderVideoTests: XCTestCase {
         run.decoder.end()
     }
 
+    /// The encoder never gets some of the strips, as a Mac's does not (24.2):
+    /// everything behind them is decoded all the same, exactly, and their
+    /// rows are those of the picture before.
+    func testStripsThatTheMacLeavesOut() throws {
+        try VideoMachine.needHardware()
+        let leftOut: [Int: Set<Int>] = [2: [3], 4: [2, 3], 5: [2, 3], 6: [2, 3], 8: [0], 9: [1, 2]]
+        let sent = (0..<12).flatMap { picture in
+            (0..<4).filter { leftOut[picture]?.contains($0) != true }.map { (picture: picture, place: $0) }
+        }
+        let strips = try StripEncoder.encode(width: 640, height: 128, count: sent.count, draw: Pixels.pattern)
+        let sums = try SystemDecoding.decode(strips, hardware: true).map(Pixels.sum)
+        let run = VideoRun(width: 640, height: 512)
+        for (index, strip) in sent.enumerated() {
+            run.give(strips.units(index), picture: strip.picture, place: strip.place)
+            if let places = leftOut[strip.picture], index + 1 == sent.count || sent[index + 1].picture != strip.picture {
+                run.decoder.leaveOut(places.sorted(), of: UInt32(strip.picture))
+            }
+        }
+        XCTAssertEqual(run.wait(pictures: 12), (0..<12).map { "picture \($0)" })
+        for picture in run.pictures {
+            let expected = (0..<4).map { place in
+                sums[sent.lastIndex { $0.place == place && $0.picture <= Int(picture.timeStamp) } ?? 0]
+            }
+            XCTAssertEqual(picture.strips.map { Pixels.sum($0.pixels) }, expected, "picture \(picture.timeStamp)")
+        }
+        run.decoder.end()
+    }
+
     /// The stream is joined in the middle (first row): nothing is shown
     /// before the key picture.
     func testJoiningInTheMiddle() throws {

@@ -50,6 +50,8 @@ struct MediaCounts: Equatable, Sendable {
     var requests: [RemoteVideoStats.KeyPictureReason: Int] = [:]
     var keyPicturesAsked: Int { requests.values.reduce(0, +) }
     var keyPicturesCame = 0
+    /// Pictures of which the Mac left out a strip (24.2).
+    var picturesCut = 0
     /// Whole pictures out of the decoder.
     var pictures = 0
     /// What came on the main connection and counted as a sign of life.
@@ -83,6 +85,8 @@ struct MediaRules {
         /// The strips behind this are of a new video of this size.
         case expect(RemotePixelSize)
         case decode(StripDecoder.Strip)
+        /// No more strips of this picture follow: the Mac left out these places.
+        case leftOut([Int], of: UInt32)
         /// A packet of the sound, under the keys of this round. In the order
         /// they came: `SoundRules` does the rest.
         case sound(MediaPacket, round: Int, arrival: UInt64)
@@ -404,7 +408,7 @@ struct MediaRules {
         let source = rounds.last?.source
         actions.append(.stats(RemoteVideoStats(
             packetsLost: counts.lost, keyPicturesRequested: counted.requests,
-            keyPicturesReceived: counted.keyPicturesCame,
+            keyPicturesReceived: counted.keyPicturesCame, picturesCut: counted.picturesCut,
             // Of the one that the Mac hears of in our reports too.
             jitterMilliseconds: source.map { receptions.picture.jitter(of: $0) } ?? 0,
             longestSilenceMilliseconds: Double(line.takeLongest(at: read)) / 1_000_000
@@ -630,7 +634,11 @@ struct MediaRules {
             guard let index = rounds.firstIndex(where: { $0.number == number }) else { return }
             switch event {
             case .strip(let strip): give(strip, index, &actions)
-            case .pictureEnd: break
+            case .pictureEnd(let end):
+                // Not when the decoder is in trouble and has got none of it.
+                guard !end.leftOut.isEmpty, !isChainBroken, given.last?.timeStamp == end.timeStamp else { break }
+                counted.picturesCut += 1
+                actions.append(.leftOut(end.leftOut, of: end.timeStamp))
             case .keyPictureNeeded(let loss):
                 if case .refused = loss { rounds[index].hasUnread = true }
                 if index == rounds.count - 1 {
@@ -660,7 +668,6 @@ struct MediaRules {
         switch trouble {
         case .decoder, .sessionPause, .withheld: .decoderRefused
         case .fellBehind: .decoderFellBehind
-        case .incomplete: .partLeftOut
         case .noFormat, .unfitting: .unreadable
         }
     }

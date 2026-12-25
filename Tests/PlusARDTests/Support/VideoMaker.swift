@@ -67,7 +67,8 @@ struct VideoMaker {
     func picture(of timeStamp: UInt32) -> Int? { strips.last { $0.timeStamp == timeStamp }?.picture }
 
     /// The packets of the next picture, strip by strip. `without`: strips
-    /// that are not made at all, as no Mac does it. `sizes`: the bytes of
+    /// that the Mac leaves out: they have no packets, and no decoding number.
+    /// `sizes`: the bytes of
     /// the units of each strip; without them, one of 1,500 bytes.
     /// `setsAlone`: the parameter sets with a marker of their own.
     @discardableResult
@@ -97,6 +98,12 @@ struct VideoMaker {
         pictures += 1
         timeStamp &+= Self.step
         return Array(packets[first...])
+    }
+
+    /// So many pictures are not made at all.
+    mutating func skip(_ count: Int) {
+        pictures += count
+        timeStamp &+= Self.step &* UInt32(count)
     }
 
     /// A packet of a type that is no unit, in its place among the others of

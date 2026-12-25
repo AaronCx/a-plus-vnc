@@ -240,20 +240,25 @@ final class SilentLineTests: XCTestCase {
 
     // MARK: A strip that the Mac leaves out
 
-    /// It was encoded, and the ones behind it build on it. That it is no lost
-    /// packet changes nothing: a key picture is needed, and at once (33.17).
+    /// Nothing behind it needs it, so every picture is shown, those with the
+    /// old rows in the hole among them, and nothing is asked for (24.2). At the
+    /// beginning a Mac left out the same strips for half a second.
     func testAStripThatTheMacLeavesOut() {
         for takesNumber in [false, true] {
             let run = session()
-            run.mac.leavesOut = { $0 == 48 && $1 == 3 }
+            run.mac.leavesOut = { $0 == 48 && $1 == 3 || $0 == 60 && $1 < 2 || (70..<102).contains($0) && $1 > 1 }
             run.mac.leftOutTakesNumber = takesNumber
             run.run(until: 2_500 * Self.ms)
             XCTAssertEqual(run.allProblems, [])
             XCTAssertEqual(run.rules.counts.lost, 0)
-            // With the next picture, which its source sends 16.7 ms later.
-            XCTAssertEqual(run.asks.map { Int(($0 - MediaRun.begin) / Self.ms) }, [1_018])
-            XCTAssertFalse(run.shown.contains { (48..<50).contains($0.picture.number) })
-            XCTAssertGreaterThan(run.lastShown?.picture.number ?? 0, 130)
+            XCTAssertEqual(run.asks, [])
+            XCTAssertEqual(run.stats.last?.figures.picturesCut, 34)
+            let shown = run.shown.map(\.picture.number)
+            XCTAssertEqual(shown, Array(0...(shown.last ?? 0)))
+            XCTAssertGreaterThan(shown.last ?? 0, 130)
+            // Only the first of the long row waits for what does not come.
+            let late = run.shown.filter { $0.time - $0.picture.time > 60 * Self.ms }.map(\.picture.number)
+            XCTAssertTrue(late.allSatisfy { (70...74).contains($0) }, "\(late)")
         }
     }
 

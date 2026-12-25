@@ -281,18 +281,21 @@ host, so that no user-interface framework is needed to describe either.
   late after all;
   `keyPicturesRequested`, how many key pictures were asked for by reason
   (without a reason that never occurred), and `keyPicturesReceived`, how many
-  came, asked for or not; `jitterMilliseconds`, as RFC 3550 counts it, of the
-  picture; and `longestSilenceMilliseconds`, the longest time in which nothing
-  came at all, of those that ended in the last second and the one that goes on.
+  came, asked for or not; `picturesCut`, how many pictures the host left a part
+  out of, whose old rows stay until it sends new ones; `jitterMilliseconds`, as
+  RFC 3550 counts it, of the picture; and `longestSilenceMilliseconds`, the
+  longest time in which nothing came at all, of those that ended in the last
+  second and the one that goes on.
   The counts are for one connection's video: a new connection begins at zero.
   All set through
-  `init(packetsLost:keyPicturesRequested:keyPicturesReceived:jitterMilliseconds:longestSilenceMilliseconds:)`.
+  `init(packetsLost:keyPicturesRequested:keyPicturesReceived:picturesCut:jitterMilliseconds:longestSilenceMilliseconds:)`,
+  where `picturesCut` is 0 by default.
   `RemoteVideoStats.KeyPictureReason` is `packetsMissing`, `pictureUnfinished`
   (the rest did not come in time), `streamEndMissing` (the host says that it
-  sent more), `partLeftOut` (the host did not send a part, and no packet is
-  missing), `decoderFellBehind`, `decoderRefused`, `unreadable` or
-  `noBeginning`; others may follow. For a request that is repeated the first
-  reason counts.
+  sent more), `partLeftOut` (the host has left parts out for too long; a
+  picture that it cuts now and then needs no key picture), `decoderFellBehind`,
+  `decoderRefused`, `unreadable` or `noBeginning`; others may follow. For a
+  request that is repeated the first reason counts.
 - `RemoteStatsSink` (protocol): receives the figures of each update as
   `backendDidFinishUpdate(_:)`, those of a video as
   `backendDidMeasureVideo(_:)` and the backend's diagnostics as
@@ -504,11 +507,11 @@ random places brought no request for a key picture and cost no picture
 whole, with the loudness it was made with.
 
 **Not proved:** how the sound sits beside the picture, and whether the Mac goes
-on playing it itself; a pause of the app on a phone, and a phone's decoder of
-the sound; a Mac whose display is dark before the session begins: if it does not answer the
-offer, the session stays in Standard mode; another Mac or version of macOS, and
-what one says that cannot do it; several displays; a network with a router in
-between; sessions longer than some minutes, and the memory they take.
+on playing it itself; a pause of the app on a phone; a Mac whose display is dark
+before the session begins: if it does not answer the offer, the session stays in
+Standard mode; another Mac or version of macOS, and what one says that cannot do
+it; several displays; a network with a router in between; sessions longer than
+some minutes, and the memory they take.
 
 ### Trying it against a real Mac
 

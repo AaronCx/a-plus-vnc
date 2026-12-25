@@ -75,6 +75,9 @@ struct PacketOrder {
         return first
     }
 
+    /// Whether packets of this source wait behind a hole: some are missing.
+    func isWaiting(_ id: UInt32) -> Bool { sources.contains { $0.id == id && !$0.early.isEmpty } }
+
     mutating func receive(_ packet: MediaPacket, at arrival: UInt64, into items: inout [Item]) {
         let sequence = packet.header.sequence
         guard let index = sources.firstIndex(where: { $0.id == packet.header.source }) else {
