@@ -121,6 +121,8 @@ final class ConnectionOpeningTests: XCTestCase {
             opening: { _ in TestOpening() })
         wait { delegate.states.contains(.connected) || delegate.end != nil }
         XCTAssertTrue(delegate.states.contains(.connected), "\(delegate.events)")
+        // The session's start is written just behind that state.
+        wait { stream.writes.joined().count > 5 || delegate.end != nil }
         // The piece sent alone is a write of its own; the computed byte
         // comes after the answer; the session's start follows.
         // The last two may go in one write, when the first still waits.
