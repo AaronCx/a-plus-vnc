@@ -391,9 +391,13 @@ final class StripDecoderTests: XCTestCase {
                 given += 1
             }
         }
-        run.answerAtOnce()
-        run.script.finishAll()
-        run.settle()
+        // The rest one after the other as well. Answered at once, new strips could
+        // overtake these when this thread is held up, and a real decoder gives
+        // them back in order.
+        while run.script.inside > 0 {
+            run.script.finish()
+            run.settle()
+        }
         XCTAssertEqual(run.told, (0...sent).map { "picture \($0)" })
     }
 
