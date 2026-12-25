@@ -14,7 +14,8 @@ import Foundation
 ///
 /// A picture can be made only when its strips cover it, from the top row to
 /// the bottom one, with no gap and nothing twice. A sink draws them one below
-/// the other and need not check.
+/// the other and need not check. Where the host left out a part, the strip is
+/// that of the picture before, in the same buffer.
 ///
 /// Each picture holds memory of the decoder's. A sink lets go of one as soon
 /// as a newer one is on the screen and the GPU is done with it.

@@ -10,10 +10,11 @@ import VideoToolbox
 ///
 /// One decoder reads the strips of all sources in turn, because a strip may
 /// be predicted from one of another source. The strips of one moment become
-/// one `RemoteVideoPicture`, and only when all of them are there: while one is
-/// missing, the sink goes on showing the last whole picture (26.3, rule 5).
+/// one `RemoteVideoPicture`, and only when all of them are there, or the Mac
+/// left out the rest, whose old rows it then has (24.2). While one is lost, the
+/// sink goes on showing the last picture (26.3, rule 5).
 ///
-/// Nobody waits for anybody. `decode` and the two other calls return at
+/// Nobody waits for anybody. `decode` and the other calls return at
 /// once. The rules run on this actor's queue, which nothing ever blocks; the
 /// system's decoder, which does block, is called on the queue of
 /// `DecoderLane`. `tell` is called on this actor's queue, one event after the
@@ -127,6 +128,9 @@ actor StripDecoder {
 
     /// How strips of the current format make up a picture.
     private struct Shape: Equatable {
+        /// Which video, by the calls of `expect`: rows of the one before are of
+        /// no use, though its size may be the same.
+        let video: Int
         let size: RemotePixelSize
         let matrix: RemoteVideoPicture.Matrix
         let count: Int
@@ -152,6 +156,7 @@ actor StripDecoder {
     /// ... and from when that strip has its turn, until parameter sets come
     /// that fit it. What waited in front of the strip is older than the size.
     private var nextSize: RemotePixelSize?
+    private var video = 0
     private var sets = ParameterSets()
     private var format: StripFormat?
     /// How the strips of `format` lie. Nil when they fit no size.
@@ -181,7 +186,7 @@ actor StripDecoder {
     /// No whole picture of this size has come yet.
     private var isBeginning = true
     /// The strips of the picture told last, by their places: the old rows for
-    /// what the Mac leaves out of the next.
+    /// what the Mac leaves out of the next. Before the first one, what has come.
     private var shown: (shape: Shape, pixels: [Int: CVPixelBuffer])?
     private var isOver = false
 
@@ -378,25 +383,26 @@ actor StripDecoder {
             format = sets.whole.flatMap(StripFormat.init(sets:))
         }
         guard let format else { return }
-        if let nextSize, let new = fit(format, nextSize) {
+        if let nextSize, let new = fit(format, nextSize, video: video + 1) {
+            video += 1
             size = nextSize
             self.nextSize = nil
             shape = new
             isBeginning = true
         } else {
-            shape = fit(format, size)
+            shape = fit(format, size, video: video)
         }
     }
 
     /// Row 67: how strips of this format make up a picture of this size; nil
     /// when they do not. There are as many as it takes to cover its height
     /// (24.2 and 24.3).
-    private func fit(_ format: StripFormat, _ size: RemotePixelSize) -> Shape? {
+    private func fit(_ format: StripFormat, _ size: RemotePixelSize, video: Int) -> Shape? {
         guard format.width == size.width, format.height > 0, size.height > 0 else { return nil }
         let count = (size.height - 1) / format.height + 1
         guard count <= RemoteVideoPicture.maximumStripCount,
               format.height - ((size.height - 1) / count + 1) <= limits.stripPaddingRows else { return nil }
-        return Shape(size: size, matrix: format.matrix, count: count, rows: format.height)
+        return Shape(video: video, size: size, matrix: format.matrix, count: count, rows: format.height)
     }
 
     /// The number of the picture the strip belongs to: the last one, or a new
@@ -444,13 +450,16 @@ actor StripDecoder {
         guard picture.pixels.count + picture.leftOut.count == picture.shape.count else { return false }
         // What is older would come too late now.
         pictures.removeFirst(index + 1)
-        for place in picture.leftOut {
-            // Right behind the start or a new size there are no old rows. The
-            // picture on the screen stays then.
-            guard let shown, shown.shape == picture.shape else { return true }
-            picture.pixels[place] = shown.pixels[place]
+        if let shown, shown.shape == picture.shape {
+            for place in picture.leftOut { picture.pixels[place] = shown.pixels[place] }
         }
-        deliver(picture)
+        if picture.pixels.count == picture.shape.count {
+            deliver(picture)
+        } else {
+            // Right behind the start or a new video there are no old rows. What
+            // is on the screen stays, and these wait for the rest.
+            shown = (picture.shape, picture.pixels)
+        }
         return true
     }
 

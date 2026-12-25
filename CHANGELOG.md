@@ -12,10 +12,14 @@ listed here.
   come, and that many times larger picture could bring the next strips left out.
   0.3.0 said that nothing behind such a strip can be decoded. That was wrong
   (`docs/protocol/ard.md` 24.2 and 33.18). Lost packets are asked for as before.
+  Only when whole strips are lost in more than three pictures in a row, while
+  the others come, is it later: once their source speaks again, or when the
+  decoder refuses a strip.
 - `RemoteCore`: `RemoteVideoStats.picturesCut` counts those pictures. The new
   parameter of the initialiser is 0 by default.
-  `RemoteVideoStats.KeyPictureReason.partLeftOut` now means that parts were left
-  out for a second.
+  `RemoteVideoStats.KeyPictureReason.partLeftOut` now means that the same part
+  was left out for a second. The video goes on while that is asked for, and ends
+  if it brings nothing in ten seconds.
 - `PlusARD`: a request for a key picture that went out in a pause of the line is
   repeated in time when another pause follows at once. It waited up to two
   seconds.

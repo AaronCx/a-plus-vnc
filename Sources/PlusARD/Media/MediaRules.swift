@@ -142,6 +142,8 @@ struct MediaRules {
         let timeStamp: UInt32
         let round: Int
         let number: Int
+        /// The Mac has left some of its rows out for too long (row 113).
+        var hasOldRows = false
     }
 
     private let limits: ARDLimits
@@ -638,6 +640,7 @@ struct MediaRules {
                 // Not when the decoder is in trouble and has got none of it.
                 guard !end.leftOut.isEmpty, !isChainBroken, given.last?.timeStamp == end.timeStamp else { break }
                 counted.picturesCut += 1
+                given[given.count - 1].hasOldRows = end.hasOldRows
                 actions.append(.leftOut(end.leftOut, of: end.timeStamp))
             case .keyPictureNeeded(let loss):
                 if case .refused = loss { rounds[index].hasUnread = true }
@@ -719,7 +722,9 @@ struct MediaRules {
         given.removeFirst(at + 1)
         guard !isChainBroken, picture.number >= firstGood else { return .drop }
         counted.pictures += 1
-        troubledSince = nil
+        // One of which the Mac goes on leaving out the same part is no picture
+        // that makes good what was asked for (row 113).
+        if !picture.hasOldRows { troubledSince = nil }
         guard let newest = rounds.last, picture.round == newest.number, !newest.isShown else {
             return .show(isFirst: false)
         }

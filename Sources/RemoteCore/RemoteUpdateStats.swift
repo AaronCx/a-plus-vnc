@@ -67,8 +67,8 @@ public struct RemoteVideoStats: Sendable, Equatable {
         /// The host says that it sent more than what came: the last packets
         /// before the screen stood still.
         case streamEndMissing
-        /// Parts of pictures never came, and it is not known that packets are
-        /// missing: the host has left them out for too long. A picture that it
+        /// A part of the pictures never came, and it is not known that packets
+        /// are missing: the host has left it out for too long. A picture that it
         /// cuts now and then is in `picturesCut`, and nothing is asked for.
         case partLeftOut
         /// More waited for the decoder than it could get done.

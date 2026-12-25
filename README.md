@@ -234,7 +234,8 @@ host, so that no user-interface framework is needed to describe either.
   system's uptime clock) and `hostTime`, nil when a backend does not know it.
   Its
   `init(pixelWidth:pixelHeight:strips:matrix:timeStamp:arrivalTime:hostTime:)`
-  gives nil for strips that do not cover the picture. A
+  gives nil for strips that do not cover the picture. Where the host left out a
+  part, the strip is that of the picture before, in the same buffer. A
   `RemoteVideoPicture.HostTime` says when the host took the picture, by the
   host's clock: `seconds`, which do not wrap and never fall, and `stream`,
   the count they belong to, both set through `init(stream:seconds:)`. Only the
@@ -292,10 +293,10 @@ host, so that no user-interface framework is needed to describe either.
   where `picturesCut` is 0 by default.
   `RemoteVideoStats.KeyPictureReason` is `packetsMissing`, `pictureUnfinished`
   (the rest did not come in time), `streamEndMissing` (the host says that it
-  sent more), `partLeftOut` (the host has left parts out for too long; a
-  picture that it cuts now and then needs no key picture), `decoderFellBehind`,
-  `decoderRefused`, `unreadable` or `noBeginning`; others may follow. For a
-  request that is repeated the first reason counts.
+  sent more), `partLeftOut` (the host has left the same part out for
+  too long; a picture that it cuts now and then needs no key picture),
+  `decoderFellBehind`, `decoderRefused`, `unreadable` or `noBeginning`; others
+  may follow. For a request that is repeated the first reason counts.
 - `RemoteStatsSink` (protocol): receives the figures of each update as
   `backendDidFinishUpdate(_:)`, those of a video as
   `backendDidMeasureVideo(_:)` and the backend's diagnostics as

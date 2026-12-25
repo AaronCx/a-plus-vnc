@@ -27,6 +27,8 @@ struct VideoPictureEnd: Equatable, Sendable {
     /// The places that the Mac left out (24.2), when nothing was lost: the rows
     /// there stay as they are, and what follows does not need those strips.
     var leftOut: [Int]
+    /// Some of the rows are older than row 113 allows.
+    var hasOldRows = false
     var firstArrival: UInt64
     var lastArrival: UInt64
 }
@@ -44,8 +46,8 @@ enum VideoLoss: Equatable, Sendable {
     case unfinished
     /// A whole strip did not come, and it is not known that the Mac left it out
     /// (24.2): its source has gone on behind a hole, or was not heard before, or
-    /// the strip came and had no place. Or strips were left out in too many
-    /// pictures in a row (row 113).
+    /// the strip came and had no place. Or the Mac left the same strip out of
+    /// too many pictures in a row (row 113), and nothing is lost.
     case absent
     /// Strips came that belong to no picture here: the stream did not begin
     /// with a key picture, new sources came without one, or the time stamps
@@ -170,8 +172,11 @@ struct PictureAssembler {
     private var over: UInt32 = 0
     /// Something before the front picture is missing.
     private var followsLoss = false
-    /// Row 113: so many pictures in a row were cut.
-    private var cutInARow = 0
+    /// Row 113: how many pictures in a row the Mac left each place out of, and
+    /// whether a key picture is to bring those rows. Nothing is lost then, and
+    /// what comes meanwhile is given out.
+    private var cut = [0, 0, 0, 0]
+    private var needsRows = false
     /// Whole strips that have no place, but a key strip that is still on its
     /// way may give them one.
     private var strays: [Strip] = []
@@ -190,7 +195,7 @@ struct PictureAssembler {
     /// It stays true until one is here, so whoever asks for one asks again
     /// as long as it is.
     var needsKeyPicture: Bool {
-        var isNeeded = followsLoss
+        var isNeeded = followsLoss || needsRows
         for picture in pictures { isNeeded = picture.isBroken || isNeeded && !picture.hasKey }
         return isNeeded || sources.contains {
             ($0.isAstray || $0.next == .behindHole && place($0.id) != nil) && !isAwaited($0.id)
@@ -294,7 +299,7 @@ struct PictureAssembler {
             // Row 113: a Mac may leave out the same strips for half a second.
             let lacksOnlyQuiet = picture.parts.indices.allSatisfy { place in
                 switch picture.parts[place] {
-                case .missing: isLeftOut(place) && source(at: place)?.isQuiet == true
+                case .missing: isLeftOut(place, of: picture) && source(at: place)?.isQuiet == true
                 case .open: false
                 case .whole, .given, .lost, .leftOut: true
                 }
@@ -304,11 +309,13 @@ struct PictureAssembler {
         return silence(picture.firstArrival, picture.lastArrival)
     }
 
-    /// Whether nothing says that the strip at this place, of which nothing is
-    /// here, was lost: its source was heard before, and no packet of it waits
-    /// behind a hole. Lost packets show when the source goes on.
-    private func isLeftOut(_ place: Int) -> Bool {
-        guard let source = source(at: place), source.next == .seen else { return false }
+    /// Whether nothing says that the picture's strip at this place, of which
+    /// nothing is here, was lost: its source was heard before that picture and
+    /// not since, and no packet of it waits behind a hole. Lost packets show
+    /// when the source goes on.
+    private func isLeftOut(_ place: Int, of picture: Picture) -> Bool {
+        guard let source = source(at: place), source.next == .seen, let last = source.last,
+              Self.isAfter(picture.timeStamp, last) else { return false }
         return !order.isWaiting(source.id)
     }
 
@@ -336,7 +343,7 @@ struct PictureAssembler {
             case .missing, .open: if order.giveUp(id, for: picture.timeStamp, into: &items) { continue }
             }
             // Later pictures are here, and will show what was in front of them.
-            if picture.overtakenAt != nil, picture.parts[place].isMissing, isLeftOut(place),
+            if picture.overtakenAt != nil, picture.parts[place].isMissing, isLeftOut(place, of: picture),
                let index = sources.firstIndex(where: { $0.id == id }) {
                 sources[index].isQuiet = true
                 pictures[0].parts[place] = .leftOut
@@ -421,6 +428,8 @@ struct PictureAssembler {
             // broken.
             sources[index].open?.firstArrival = min(open.firstArrival, arrival)
             sources[index].open?.lastArrival = max(open.lastArrival, arrival)
+            // What was lost in front of it is this strip's own.
+            sources[index].next = .seen
             if place(open.source) != nil, let at = pictures.firstIndex(where: { $0.timeStamp == open.timeStamp }) {
                 note(arrival, arrival, at)
             }
@@ -618,6 +627,8 @@ struct PictureAssembler {
         for picture in pictures { tellEnd(picture, isSound: false, &events) }
         pictures = []
         base = key.source
+        cut = cut.map { _ in 0 }
+        needsRows = false
         over = key.timeStamp &- 1
         forget(sources.filter { place($0.id) == nil }.map(\.id))
         let waiting = strays.filter { $0.source != key.source }
@@ -673,30 +684,45 @@ struct PictureAssembler {
     private mutating func end(_ events: inout [VideoEvent]) {
         let picture = pictures.removeFirst()
         followsLoss = picture.isBroken || followsLoss && !picture.hasKey
-        let isCut = !followsLoss && picture.parts.contains(where: \.isLeftOut)
-        cutInARow = isCut ? cutInARow + 1 : 0
-        // Row 113. Some rows have been old for too long.
-        if cutInARow > limits.picturesCut {
-            cutInARow = 0
-            followsLoss = true
-            events.append(.keyPictureNeeded(.absent))
-        }
+        if !followsLoss { countLeftOut(picture, &events) }
         over = picture.timeStamp
         tellEnd(picture, isSound: !followsLoss, &events)
         // The group is well, so nobody waits for other sources that have
         // fallen silent.
         guard !followsLoss else { return }
+        // Nothing behind a key picture builds on what was lost before it, also
+        // where the Mac left its strip out.
+        if picture.hasKey, let base {
+            for place in picture.parts.indices where picture.parts[place].isLeftOut {
+                let id = base &+ UInt32(place)
+                strays.removeAll { $0.source == id && !Self.isAfter($0.timeStamp, picture.timeStamp) }
+                guard let index = sources.firstIndex(where: { $0.id == id }) else { continue }
+                sources[index].isAstray = false
+            }
+        }
         forget(sources.filter {
             place($0.id) == nil && picture.lastArrival >= MediaOrder.later($0.lastArrival, by: limits.latePacketWait)
         }.map(\.id))
     }
+
+    /// Row 113: rows that stay old for too long. One request for each time that
+    /// so many pictures more go by.
+    private mutating func countLeftOut(_ picture: Picture, _ events: inout [VideoEvent]) {
+        for place in cut.indices { cut[place] = picture.parts[place].isLeftOut ? cut[place] + 1 : 0 }
+        if picture.hasKey || !hasOldRows { needsRows = false }
+        guard hasOldRows, !needsRows, cut.contains(where: { $0 > 0 && $0 % (limits.picturesCut + 1) == 0 }) else { return }
+        needsRows = true
+        events.append(.keyPictureNeeded(.absent))
+    }
+
+    private var hasOldRows: Bool { cut.contains { $0 > limits.picturesCut } }
 
     /// Every picture of which a strip was given out gets an end.
     private func tellEnd(_ picture: Picture, isSound: Bool, _ events: inout [VideoEvent]) {
         guard picture.parts.contains(where: \.isGiven) else { return }
         let leftOut = isSound ? picture.parts.indices.filter { picture.parts[$0].isLeftOut } : []
         events.append(.pictureEnd(VideoPictureEnd(timeStamp: picture.timeStamp, isWhole: isSound && leftOut.isEmpty,
-                                                  leftOut: leftOut,
+                                                  leftOut: leftOut, hasOldRows: isSound && hasOldRows,
                                                   firstArrival: picture.firstArrival, lastArrival: picture.lastArrival)))
     }
 
