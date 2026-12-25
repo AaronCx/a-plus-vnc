@@ -91,6 +91,19 @@ final class KeyPictureRequestsTests: XCTestCase {
         XCTAssertEqual(due(asked: 2_500, silent: 1_000...3_010), 3_200)
     }
 
+    /// Another silence begins with the packet that ended the first one. The
+    /// request has left by then.
+    func testASilenceRightBehindTheOneOfTheRequest() {
+        var requests = KeyPictureRequests(limits: .standard)
+        for time in [900, 950, 1_000] as [UInt64] { requests.line.heard(isSound: true, at: time * Self.ms) }
+        _ = ask(&requests, at: 1_050)
+        for time in [1_300, 1_400, 1_500, 1_600] as [UInt64] { requests.line.heard(isSound: true, at: time * Self.ms) }
+        for time in stride(from: 1_610, through: 2_000, by: 10) as StrideThrough<UInt64> {
+            requests.line.heard(isSound: true, at: time * Self.ms)
+        }
+        XCTAssertEqual(due(requests), 2_000)
+    }
+
     /// What the end of the silence has changed stays, also when there is another
     /// one behind it.
     func testTheSilenceBehindTheOneOfTheRequest() {

@@ -6572,8 +6572,8 @@ Performance sessions]
    request every 300, each with a key picture that made the next silence longer,
    without an end and without a lost packet but the first. A request that goes
    out in a silence is held back by it as well, or meets a Mac that is busy, so
-   its 700 begin at the end of the silence; they still end 2 seconds behind the
-   request. In a silence of more than 2 seconds the network was gone, and the
+   its 700 begin at the end of the silence, and not once more at the end of
+   another one that follows; they still end 2 seconds behind the request. In a silence of more than 2 seconds the network was gone, and the
    request with it: then they begin with the request. When a part of the key
    picture is lost, or a loss is known behind it, the 250 count again. So they
    do when its packets show a loss in front of it that nothing had shown before,
