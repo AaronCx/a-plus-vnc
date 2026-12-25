@@ -200,8 +200,8 @@ package struct ARDLimits: Sendable, Equatable {
     var stripBytes = 4 * 1_024 * 1_024
     var picturesUnfinished = 8
     var unfinishedBytes = 16 * 1_024 * 1_024
-    /// Row 113: pictures in a row of which the Mac left out a strip; and the
-    /// wait for a source that has been left out of the picture before.
+    /// Row 113: pictures in a row of which the Mac left out the same strip; and
+    /// the wait for a source that has been left out of the picture before.
     var picturesCut = 60
     var quietSourceWait: UInt64 = 10_000_000
     /// Row 73: a datagram with reports, and the blocks in it.

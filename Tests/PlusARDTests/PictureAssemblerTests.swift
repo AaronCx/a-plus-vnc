@@ -964,6 +964,70 @@ final class PictureAssemblerTests: XCTestCase {
         XCTAssertFalse(run.assembler.needsKeyPicture)
     }
 
+    /// A packet inside a strip is lost, and the rest of it comes. Then the Mac
+    /// leaves that strip out for a while, also of the key picture. The hole was
+    /// in front of the broken strip, and says nothing about those behind it.
+    func testAStripThatIsLeftOutBehindABrokenOne() {
+        var maker = VideoMaker()
+        maker.pieceBytes = 500
+        var run = started(maker)
+        var broken = run.maker.picture()
+        broken.remove(at: broken.count - 2)
+        run.send(broken)
+        run.pass(50)
+        XCTAssertTrue(run.assembler.needsKeyPicture)
+        run.picture(without: [3])
+        _ = run.taken()
+        run.picture(key: true, without: [3])
+        run.picture(without: [3])
+        run.pass(50)
+        XCTAssertFalse(run.assembler.needsKeyPicture)
+        run.picture()
+        XCTAssertEqual(run.taken().filter { !$0.hasPrefix("3") },
+                       ["4.0k", "4.1", "4.2", "4 cut 3", "5.0", "5.1", "5.2", "5 cut 3"] + whole(6))
+        XCTAssertFalse(run.assembler.needsKeyPicture)
+    }
+
+    /// Two strips of a key picture come so much sooner than the key strip that
+    /// they are given up, and the decoder never has them. The Mac did send
+    /// them, so it did not leave them out, and what builds on them is no good.
+    func testStripsThatCameTooSoonWereNotLeftOut() {
+        var run = started()
+        let key = run.maker.picture(key: true)
+        run.send(key.filter { $0.place > 1 })
+        run.pass(200)
+        run.send(key.filter { $0.place < 2 })
+        for _ in 3...6 { run.picture(without: [2, 3]) }
+        XCTAssertFalse(run.taken().contains { $0.hasPrefix("2 cut") })
+        XCTAssertTrue(run.assembler.needsKeyPicture)
+        run.picture()
+        XCTAssertFalse(run.taken().contains { $0.hasSuffix("whole") })
+        run.picture(key: true)
+        XCTAssertEqual(run.taken(), whole(8, key: true))
+        XCTAssertFalse(run.assembler.needsKeyPicture)
+    }
+
+    /// A strip that comes behind the time of its picture needs a key picture.
+    /// That one is enough also when it lacks the strip of the same source.
+    func testAKeyPictureEndsWhatCameTooLate() {
+        var run = started()
+        let late = run.maker.picture()
+        run.send(late.filter { $0.place != 3 })
+        run.pass(16)
+        for _ in 3...6 { run.picture(without: [3]) }
+        run.send(late.filter { $0.place == 3 })
+        for _ in 7...20 { run.picture(without: [3]) }
+        XCTAssertTrue(run.assembler.needsKeyPicture)
+        _ = run.taken()
+        run.picture(key: true, without: [3])
+        run.picture(without: [3])
+        run.pass(10)
+        XCTAssertFalse(run.assembler.needsKeyPicture)
+        run.picture()
+        XCTAssertEqual(Array(run.taken().suffix(7)), ["22.2", "22 cut 3"] + whole(23))
+        XCTAssertFalse(run.assembler.needsKeyPicture)
+    }
+
     /// The Mac leaves out the end of the last picture before a still screen.
     /// Nothing comes that could show the rest, so a key picture has to.
     func testAStripThatIsLeftOutBeforeAStillScreen() {
@@ -976,27 +1040,62 @@ final class PictureAssemblerTests: XCTestCase {
         XCTAssertTrue(run.assembler.needsKeyPicture)
     }
 
-    /// Row 113: picture after picture lacks a strip, and rows stay old. That
-    /// has an end: a key picture is asked for.
-    func testPictureAfterPictureIsCut() {
+    /// Row 113: picture after picture lacks the same strip, and its rows stay
+    /// old. A key picture is asked for then, but nothing is lost: what comes
+    /// meanwhile is given out.
+    func testTheSameStripIsLeftOutAgainAndAgain() {
         var limits = ARDLimits.standard
         limits.picturesCut = 3
         var run = started(limits: limits)
-        for picture in 2...4 { run.picture(without: [picture % 4]) }
+        for _ in 2...4 { run.picture(without: [2]) }
         run.picture()
-        XCTAssertEqual(run.taken().filter { !$0.contains(".") }, ["2 cut 2", "3 cut 3", "4 cut 0", "5 whole"])
-        for picture in 6...9 { run.picture(without: [picture % 4]) }
+        XCTAssertEqual(run.taken().filter { !$0.contains(".") }, ["2 cut 2", "3 cut 2", "4 cut 2", "5 whole"])
+        for _ in 6...9 { run.picture(without: [2]) }
         XCTAssertFalse(run.assembler.needsKeyPicture)
-        run.picture()
-        XCTAssertEqual(run.taken().filter { !$0.contains(".") },
-                       ["6 cut 2", "7 cut 3", "8 cut 0", "absent", "9 broken", "10 broken"])
+        run.picture(without: [2, 3])
+        XCTAssertEqual(run.taken(), ["6.0", "6.1", "6.3", "6 cut 2", "7.0", "7.1", "7.3", "7 cut 2", "8.0", "8.1", "8.3",
+                                     "8 cut 2", "9.0", "9.1", "9.3", "absent", "9 cut 2", "10.0", "10.1"])
         XCTAssertTrue(run.assembler.needsKeyPicture)
-        // The count begins anew with what comes then.
-        run.picture(key: true)
-        for picture in 12...14 { run.picture(without: [picture % 4]) }
+        run.picture(without: [2])
+        XCTAssertTrue(run.assembler.needsKeyPicture)
+        // The rows come, by themselves or with the key picture.
         run.picture()
+        run.picture()
+        XCTAssertEqual(run.taken().filter { !$0.contains(".") }, ["10 cut 23", "11 cut 2", "12 whole", "13 whole"])
+        XCTAssertFalse(run.assembler.needsKeyPicture)
+    }
+
+    /// When the key picture lacks that strip as well, another one is asked for
+    /// only after as many pictures more.
+    func testAKeyPictureWithoutTheOldRows() {
+        var limits = ARDLimits.standard
+        limits.picturesCut = 3
+        var run = started(limits: limits)
+        for _ in 2...6 { run.picture(without: [3]) }
+        XCTAssertTrue(run.assembler.needsKeyPicture)
+        run.picture(key: true, without: [3])
+        XCTAssertFalse(run.assembler.needsKeyPicture, "it is here")
+        run.picture(without: [3])
         XCTAssertEqual(run.taken().filter { !$0.contains(".") },
-                       ["11 whole", "12 cut 0", "13 cut 1", "14 cut 2", "15 whole"])
+                       ["2 cut 3", "3 cut 3", "4 cut 3", "absent", "5 cut 3", "6 cut 3", "7 cut 3"])
+        run.picture(without: [3])
+        XCTAssertFalse(run.assembler.needsKeyPicture)
+        run.picture(without: [3])
+        run.picture()
+        XCTAssertEqual(run.taken().filter { !$0.contains(".") }, ["8 cut 3", "absent", "9 cut 3", "10 cut 3", "11 whole"])
+        XCTAssertFalse(run.assembler.needsKeyPicture)
+    }
+
+    /// No row is older than two pictures when another strip is left out each
+    /// time, however long that goes on.
+    func testAnotherStripIsLeftOutEachTime() {
+        var limits = ARDLimits.standard
+        limits.picturesCut = 3
+        var run = started(limits: limits)
+        for picture in 2...40 { run.picture(without: [picture % 4]) }
+        run.picture()
+        let ends = run.taken().filter { !$0.contains(".") }
+        XCTAssertEqual(ends, (2...40).map { "\($0) cut \($0 % 4)" } + ["41 whole"])
         XCTAssertFalse(run.assembler.needsKeyPicture)
     }
 

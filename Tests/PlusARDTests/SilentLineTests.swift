@@ -262,6 +262,32 @@ final class SilentLineTests: XCTestCase {
         }
     }
 
+    /// It leaves out the same strips for good, also of the key pictures that it
+    /// is asked for. The upper half moves on meanwhile, but ten seconds behind
+    /// the first request that is no video any more (row 113).
+    func testAMacThatNeverSendsTheLowerHalfAgain() {
+        let run = session()
+        run.mac.leavesOut = { $0 >= 48 && $1 > 1 }
+        run.run(until: 12_500 * Self.ms)
+        XCTAssertEqual(run.allProblems, [])
+        guard let failure = run.failure, let first = run.asks.first else { return XCTFail("it went on") }
+        XCTAssertEqual(failure.failure, .stopped)
+        XCTAssertEqual(Double(failure.time - first) / 1e9, 10, accuracy: 0.1)
+        XCTAssertTrue((9...10).contains(run.asks.count), "\(run.asks.count) requests")
+        let shown = run.shown.map(\.picture.number)
+        XCTAssertEqual(shown, Array(0...(shown.last ?? 0)), "nothing stood still")
+    }
+
+    /// Another strip each time: no row gets old, so this may go on.
+    func testAMacThatLeavesOutAnotherStripEachTime() {
+        let run = session()
+        run.mac.leavesOut = { $0 >= 48 && $1 == $0 % 4 }
+        run.run(until: 13_000 * Self.ms)
+        XCTAssertEqual(run.allProblems, [])
+        XCTAssertNil(run.failure?.failure)
+        XCTAssertEqual(run.asks, [])
+    }
+
     // MARK: A decoder that is too slow
 
     /// Slower than the stream for good, by a sixth: it has to fall behind, and

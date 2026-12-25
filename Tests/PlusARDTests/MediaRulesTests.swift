@@ -1211,6 +1211,54 @@ final class MediaRulesTests: XCTestCase {
         print("media-sessions: \(asked) requests, \(ended) ended for want of a picture")
     }
 
+    /// Fifteen seconds of a Mac that leaves strips out, one or some of them for
+    /// up to forty pictures, key pictures too. Where nothing is lost, nothing is
+    /// asked for and every picture is shown from the first one on for which
+    /// there are rows. Where something is, all is well three seconds later.
+    func testRandomSessionsOfAMacThatLeavesStripsOut() {
+        MediaFuzzTests.each("cut", share: 30) { random, name in
+            let end = 15 * Self.second
+            var cuts = [(pictures: Range<Int>, places: UInt64)]()
+            for _ in 0..<12 {
+                let first = Int(random.next() % 900)
+                cuts.append((first..<(first + 1 + Int(random.next() % 40)), 1 + random.next() % 15))
+            }
+            let left = cuts
+            // In a row the same strip stays under row 113's number.
+            let isLeftOut: @Sendable (Int, Int) -> Bool = { picture, place in
+                picture < 900 && picture % 50 != 0 && left.contains { $0.pictures.contains(picture) && $0.places >> UInt64(place) & 1 == 1 }
+                    // A picture of which nothing comes at all is none.
+                    && !(0..<4).allSatisfy { place in left.contains { $0.pictures.contains(picture) && $0.places >> UInt64(place) & 1 == 1 } }
+            }
+            let run = session(seed: random.next(), names: true) { mac in
+                mac.film = Film.made(pictures: 300, groups: 3, bytes: 250, keyBytes: 900)
+                mac.pieceBytes = 110
+                mac.goesOn = true
+                mac.leavesOut = isLeftOut
+            }
+            let isLossy = random.next() % 2 == 0
+            let dice = Mutexed(random)
+            if isLossy {
+                run.mayBeMisled = true
+                run.road = Road { _, time in
+                    guard time < MediaRun.begin + end, time > MediaRun.begin + 300 * Self.ms else { return .arrives }
+                    let throwOf = dice.next() % 10_000
+                    return throwOf < 15 ? .lost : throwOf < 300 ? .late(dice.next() % (40 * Self.ms)) : .arrives
+                }
+            } else {
+                run.road = Road { _, _ in dice.next() % 100 < 2 ? .late(dice.next() % (8 * Self.ms)) : .arrives }
+            }
+            run.run(until: end + 3 * Self.second)
+            XCTAssertEqual(run.allProblems, [], name)
+            XCTAssertNil(run.failure?.failure, name)
+            XCTAssertTrue(run.isUpToDate, "\(name): \(run.lastShown?.picture.number ?? -1) of \(run.due.last?.number ?? -1), \(run.requests)")
+            guard !isLossy else { return }
+            XCTAssertEqual(run.requests.count, 0, name)
+            let shown = run.shown.map(\.picture.number)
+            XCTAssertEqual(shown, Array((shown.first ?? 0)...(shown.last ?? 0)), name)
+        }
+    }
+
     // MARK: Nonsense, keys and memory
 
     /// Whatever anybody sends to the two ports changes nothing but a count.

@@ -94,6 +94,8 @@ final class MediaRun {
     /// The strip the decoder had last, as its place in the film, and the
     /// round it was of.
     private var lastStrip: (round: Int, index: Int)?
+    /// The places of which this round has shown rows, or could.
+    private var rows: (round: Int, places: Set<Int>)?
     private var strips = 0
     private var skipsToKeyPicture = false
     /// Where the last strip's picture stands in `mac.pictures`.
@@ -346,7 +348,9 @@ final class MediaRun {
             damaged.append(picture.number)
             return said.append((now + decodingTime, picture, false))
         }
-        if strip.place == 3, leftOut(of: picture).isEmpty { say(picture) }
+        guard strip.place == 3, leftOut(of: picture).isEmpty else { return }
+        rows = (picture.round, [0, 1, 2, 3])
+        say(picture)
     }
 
     private func leftOut(of picture: MediaMac.Sent) -> [Int] {
@@ -361,7 +365,9 @@ final class MediaRun {
         guard !isDecoderGone else { return }
         if let timed { return later += timed.leaveOut(places, of: timeStamp, at: now) }
         guard !skipsToKeyPicture, strips > 0 else { return }
-        say(picture)
+        // Without old rows for the hole nothing is told yet.
+        rows = (picture.round, (rows?.round == picture.round ? rows?.places ?? [] : []).union(Set(0..<4).subtracting(places)))
+        if rows?.places.count == 4 { say(picture) }
     }
 
     private func say(_ picture: MediaMac.Sent) {

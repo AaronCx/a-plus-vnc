@@ -146,6 +146,44 @@ final class StripDecoderTests: XCTestCase {
         XCTAssertEqual(run.told, ["picture 2", "picture 4"])
     }
 
+    /// Another video of the same size can be of another display, and the old
+    /// one's rows have no place in it.
+    func testRowsOfAnotherVideoOfTheSameSize() {
+        let run = StripRun()
+        run.answerAtOnce()
+        run.send(1, key: true)
+        run.decoder.expect(size: RemotePixelSize(width: 128, height: 128))
+        run.pass(milliseconds: 300)
+        run.send(2, [0, 1, 2], key: true)
+        run.leaveOut(2, [3])
+        XCTAssertEqual(run.told, ["picture 1"])
+        run.send(3, [2, 3])
+        run.leaveOut(3, [0, 1])
+        XCTAssertEqual(run.told, ["picture 1", "picture 3"])
+        let (old, new) = (run.pictures[0].strips, run.pictures[1].strips)
+        XCTAssertTrue(new.allSatisfy { strip in !old.contains { $0.pixels === strip.pixels } })
+    }
+
+    /// Before the first picture the Mac leaves another strip out each time. It
+    /// is shown as soon as there is something for every row.
+    func testTheFirstPictureOutOfTwo() {
+        let run = StripRun()
+        run.answerAtOnce()
+        run.send(1, [0, 1, 2], key: true)
+        run.leaveOut(1, [3])
+        run.send(2, [0, 1])
+        run.leaveOut(2, [2, 3])
+        XCTAssertEqual(run.told, [])
+        run.send(3, [1, 3])
+        run.leaveOut(3, [0, 2])
+        XCTAssertEqual(run.told, ["picture 3"])
+        run.send(4, [0])
+        run.leaveOut(4, [1, 2, 3])
+        XCTAssertEqual(run.told, ["picture 3", "picture 4"])
+        let (first, second) = (run.pictures[0].strips, run.pictures[1].strips)
+        XCTAssertEqual((0..<4).map { first[$0].pixels === second[$0].pixels }, [false, true, true, true])
+    }
+
     /// A strip that the decoder refuses is no strip that was left out.
     func testAPictureWithOldRowsAndAnError() {
         let run = StripRun()
