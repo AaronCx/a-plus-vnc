@@ -4,6 +4,12 @@ Changes to the package's public API and behaviour, newest first. Before
 version 1.0 the public API can change with any version, and each change is
 listed here.
 
+## 0.3.1 (2026-12-24)
+
+- `PlusARD`: a request for a key picture that went out in a pause of the line is
+  repeated in time when another pause follows at once. It waited up to two
+  seconds.
+
 ## 0.3.0 (2026-12-24)
 
 - `RemoteCore`: `RemoteVideoPicture.hostTime`, a

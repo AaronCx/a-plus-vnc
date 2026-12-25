@@ -26,7 +26,11 @@ struct KeyPictureRequests {
     private var number: UInt8 = 0
     private var isNumberUsed = false
     /// What the caller knows of both flows. It keeps it up to date.
-    var line: MediaLine { didSet { left = left.map(line.departure) } }
+    var line: MediaLine {
+        // Once only: a silence that begins with the packet that ended the one it
+        // went out in does not hold it back again.
+        didSet { if let last, left == last { left = line.departure(of: last) } }
+    }
 
     init(limits: ARDLimits) {
         self.limits = limits
