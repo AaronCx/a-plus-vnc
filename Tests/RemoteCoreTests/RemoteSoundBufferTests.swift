@@ -568,6 +568,11 @@ final class RemoteSoundBufferTests: XCTestCase {
         let returns = Atomic<Int>(0)
         /// The reader stays away on purpose.
         let isAway = Atomic<Bool>(false)
+        /// The block that was written last when the reader began its last call.
+        /// The writer goes on for 100 more at most. A full buffer lets go of
+        /// what waits and says so, and while the system lets the reader wait
+        /// the writer would run through all its numbers.
+        let seen = Atomic<Int>(0)
         let judge = Mutex(Judge())
         let deadline = Date(timeIntervalSinceNow: 60)
 
@@ -584,7 +589,7 @@ final class RemoteSoundBufferTests: XCTestCase {
     private func play(
         to last: Int, buffer: RemoteSoundBuffer, hall: Hall,
         writing: @escaping @Sendable (_ block: Int, _ size: Int) -> Int,
-        reading: @escaping @Sendable (_ call: Int) -> Void
+        reading: @escaping @Sendable (_ sounding: Int) -> Void
     ) -> Judge {
         let done = expectation(description: "both threads are done")
         done.expectedFulfillmentCount = 2
@@ -595,6 +600,7 @@ final class RemoteSoundBufferTests: XCTestCase {
             while !hall.isOver.load(ordering: .relaxed) {
                 block += 1
                 let size = 1 + block &* 7_919 % 1_500
+                hall.wait { block <= hall.seen.load(ordering: .relaxed) + 100 }
                 // The caller waits here if it wants to, and says how many
                 // numbers to pass over.
                 number += writing(block, size)
@@ -611,21 +617,27 @@ final class RemoteSoundBufferTests: XCTestCase {
         Thread.detachNewThread {
             var judge = Judge()
             var call = 0
+            // The calls that gave sound. A writer that the system lets wait
+            // leaves any number of others.
+            var sounding = 0
             var left = [Float](repeating: 0, count: 1_024)
             var right = left
             while judge.last < last, judge.faults.isEmpty, Date() < hall.deadline {
                 call += 1
-                reading(call)
                 let frames = 1 + call &* 4_801 % 1_024
                 // Before the call: what is cleared while it runs may still
                 // be heard in it.
                 let oldest = hall.oldest.load(ordering: .acquiring)
-                left.withUnsafeMutableBufferPointer { left in
+                hall.seen.store(hall.blocks.load(ordering: .relaxed), ordering: .relaxed)
+                let isSound = left.withUnsafeMutableBufferPointer { left in
                     right.withUnsafeMutableBufferPointer { right in
-                        _ = buffer.read(left: left.baseAddress!, right: right.baseAddress!, frames: frames)
+                        buffer.read(left: left.baseAddress!, right: right.baseAddress!, frames: frames)
                     }
                 }
                 for frame in 0..<frames { judge.hear(left[frame], right[frame], oldest: oldest) }
+                guard isSound else { continue }
+                sounding += 1
+                reading(sounding)
             }
             hall.judge.withLock { $0 = judge }
             hall.isOver.store(true, ordering: .relaxed)
@@ -687,7 +699,7 @@ final class RemoteSoundBufferTests: XCTestCase {
             number.add(passed + size, ordering: .relaxed)
             return passed
         } reading: { call in
-            guard call % 20 == 0 else { return }
+            guard call % 40 == 0 else { return }
             // 80 blocks are twice what there is room for. The writer is still
             // at it when the reader comes back.
             let then = hall.blocks.load(ordering: .relaxed)
@@ -715,11 +727,17 @@ final class RemoteSoundBufferTests: XCTestCase {
         let buffer = RemoteSoundBuffer()
         let isOver = Atomic<Bool>(false)
         let blocks = Atomic<Int>(0)
+        let heard = Atomic<Int>(0)
         let done = expectation(description: "both threads are done")
         done.expectedFulfillmentCount = 2
         Thread.detachNewThread {
             let block = [Float](repeating: 0.5, count: 2 * 960)
-            for number in 1...40_000 {
+            let deadline = Date(timeIntervalSinceNow: 60)
+            var number = 0
+            // On a busy machine the reader may get little done in the time of
+            // so many blocks.
+            while number < 40_000 || heard.load(ordering: .relaxed) <= 100 && Date() < deadline {
+                number += 1
                 block.withUnsafeBufferPointer { buffer.write($0) }
                 // Relaxed, or it would be this that puts the two in order.
                 blocks.store(number, ordering: .relaxed)
@@ -731,11 +749,12 @@ final class RemoteSoundBufferTests: XCTestCase {
             let frames = Self.firstTarget
             var left = [Float](repeating: 0, count: frames)
             var right = left
-            var heard = 0
             left.withUnsafeMutableBufferPointer { left in
                 right.withUnsafeMutableBufferPointer { right in
                     while !isOver.load(ordering: .relaxed) {
-                        if buffer.read(left: left.baseAddress!, right: right.baseAddress!, frames: frames) { heard += 1 }
+                        if buffer.read(left: left.baseAddress!, right: right.baseAddress!, frames: frames) {
+                            heard.add(1, ordering: .relaxed)
+                        }
                         // More than may wait, so it goes on with the newest,
                         // and less than there is room for.
                         let then = blocks.load(ordering: .relaxed)
@@ -743,7 +762,7 @@ final class RemoteSoundBufferTests: XCTestCase {
                     }
                 }
             }
-            XCTAssertGreaterThan(heard, 100)
+            XCTAssertGreaterThan(heard.load(ordering: .relaxed), 100)
             XCTAssertTrue((left + right).allSatisfy { (0...0.5).contains($0) })
             done.fulfill()
         }
