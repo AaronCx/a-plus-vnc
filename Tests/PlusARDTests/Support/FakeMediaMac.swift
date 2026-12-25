@@ -170,8 +170,12 @@ struct MediaMac {
     var isSilent: @Sendable (UInt64) -> Bool = { _ in false }
     /// Strips that it leaves out, by the number of their picture and their
     /// place: the sequence numbers go on as if they had never been, and nothing
-    /// behind them needs them (24.2, 33.18).
+    /// behind them needs them (24.2, 33.18). The first strip of a key picture is
+    /// always sent, because all that follows builds on it.
     var leavesOut: @Sendable (Int, Int) -> Bool = { _, _ in false }
+    func leavesOut(_ number: Int, _ place: Int, inFilm picture: Int) -> Bool {
+        (place > 0 || !film.groups.contains { $0.lowerBound == picture }) && leavesOut(number, place)
+    }
     var leftOutTakesNumber = false
     /// How long after request number so and so the key picture comes, in
     /// nanoseconds; nil for never.
@@ -367,7 +371,7 @@ struct MediaMac {
     /// type 48, the unit whole or in pieces of type 49, the decoding number in
     /// all of them, the marker on the last.
     private mutating func strip(_ units: [[UInt8]], _ place: Int, _ sent: Sent) -> [Datagram] {
-        if leavesOut(sent.number, place) {
+        if leavesOut(sent.number, place, inFilm: sent.picture) {
             if leftOutTakesNumber { number &+= 1 }
             return []
         }
