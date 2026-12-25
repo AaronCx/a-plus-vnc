@@ -168,9 +168,9 @@ struct MediaMac {
     var standsStill: @Sendable (UInt64) -> Bool = { _ in false }
     /// Nothing at all leaves at this time.
     var isSilent: @Sendable (UInt64) -> Bool = { _ in false }
-    /// Strips that it encodes and does not send, by the number of their picture
-    /// and their place: the sequence numbers go on as if they had never been
-    /// (33.17). Whether such a strip takes its decoding number is not known.
+    /// Strips that it leaves out, by the number of their picture and their
+    /// place: the sequence numbers go on as if they had never been, and nothing
+    /// behind them needs them (24.2, 33.18).
     var leavesOut: @Sendable (Int, Int) -> Bool = { _, _ in false }
     var leftOutTakesNumber = false
     /// How long after request number so and so the key picture comes, in

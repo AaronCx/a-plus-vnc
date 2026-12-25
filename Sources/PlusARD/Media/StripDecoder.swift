@@ -72,10 +72,6 @@ actor StripDecoder {
         case noFormat
         /// A new session is due, and the last one is too young (25.4).
         case sessionPause
-        /// The next picture has begun, and one of this picture's strips
-        /// never came. A reason to ask for a key picture, and never one to end
-        /// video.
-        case incomplete
         /// Strips came faster than they were decoded (row 69).
         case fellBehind
         /// The system decoded strips and did not hand them out (25.4). Never
@@ -113,9 +109,9 @@ actor StripDecoder {
         /// How many of those are still inside.
         var inside = 0
         var pixels: [Int: CVPixelBuffer] = [:]
-        /// The decoder fell behind, and goes on at a key picture that comes
-        /// after this one: what it lacks is no loss.
-        var isPassedOver = false
+        /// The places that the Mac left out, once it is known: nothing else is
+        /// to come.
+        var leftOut: Set<Int> = []
     }
 
     /// A strip that waits for the decoder.
@@ -125,6 +121,8 @@ actor StripDecoder {
         let newSize: RemotePixelSize?
         /// When it began to wait, on the clock of `stripTime`.
         let since: UInt64
+        /// It is the last strip of its picture, and these places were left out.
+        var leftOut: Set<Int> = []
     }
 
     /// How strips of the current format make up a picture.
@@ -182,6 +180,9 @@ actor StripDecoder {
     private var troubleSince: UInt64?
     /// No whole picture of this size has come yet.
     private var isBeginning = true
+    /// The strips of the picture told last, by their places: the old rows for
+    /// what the Mac leaves out of the next.
+    private var shown: (shape: Shape, pixels: [Int: CVPixelBuffer])?
     private var isOver = false
 
     /// `size`: the size of the video in pixels, which is the display's logical
@@ -206,6 +207,13 @@ actor StripDecoder {
     /// The next strip in decoding order.
     nonisolated func decode(_ strip: Strip) {
         queue.async { self.assumeIsolated { $0.take(strip) } }
+    }
+
+    /// No more strips follow of the picture that was given last, because the
+    /// Mac left these out (24.2). Its rows there are those of the picture before
+    /// it. Without this call a picture that lacks a strip is not told.
+    nonisolated func leaveOut(_ places: [Int], of timeStamp: UInt32) {
+        queue.async { self.assumeIsolated { $0.take(leftOut: Set(places), of: timeStamp) } }
     }
 
     /// The video gets another size, as in `init`. It holds from the next
@@ -261,6 +269,17 @@ actor StripDecoder {
         if tooMuchWaits { catchUp() }
     }
 
+    private func take(leftOut places: Set<Int>, of timeStamp: UInt32) {
+        guard !isOver else { return }
+        if let last = waiting.indices.last {
+            if waiting[last].strip.timeStamp == timeStamp { waiting[last].leftOut = places }
+        } else if let last = pictures.indices.last, pictures[last].timeStamp == timeStamp {
+            pictures[last].leftOut = places
+            // Its last strip may be out already.
+            tellIfComplete(last)
+        }
+    }
+
     /// Whether every strip that came has been dealt with.
     var isEmpty: Bool { waiting.isEmpty && inside == 0 }
     /// How many pictures are not whole yet.
@@ -298,7 +317,6 @@ actor StripDecoder {
         waiting.prefix(count).forEach(reach)
         waiting.removeFirst(count)
         waitingBytes = waiting.reduce(0) { $0 + $1.strip.byteCount }
-        for index in pictures.indices { pictures[index].isPassedOver = true }
     }
 
     private func pump() {
@@ -306,7 +324,7 @@ actor StripDecoder {
             let next = waiting.removeFirst()
             waitingBytes -= next.strip.byteCount
             reach(next)
-            give(next.strip)
+            give(next.strip, leftOut: next.leftOut)
         }
     }
 
@@ -323,7 +341,7 @@ actor StripDecoder {
 
     // MARK: Into the decoder
 
-    private func give(_ strip: Strip) {
+    private func give(_ strip: Strip, leftOut: Set<Int>) {
         // A unit without a whole header has no type and is no unit.
         let units = strip.units.filter { $0.count >= 2 && !ParameterSets.types.contains(Self.type(of: $0)) }
         guard !units.isEmpty else { return }
@@ -333,6 +351,7 @@ actor StripDecoder {
         guard (0..<shape.count).contains(strip.place) else { return trouble(.unfitting, of: strip.timeStamp) }
 
         let number = open(strip, shape)
+        if !leftOut.isEmpty { pictures[pictures.count - 1].leftOut = leftOut }
         let session = session
         let (place, timeStamp) = (strip.place, strip.timeStamp)
         inside += 1
@@ -406,14 +425,7 @@ actor StripDecoder {
         if let index = pictures.firstIndex(where: { $0.number == number }) {
             pictures[index].inside -= 1
             if case .pixels(let pixels) = result { pictures[index].pixels[place] = pixels }
-            if pictures[index].pixels.count == pictures[index].shape.count {
-                let whole = pictures[index]
-                // What is older would come too late now.
-                pictures.removeFirst(index + 1)
-                deliver(whole)
-            } else {
-                letGoOlder(than: number)
-            }
+            if !tellIfComplete(index) { letGoOlder(than: number) }
         }
         switch result {
         case .pixels: break
@@ -425,18 +437,30 @@ actor StripDecoder {
         pump()
     }
 
-    /// An older picture with nothing inside will not get whole any more.
-    private func letGoOlder(than number: Int) {
-        let older = pictures.filter { $0.number < number && $0.inside == 0 }
-        guard !older.isEmpty else { return }
-        pictures.removeAll { $0.number < number && $0.inside == 0 }
-        // For a strip that came and failed, the decoder's error is told; one
-        // that was withheld is no trouble by itself. And one that never came is
-        // none of row 68's: nothing here could not be read. How long a network
-        // may lose them the receiver says.
-        if let last = older.last(where: { $0.given.count < $0.shape.count && !$0.isPassedOver }) {
-            say(.needsKeyPicture(.incomplete, of: last.timeStamp))
+    /// Tells a picture that has all its strips, or all that the Mac sent.
+    @discardableResult
+    private func tellIfComplete(_ index: Int) -> Bool {
+        var picture = pictures[index]
+        guard picture.pixels.count + picture.leftOut.count == picture.shape.count else { return false }
+        // What is older would come too late now.
+        pictures.removeFirst(index + 1)
+        for place in picture.leftOut {
+            // Right behind the start or a new size there are no old rows. The
+            // picture on the screen stays then.
+            guard let shown, shown.shape == picture.shape else { return true }
+            picture.pixels[place] = shown.pixels[place]
         }
+        deliver(picture)
+        return true
+    }
+
+    /// An older picture with nothing inside will not get whole any more.
+    /// Nothing is told of it. For a strip that came and failed, the decoder's
+    /// error is; one that was withheld is no trouble by itself. And whether one
+    /// that never came was lost, or the Mac left it out, only the receiver
+    /// knows, which sees the packets (24.2).
+    private func letGoOlder(than number: Int) {
+        pictures.removeAll { $0.number < number && $0.inside == 0 }
     }
 
     private func deliver(_ whole: OpenPicture) {
@@ -455,6 +479,7 @@ actor StripDecoder {
         troubleSince = nil
         isBeginning = false
         unavailable = 0
+        shown = (shape, whole.pixels)
         say(.picture(picture))
     }
 
@@ -531,6 +556,7 @@ actor StripDecoder {
         isOver = true
         waiting = []
         pictures = []
+        shown = nil
         lane.end()
     }
 

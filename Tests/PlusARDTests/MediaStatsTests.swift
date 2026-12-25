@@ -63,7 +63,9 @@ final class MediaStatsTests: XCTestCase {
               isLost: { picture, place, _, _ in picture == 48 && place == 3 })
         asked([.streamEndMissing: 1], lost: 1...99, "the last picture", standsStill: true,
               isLost: { picture, _, _, _ in picture == 48 })
-        asked([.partLeftOut: 1], lost: 0...0, "a strip that was not sent", { $0.leavesOut = { $0 == 48 && $1 == 3 } })
+        asked([:], lost: 0...0, "a strip that was not sent", { $0.leavesOut = { $0 == 48 && $1 == 3 } })
+        // Row 113: for a second, until the key picture that is asked for.
+        asked([.partLeftOut: 1], lost: 0...0, "strips that were not sent", { $0.leavesOut = { (48...110).contains($0) && $1 == 3 } })
         asked([.decoderRefused: 1], lost: 0...0, "the decoder", plan: { run in
             run.at(1_010 * MediaRun.ms) { $0.trouble(.decoder(-12909), about: $0.lastGiven) }
         })

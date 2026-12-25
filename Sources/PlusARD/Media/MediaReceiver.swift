@@ -354,6 +354,7 @@ actor MediaReceiver {
             case .send(let packet, let channel): _ = flows.withLock { $0?[channel].send(packet) }
             case .expect(let size): expect(size)
             case .decode(let strip): decoder?.decode(strip)
+            case .leftOut(let places, let timeStamp): decoder?.leaveOut(places, of: timeStamp)
             case .sound(let packet, let round, let arrival):
                 // Off: counted, as always, and that is all.
                 if outlet.isOn { soundTrack().take(packet, round: round, arrival: arrival) }

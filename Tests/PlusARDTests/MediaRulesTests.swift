@@ -313,6 +313,7 @@ final class MediaRulesTests: XCTestCase {
             guard case .strip(_, 1, _, _, _) = datagram.label else { return .arrives }
             return time > MediaRun.begin + 980 * Self.ms ? .lost : .arrives
         }
+        run.mayBeMisled = true
         let (time, reason) = try XCTUnwrap(failure(run))
         XCTAssertEqual(reason, .stopped)
         XCTAssertEqual(run.requests.count, 15)
@@ -326,6 +327,7 @@ final class MediaRulesTests: XCTestCase {
             mac.answers = { $0 == 13 ? 40 * Self.ms : nil }
         }
         late.road = run.road
+        late.mayBeMisled = true
         late.road.fate = { datagram, time in
             guard case .strip(_, let place, let piece, _, let isKey) = datagram.label else { return .arrives }
             return time > MediaRun.begin + 980 * Self.ms && (isKey ? place == 0 && piece == 1 : place == 1) ? .lost : .arrives
@@ -782,6 +784,7 @@ final class MediaRulesTests: XCTestCase {
             guard case .strip(_, 3, _, _, _) = datagram.label else { return .arrives }
             return time > MediaRun.begin + 1_980 * Self.ms && time < MediaRun.begin + 2_001 * Self.ms ? .lost : .arrives
         }
+        run.mayBeMisled = true
         run.decoding = { picture, _ in picture.isKey && picture.number > 0 && picture.number < 110 ? .fails : .decodes }
         run.run(until: 6 * Self.second)
         check(run)

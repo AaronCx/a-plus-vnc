@@ -76,20 +76,95 @@ final class StripDecoderTests: XCTestCase {
     }
 
     /// While a strip is missing the last whole picture stays: the one with
-    /// the hole is not shown, and the next whole one follows.
+    /// the hole is not shown, and the next whole one follows. Whether the
+    /// strip was lost is for the receiver to say.
     func testAPictureWithAHoleIsNotShown() {
         let run = StripRun()
         run.answerAtOnce()
         run.send(1, key: true)
         run.send(2, [0, 1, 3])
         run.send(3)
-        XCTAssertEqual(run.told, ["picture 1", "key incomplete", "picture 3"])
+        XCTAssertEqual(run.told, ["picture 1", "picture 3"])
+    }
+
+    /// The Mac left strips out, and the receiver says so: the picture is told
+    /// with the old rows there, whether its strips are out of the decoder by
+    /// then or not. The old rows are those of the picture told before, which may
+    /// have had older ones itself.
+    func testAPictureWithOldRows() throws {
+        for isSlow in [false, true] {
+            let run = StripRun()
+            var made: [UInt8: CVPixelBuffer] = [:]
+            func finish() {
+                run.settle()
+                while run.script.inside > 0 {
+                    run.script.finish(0) { given in
+                        let result = ScriptedDecoder.pixels(given)
+                        if case .pixels(let pixels) = result { made[given.tag] = pixels }
+                        return result
+                    }
+                    run.settle()
+                }
+            }
+            let rounds: [(places: [Int], leftOut: [Int])] = [
+                ([0, 1, 2, 3], []), ([0, 1, 3], [2]), ([0, 1], [2, 3]), ([0, 1, 2, 3], []),
+            ]
+            for (picture, round) in zip(1..., rounds) {
+                run.send(picture, round.places, key: picture == 1)
+                if !isSlow { finish() }
+                if !round.leftOut.isEmpty { run.leaveOut(picture, round.leftOut) }
+            }
+            finish()
+            XCTAssertEqual(run.told, (1...4).map { "picture \($0)" })
+            // By place, the picture that its rows are of.
+            let sources = [[1, 1, 1, 1], [2, 2, 1, 2], [3, 3, 1, 2], [4, 4, 4, 4]]
+            for (picture, sources) in zip(run.pictures, sources) {
+                XCTAssertEqual(picture.strips.count, 4)
+                for (place, source) in sources.enumerated() {
+                    XCTAssertTrue(picture.strips[place].pixels === made[StripRun.tag(source, place)],
+                                  "picture \(picture.timeStamp), place \(place)")
+                }
+            }
+        }
+    }
+
+    /// Right at the start there are no old rows, and none that fit behind a new
+    /// size.
+    func testNoOldRowsToShow() {
+        let run = StripRun()
+        run.answerAtOnce()
+        run.send(1, [0, 1, 2], key: true)
+        run.leaveOut(1, [3])
+        XCTAssertEqual(run.told, [])
+        run.send(2)
+        run.decoder.expect(size: RemotePixelSize(width: 128, height: 192))
+        run.pass(milliseconds: 300)
+        run.send(3, [0, 1, 2], key: true, sets: CarriedStrips.tall.sets)
+        run.leaveOut(3, [3])
+        XCTAssertEqual(run.told, ["picture 2"])
+        run.send(4)
+        XCTAssertEqual(run.told, ["picture 2", "picture 4"])
+    }
+
+    /// A strip that the decoder refuses is no strip that was left out.
+    func testAPictureWithOldRowsAndAnError() {
+        let run = StripRun()
+        run.answerAtOnce { $0.tag == StripRun.tag(2, 1) ? .failed(-12909) : ScriptedDecoder.pixels($0) }
+        run.send(1, key: true)
+        run.send(2, [0, 1, 2])
+        run.leaveOut(2, [3])
+        // Nor is one meant that belongs to another picture.
+        run.leaveOut(7, [3])
+        run.send(3, [0, 1, 2])
+        run.leaveOut(2, [3])
+        run.send(4)
+        XCTAssertEqual(run.told, ["picture 1", "key decoder(-12909)", "picture 4"])
     }
 
     /// A strip that never came cannot be called unreadable: how long that may
     /// go on is the receiver's to say, which knows the packets (row 68).
-    /// Nothing piles up here meanwhile, and a key picture is asked for with
-    /// each. Nor does it add to the time of a strip that did fail.
+    /// Nothing piles up here meanwhile. Nor does it add to the time of a strip
+    /// that did fail.
     func testPicturesWithAHoleAreNotUnreadable() {
         for hasError in [false, true] {
             let run = StripRun()
@@ -101,9 +176,7 @@ final class StripDecoderTests: XCTestCase {
                 XCTAssertLessThanOrEqual(run.decoder.queue.sync { run.decoder.assumeIsolated { $0.openPictures } }, 1)
             }
             run.send(61, key: true)
-            // The hole of picture 2 shows when picture 3 comes.
-            XCTAssertEqual(run.told, ["picture 1"] + (hasError ? ["key decoder(-12909)"] : [])
-                + Array(repeating: "key incomplete", count: 59) + ["picture 61"])
+            XCTAssertEqual(run.told, ["picture 1"] + (hasError ? ["key decoder(-12909)"] : []) + ["picture 61"])
         }
     }
 
@@ -133,7 +206,7 @@ final class StripDecoderTests: XCTestCase {
         run.send(1)
         run.send(2, [0, 1])
         run.send(2)
-        XCTAssertEqual(run.told, ["picture 1", "picture 1", "key incomplete", "picture 2"])
+        XCTAssertEqual(run.told, ["picture 1", "picture 1", "picture 2"])
     }
 
     // MARK: Strips and the picture's size (24.2, 24.3)
@@ -668,7 +741,7 @@ final class StripDecoderTests: XCTestCase {
         run.send(2, [0, 1])
         run.send(2, [2, 3], key: true, sets: CarriedStrips.tall.sets)
         run.send(3)
-        XCTAssertEqual(run.told, ["picture 1", "key incomplete", "key incomplete", "picture 3"])
+        XCTAssertEqual(run.told, ["picture 1", "picture 3"])
     }
 
     /// The same strips can show another number of rows.

@@ -6,6 +6,16 @@ listed here.
 
 ## 0.3.1 (2026-12-24)
 
+- `PlusARD`: when a Mac leaves out strips of a picture, as it does when much
+  changes at once, the client shows the picture with the old rows there and goes
+  on. Before, it took that for a loss: it showed nothing until a key picture had
+  come, and that many times larger picture could bring the next strips left out.
+  0.3.0 said that nothing behind such a strip can be decoded. That was wrong
+  (`docs/protocol/ard.md` 24.2 and 33.18). Lost packets are asked for as before.
+- `RemoteCore`: `RemoteVideoStats.picturesCut` counts those pictures. The new
+  parameter of the initialiser is 0 by default.
+  `RemoteVideoStats.KeyPictureReason.partLeftOut` now means that parts were left
+  out for a second.
 - `PlusARD`: a request for a key picture that went out in a pause of the line is
   repeated in time when another pause follows at once. It waited up to two
   seconds.

@@ -67,8 +67,9 @@ public struct RemoteVideoStats: Sendable, Equatable {
         /// The host says that it sent more than what came: the last packets
         /// before the screen stood still.
         case streamEndMissing
-        /// A part of a picture never came, and no packet is missing: the host
-        /// did not send it.
+        /// Parts of pictures never came, and it is not known that packets are
+        /// missing: the host has left them out for too long. A picture that it
+        /// cuts now and then is in `picturesCut`, and nothing is asked for.
         case partLeftOut
         /// More waited for the decoder than it could get done.
         case decoderFellBehind
@@ -91,6 +92,11 @@ public struct RemoteVideoStats: Sendable, Equatable {
     /// Key pictures that came, asked for or not.
     public var keyPicturesReceived: Int
 
+    /// Pictures of which the host left out a part, as it does when much
+    /// changes at once. The rows of that part stay as they are until the host
+    /// sends new ones, and nothing is asked for.
+    public var picturesCut: Int
+
     /// How unevenly the picture's packets arrive, as RFC 3550 counts it: the
     /// running mean of how much the distance of two packets on arrival differs
     /// from the distance of their time stamps. In milliseconds.
@@ -106,12 +112,14 @@ public struct RemoteVideoStats: Sendable, Equatable {
         packetsLost: Int,
         keyPicturesRequested: [KeyPictureReason: Int],
         keyPicturesReceived: Int,
+        picturesCut: Int = 0,
         jitterMilliseconds: Double,
         longestSilenceMilliseconds: Double
     ) {
         self.packetsLost = packetsLost
         self.keyPicturesRequested = keyPicturesRequested
         self.keyPicturesReceived = keyPicturesReceived
+        self.picturesCut = picturesCut
         self.jitterMilliseconds = jitterMilliseconds
         self.longestSilenceMilliseconds = longestSilenceMilliseconds
     }
