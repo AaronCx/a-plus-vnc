@@ -5852,17 +5852,19 @@ Performance session]
 The units of all four sources go to one decoder, in the order of their
 decoding numbers. (seen) [write-up, sections 10.6 and 10.7]
 
-A missing packet is found from the sequence numbers of its source, never from
-a hole in the decoding numbers, because no source says that these rise by one
-per unit. [our choice; inferred] In the recording they rose by one for each
-strip (section 23.2), so a hole there does mean a strip that is missing. The
-client stays with the sequence numbers all the same. They say it sooner when the
-source goes on, and later when it falls silent: then a strip that was lost whole
-looks like one that the Mac left out (section 24.2) until the source speaks
-again, up to 520 milliseconds, and when a key picture came in between, one more
-is asked for that nobody needed. [own capture, 2026-12-22, Apple's viewer in a
-High Performance session; own observation, 2026-12-24, our own bench program;
-our choice]
+A missing packet is found from the sequence numbers of its source, never from a
+hole in the decoding numbers, because no source says that these rise by one per
+unit. [our choice; inferred] In the recording they rose by one for each strip
+(section 23.2), so a hole there does mean a strip that is missing. The client
+stays with the sequence numbers all the same. A loss inside a strip shows in
+them alone. A strip that was lost whole would show sooner in the decoding
+numbers, with the next strip of any source; in the sequence numbers it shows
+when its own source goes on, a picture later. When the Mac leaves that strip out
+of the next pictures, that is up to 520 milliseconds later, and until then it
+looks like one that was left out too (section 24.2); and when a key picture came
+in between, one more is asked for that nobody needed. [own capture, 2026-12-22,
+Apple's viewer in a High Performance session; own observation, 2026-12-24, our
+own bench program; our choice]
 
 Apple's decoder wants all units of one picture together (section 25.3), and to
 the decoder each strip is a picture. How the end of one is marked is not in
@@ -6131,11 +6133,12 @@ What the client does, by the packets alone: [our choice]
   which only its lower half gets nothing new.
 - When the same strip was left out of more than 60 pictures in a row, a key
   picture is asked for all the same, because those rows have been old for a
-  second, and again after each 61 more. Nothing is lost, so everything else is
-  shown meanwhile. But a picture with such rows does not count as one that can
-  be shown (section 32, row 68): when the Mac leaves out the same strip for ten
-  seconds behind the first request, also of the key pictures, video ends. When
-  it is another strip each time, no row gets old, and that may go on.
+  second at 60 pictures a second, and again after each 61 more. Nothing is lost,
+  so everything else is shown meanwhile. But a picture with such rows does not
+  count as one that can be shown (section 32, row 68): when the Mac leaves out
+  the same strip for ten seconds behind the first request, also of the key
+  pictures, video ends. When it is another strip each time, no row gets old, and
+  that may go on.
 - Old rows are of the same video only. Behind the start and behind a new offer,
   also one of the same size (section 27), the strips of cut pictures are kept
   until there is one for every row, and then the first picture is shown.
@@ -9433,6 +9436,13 @@ The Mac's log of the same time counts 39.9, 66.4 and 68.2 dropped strips in the
 first seconds, at 7 Mbit/s of 21 in the first of them, so it is not simply the
 bit rate that is used up. Why it leaves strips out is not known. [own
 observation, 2026-12-24, a Mac's own system log]
+
+**The client by the new rule** ran three more sessions with that Mac later that
+evening, 5 to 11 seconds of video each: 86 cut pictures, all of them shown, and
+no error of the decoder. In the two without a missing packet nothing was asked
+for; the third lost 447 packets and asked once. The rule before, in a session
+between them without a missing packet, asked 9 times in 11 seconds and showed
+407 of some 470 pictures. [own observation, 2026-12-24, our own Swift client]
 
 **In use** a Mac leaves out whole pictures too. In a session of 299 seconds with
 a phone, in which a person went through several windows, 493 strips were dropped

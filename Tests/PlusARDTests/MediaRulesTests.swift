@@ -775,6 +775,28 @@ final class MediaRulesTests: XCTestCase {
         XCTAssertTrue(run.isUpToDate)
     }
 
+    /// Rows that the Mac has left out for too long are no loss (row 113). The
+    /// decoder's word counts while a key picture is asked for because of them:
+    /// that request is lost here, and the rows come back by themselves.
+    func testTroubleWhileOldRowsAreAskedFor() {
+        let run = session()
+        run.mac.leavesOut = { (48...112).contains($0) && $1 == 2 }
+        run.back = Road { _, time in time < MediaRun.begin + 2_100 * Self.ms ? .lost : .arrives }
+        // Picture 108 is the 61st. It leaves at 2,000 ms, and what it lacks is
+        // known when the next one is here.
+        run.at(2_040 * Self.ms) { run in
+            XCTAssertEqual(run.rules.counts.keyPicturesAsked, 1)
+            run.trouble(about: 109)
+        }
+        run.run(until: 5 * Self.second)
+        XCTAssertEqual(run.allProblems, [])
+        XCTAssertNil(run.failure?.failure)
+        XCTAssertEqual(run.requests.count, 1, "of two that were sent")
+        XCTAssertTrue(run.isUpToDate)
+        let next = run.shown.first { $0.time > MediaRun.begin + 2_040 * Self.ms }
+        XCTAssertEqual(next?.picture.isKey, true, "nothing is shown from the trouble on")
+    }
+
     /// But when it is about the key picture itself, another one is needed.
     func testAKeyPictureThatFailsIsAskedForAgain() {
         let run = session { mac in
