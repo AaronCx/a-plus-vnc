@@ -339,13 +339,13 @@ final class MediaRun {
         if isKey { lastKey = picture.number }
         // The last one in front of it that the Mac did not leave out.
         var needed = index - 1
-        while needed > 0, mac.leavesOut(picture.number - picture.picture + needed / 4, needed % 4) { needed -= 1 }
+        while needed > 0, mac.leavesOut(picture.number - picture.picture + needed / 4, needed % 4, inFilm: needed / 4) { needed -= 1 }
         if !isKey, lastStrip?.round != picture.round || lastStrip?.index != needed {
             // Strips in this film and those of the whole run.
             let offset = 4 * (picture.number - picture.picture)
             let after = lastStrip?.round == picture.round ? lastStrip!.index + 1 : 0
             guard mayBeMisled, after <= needed, (after...needed).contains(where: {
-                !began.contains(offset + $0) && !mac.leavesOut((offset + $0) / 4, $0 % 4)
+                !began.contains(offset + $0) && !mac.leavesOut((offset + $0) / 4, $0 % 4, inFilm: $0 / 4)
             }) else { return problem("a strip without the one it depends on") }
             if strips > 0 { said.append((now + decodingTime, picture, false)) }
             strips = -1_000
@@ -369,7 +369,7 @@ final class MediaRun {
     }
 
     private func leftOut(of picture: MediaMac.Sent) -> [Int] {
-        (0..<4).filter { mac.leavesOut(picture.number, $0) }
+        (0..<4).filter { mac.leavesOut(picture.number, $0, inFilm: picture.picture) }
     }
 
     private func leaveOut(_ places: [Int], of timeStamp: UInt32) {
