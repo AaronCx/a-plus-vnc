@@ -742,8 +742,9 @@ struct MediaRules {
     /// picture with this time stamp.
     mutating func decoderIsInTrouble(_ trouble: StripDecoder.Trouble, about timeStamp: UInt32, at now: UInt64) {
         // For a loss that is known one is asked for anyway, and what is
-        // wrong behind the next one is said again.
-        guard !isOver, !isChainBroken, rounds.last?.assembler.needsKeyPicture == false else { return }
+        // wrong behind the next one is said again. Rows that are only old
+        // (row 113) are no loss, and the request for them may come to nothing.
+        guard !isOver, !isChainBroken, rounds.last?.assembler.followsKnownLoss == false else { return }
         advance(to: now)
         // It speaks of a strip that it was given some time ago. If a key strip
         // has been given to it since, or a later picture has come out whole,

@@ -191,13 +191,16 @@ struct PictureAssembler {
 
     // MARK: What the caller asks
 
-    /// Whether a loss is known that no key picture behind it has made good.
-    /// It stays true until one is here, so whoever asks for one asks again
-    /// as long as it is.
-    var needsKeyPicture: Bool {
-        var isNeeded = followsLoss || needsRows
-        for picture in pictures { isNeeded = picture.isBroken || isNeeded && !picture.hasKey }
-        return isNeeded || sources.contains {
+    /// Whether a loss is known that no key picture behind it has made good, or
+    /// rows are too old. It stays true until one is here, so whoever asks for
+    /// one asks again as long as it is.
+    var needsKeyPicture: Bool { followsKnownLoss || needsRows && !pictures.contains(where: \.hasKey) }
+
+    /// The first of the two: nothing can be shown until a key picture is here.
+    var followsKnownLoss: Bool {
+        var isLost = followsLoss
+        for picture in pictures { isLost = picture.isBroken || isLost && !picture.hasKey }
+        return isLost || sources.contains {
             ($0.isAstray || $0.next == .behindHole && place($0.id) != nil) && !isAwaited($0.id)
         }
     }
