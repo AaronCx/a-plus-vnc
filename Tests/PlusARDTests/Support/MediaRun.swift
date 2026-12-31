@@ -408,7 +408,8 @@ final class MediaRun {
             problem("strip \(strip.place) of picture \(picture.number) without \(missing)")
         }
         if keepsRecords { decoded.append((strip.timeStamp, strip.hostTime)) }
-        guard !isDecoderGone else { return }
+        // It says nothing any more, so nobody can tell that it has not got this one.
+        guard !isDecoderGone else { whole.insert(offset + index); return }
         if let timed {
             whole.insert(offset + index)
             return later += timed.decode(strip, index, at: now)

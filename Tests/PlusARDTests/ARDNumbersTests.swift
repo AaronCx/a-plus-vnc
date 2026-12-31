@@ -74,6 +74,12 @@ final class ARDNumbersTests: XCTestCase {
         XCTAssertEqual(limits.mediaRoundsPerMinute, 10)
         XCTAssertEqual(limits.videoReturnPause, 2_000_000_000)
         XCTAssertEqual(limits.videoThatWorked, 60_000_000_000)
+        XCTAssertEqual(limits.lowPictureBits, 8_000_000)
+        XCTAssertEqual(limits.crowdedSecondPackets, 100)
+        XCTAssertEqual(limits.crowdedSeconds, 2)
+        XCTAssertEqual(limits.crowdedSecondsWatched, 30)
+        XCTAssertEqual(limits.rateSecondsToSettle, 2)
+        XCTAssertEqual(limits.stripHeadBytes, 256)
     }
 
     /// 20.1, 21.1 and 29.5: what stands in front of the list that goes out with
