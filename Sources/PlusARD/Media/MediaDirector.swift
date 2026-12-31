@@ -46,6 +46,10 @@ final class SessionMemory: Sendable {
         var choice = Choice.none
         /// The size the owner asked for last, in pixels.
         var displaySize: RemotePixelSize?
+        /// The lower limit of the picture has been asked for, because the network
+        /// lost too much, and the Mac has not refused it: every offer has it from
+        /// then on (26.4).
+        var isRateLow = false
     }
 
     private let content: Mutex<Content>
@@ -82,6 +86,8 @@ final class MediaDirector {
         case firstPacket
         /// The first picture of a round, on its way to the sink.
         case firstPicture
+        /// The Mac has taken the offer for the lower limit.
+        case rateLowered
         case stats(RemoteVideoStats)
         case soundFailed(SoundTrack.Failure)
         case failed(MediaReceiver.Failure)
@@ -109,7 +115,12 @@ final class MediaDirector {
         case waking
     }
 
-    private let proposals: MediaProposals?
+    /// The two of this connection, and the same with the picture's lower limit:
+    /// nil for those from outside, which cannot be limited.
+    private let usual: MediaProposals?
+    private let lower: MediaProposals?
+    /// Every offer has these.
+    private var proposals: MediaProposals? { isRateLow ? lower : usual }
     private let tools: MediaTools
     private let limits: ARDLimits
     private let rfbLimits: RFBLimits
@@ -146,15 +157,28 @@ final class MediaDirector {
     private var waitsForOffer = false
     /// It could not be decoded.
     private var isSoundOver = false
+    private var rate: PictureRate
+    /// Every offer has the picture's lower limit.
+    private var isRateLow: Bool
+    /// The one that was made for it is out, and nothing has decided it.
+    private var isRateOffered = false
+    /// Its number among the offers, as long as the Mac has not answered it: the
+    /// next answer is to that one, whatever else has been offered since.
+    private var rateAnswerDue: Int?
+    /// Its picture has come, so the limit is in force.
+    private var isRateTaken = false
 
     init(proposals: MediaProposals?, tools: MediaTools, memory: SessionMemory, sound: SoundOutlet = SoundOutlet(),
          limits: ARDLimits, rfbLimits: RFBLimits) {
-        self.proposals = proposals
         self.tools = tools
         self.memory = memory
         self.sound = sound
         self.limits = limits
         self.rfbLimits = rfbLimits
+        usual = proposals
+        lower = proposals?.limited(to: limits.lowPictureBits)
+        isRateLow = memory.now.isRateLow && lower != nil
+        rate = PictureRate(limits: limits, isLow: isRateLow)
     }
 
     /// Video has the screen.
@@ -250,6 +274,8 @@ final class MediaDirector {
             // on its way to the screen.
             screen.show(picture)
             if isFirst { tell(News.firstPicture) }
+        case .rateLowered:
+            tell(News.rateLowered)
         case .stats(let stats):
             tell(News.stats(stats))
         case .soundFailed(let failure):
@@ -271,7 +297,10 @@ final class MediaDirector {
         // First the bytes: the receiver wipes the keys they are made of.
         let message = SecretBytes(offer.message())
         let names = proposals.names.map { names in PerChannel { $0 == .picture ? names.picture : names.sound } }
-        receiver.begin(MediaReceiver.Round(keys: offer.keys, size: size, names: names))
+        receiver.begin(MediaReceiver.Round(keys: offer.keys, size: size, names: names, isLow: isRateLow))
+        // The Mac's video follows its newest offer, and this one has the lower
+        // limit as well.
+        isRateOffered = false
         let list: [SessionEffect] = hasOffered ? [] : [.listEncodings(ARDNumbers.videoEncodings)]
         offers += 1
         self.size = size
@@ -279,6 +308,60 @@ final class MediaDirector {
         isNewDisplayExpected = false
         (rest, mayWaitForOffer, waitsForOffer) = (.none, false, false)
         return [Self.note("media.offer", "\(offer), for \(size.width)x\(size.height)")] + list + [.sendSecret(message)]
+    }
+
+    // MARK: The picture's lower limit (26.4)
+
+    /// A second of the video is over. Those that say nothing about the network:
+    /// there is no video on the screen, the display changes or is about to, as it
+    /// is while it sleeps, or the Mac has not answered every offer.
+    private func secondPassed(_ stats: RemoteVideoStats, _ context: SessionContext) -> [SessionEffect] {
+        let isCalm = stage == .showing && !isChanging && !isNewDisplayExpected && answers >= offers
+        return rate.second(packetsLost: stats.packetsLost, isShown: isCalm) ? offerLowerRate(context) : []
+    }
+
+    /// One more offer for the video that runs, with new keys and the lower
+    /// limit. Until its picture comes everything stays as it is: this is no
+    /// other display, and nothing waits for it. With proposals that cannot be
+    /// limited nothing is done.
+    private func offerLowerRate(_ context: SessionContext) -> [SessionEffect] {
+        guard let receiver, let lower,
+              let offer = MediaOffer(soundProposal: lower.sound, pictureProposal: lower.picture, limits: limits) else {
+            return []
+        }
+        let message = SecretBytes(offer.message())
+        receiver.begin(MediaReceiver.Round(keys: offer.keys, size: size, isLow: true, isForRate: true))
+        limitOffers(true)
+        offers += 1
+        (isRateOffered, rateAnswerDue) = (true, offers)
+        return [Self.note("media.rate", "asked for \(limits.lowPictureBits) bits a second"),
+                Self.note("media.offer", "\(offer), for \(size.width)x\(size.height)"), .sendSecret(message)]
+    }
+
+    /// Whether the next offers have the lower limit, in this connection and in
+    /// those the same backend makes after it.
+    private func limitOffers(_ isLow: Bool) {
+        isRateLow = isLow
+        memory.change { $0.isRateLow = isLow }
+    }
+
+    /// The Mac's answer to that offer, which had this number. Whatever it is, the
+    /// session goes on.
+    private func rateAnswered(_ said: MediaAnnouncement, _ number: Int) -> [SessionEffect] {
+        rateAnswerDue = nil
+        if case .answer(let answer) = said, answer.picture != nil {
+            receiver?.answered()
+            return []
+        }
+        // What it will not have here it might not have for another display either,
+        // and there a refusal ends video. The limit was never in force, so this
+        // raises none. If another offer has gone out with it since, that one
+        // decides.
+        if number == offers, !isRateTaken { limitOffers(false) }
+        guard isRateOffered else { return [] }
+        isRateOffered = false
+        receiver?.rateRefused()
+        return [Self.note("media.rate", "refused")]
     }
 
     /// The display that the newest layout shows, nil for all of them. The only
@@ -304,6 +387,15 @@ final class MediaDirector {
         answers += 1
         // Row 54.
         guard answers <= offers + limits.mediaAnswersBeyond else { return [] }
+        // A Mac answers one offer after the other. If the first answer behind the
+        // one for the lower limit is a refusal, it refuses that one, and not
+        // another display that was offered for meanwhile.
+        if let rateAnswerDue {
+            switch said {
+            case .answer, .refusal: return rateAnswered(said, rateAnswerDue)
+            case .ports, .unreadable: break
+            }
+        }
         switch said {
         case .answer(let answer) where answer.picture != nil:
             receiver.answered()
@@ -459,9 +551,16 @@ final class MediaDirector {
                 effects.append(.post(.mode(RemoteSessionMode(name: Self.modeName, isEncrypted: true, notice: nil))))
             }
             isChanging = false
+            rate.videoBegan()
             return hasLayoutWaiting ? effects + follow(context) : effects
+        case .rateLowered:
+            guard receiver != nil else { return [] }
+            (isRateOffered, isRateTaken) = (false, true)
+            // It may have come behind a refusal.
+            limitOffers(true)
+            return [Self.note("media.rate", "taken")]
         case .stats(let stats):
-            return receiver == nil ? [] : [.videoStats(stats)]
+            return receiver == nil ? [] : [.videoStats(stats)] + secondPassed(stats, context)
         case .soundFailed(let failure):
             guard receiver != nil else { return [] }
             isSoundOver = true

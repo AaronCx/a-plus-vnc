@@ -86,6 +86,44 @@ final class MediaProposalTests: XCTestCase {
         ] + allRates)
     }
 
+    /// The same two for a lower limit (26.4), field by field: the rates above it
+    /// are the limit, the one below it stays, and nothing else is another. And
+    /// the normal ones are what they were, byte for byte.
+    func testALowerLimitChangesTheRatesAndNothingElse() throws {
+        let normal = try XCTUnwrap(MediaProposals.own())
+        let limit = ARDLimits.standard.lowPictureBits
+        let lower = try XCTUnwrap(normal.limited(to: limit))
+        XCTAssertEqual(lower.names, normal.names)
+        for (made, was, inside) in [(lower.sound, normal.sound, ["3", "9"]),
+                                    (lower.picture, normal.picture, ["5", "5.3", "5.3.2", "9"])] {
+            let (read, before) = (try ReadProposal(made), try ReadProposal(was))
+            XCTAssertEqual([read.call, "\(read.mode)", "\(read.source)"], [before.call, "\(before.mode)", "\(before.source)"])
+            XCTAssertEqual(read.names, before.names)
+            XCTAssertEqual(try MediaPlay.rates(before), [60_000_000, 20_000_000, 40_000_000, 6_000_000, 100_000_000,
+                                                         75_000_000])
+            XCTAssertEqual(try MediaPlay.rates(read), [8_000_000, 8_000_000, 8_000_000, 6_000_000, 8_000_000, 8_000_000])
+            let leaves = try WireReader.leaves(of: read.message, inside: Set(inside))
+            let old = try WireReader.leaves(of: before.message, inside: Set(inside))
+            XCTAssertEqual(leaves.map(\.way), old.map(\.way))
+            XCTAssertEqual(leaves.filter { $0.way != "9.2" }, old.filter { $0.way != "9.2" })
+        }
+        // A limit above all of them changes nothing, and one more is made of the
+        // first pair as well as of a lower one.
+        for again in [normal.limited(to: 100_000_000), lower.limited(to: .max)] {
+            let again = try XCTUnwrap(again)
+            XCTAssertEqual(try ReadProposal(again.sound).message, try ReadProposal(normal.sound).message)
+            XCTAssertEqual(try ReadProposal(again.picture).message, try ReadProposal(normal.picture).message)
+        }
+    }
+
+    /// Nobody here knows what is in those from outside, whatever they name.
+    func testProposalsFromOutsideHaveNoLowerLimit() throws {
+        XCTAssertNil(MediaPlay.proposals.limited(to: 8_000_000))
+        let own = try XCTUnwrap(MediaProposals.own())
+        XCTAssertNil(MediaProposals(sound: own.sound, picture: own.picture, names: own.names).limited(to: 8_000_000))
+        XCTAssertNil(MediaProposals(sound: own.sound, picture: own.picture, names: nil).limited(to: 8_000_000))
+    }
+
     /// Nothing but the random numbers makes one pair differ from another: no
     /// clock and no counter.
     func testTheSameRandomNumbersMakeTheSameProposals() throws {

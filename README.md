@@ -286,11 +286,13 @@ host, so that no user-interface framework is needed to describe either.
   out of, whose old rows stay until it sends new ones; `jitterMilliseconds`, as
   RFC 3550 counts it, of the picture; and `longestSilenceMilliseconds`, the
   longest time in which nothing came at all, of those that ended in the last
-  second and the one that goes on.
+  second and the one that goes on; and `isRateLowered`, whether the picture's
+  limit was lowered because the network lost too much, which it stays for the
+  rest of the connection.
   The counts are for one connection's video: a new connection begins at zero.
   All set through
-  `init(packetsLost:keyPicturesRequested:keyPicturesReceived:picturesCut:jitterMilliseconds:longestSilenceMilliseconds:)`,
-  where `picturesCut` is 0 by default.
+  `init(packetsLost:keyPicturesRequested:keyPicturesReceived:picturesCut:jitterMilliseconds:longestSilenceMilliseconds:isRateLowered:)`,
+  where `picturesCut` is 0 and `isRateLowered` false by default.
   `RemoteVideoStats.KeyPictureReason` is `packetsMissing`, `pictureUnfinished`
   (the rest did not come in time), `streamEndMissing` (the host says that it
   sent more), `partLeftOut` (the host has left the same part out for
@@ -419,6 +421,16 @@ blocked, it gives way to Standard mode after 7 seconds at the latest, or after
 gets whole, the last one stands, for 10 seconds at most. A Mac has 10 seconds
 to answer the offer, during which the screen stands still as well.
 
+The one Mac that was measured did not aim at less by itself when the network lost
+packets. So the client asks for less: when 100 packets or more were lost in each
+of two seconds within 30, it makes one more offer in the running video, with a
+limit of 8 Mbit/s. The picture is coarser then while it moves. If the Mac does
+not take the offer, the client goes on with the video there is, for as long as
+the Mac sends it. A Mac that takes it late is followed all the same, however late.
+The limit is not raised again in that connection, nor in those that the same
+backend makes after it, unless the Mac refused it. `RemoteVideoStats.isRateLowered`
+and the diagnostic `media.rate` say so (`docs/protocol/ard.md` 26.4 and 29.5).
+
 The Mac's sound comes with the video and goes with it: `capabilities` has
 `sound` from the `backend(_:didChangeMode:)` that tells of High Performance to
 the one that tells of its end. While the owner has a `RemoteSoundBuffer` in the
@@ -467,8 +479,10 @@ What it needs and does not do:
 - UDP ports 5900 and 5901, open in both directions between the two.
 - A device that decodes HEVC with 4:4:4 colour in hardware. The Mac can send
   4:2:0 too; the client does not ask for it.
-- A network that carries the video: up to 60 Mbit/s, the limit that the client
-  names. There is no setting for a slower one.
+- A network that carries the video. The client names 60 Mbit/s as the limit, of
+  which a Mac was seen to use 15 to 37 on average, by the size and by what the
+  screen shows, and up to 76 in single seconds. It lowers the limit to 8 by
+  itself when too much is lost. There is no setting for it.
 - Sound is received whether anybody listens or not, about 21 kbit/s of it when
   the Mac is silent: no clean way to tell the Mac to leave it out is known. The
   package plays nothing itself. The app reads the buffer, and the audio session
@@ -502,7 +516,12 @@ that wakes with another size; and what happens in a gap longer than 40 seconds.
 So is what the client does when nothing at all comes for a moment and then
 everything at once, as on a weak wireless network: pauses of up to a second at
 random places brought no request for a key picture and cost no picture
-(`docs/protocol/ard.md` 26.3 and 33.17).
+(`docs/protocol/ard.md` 26.3 and 33.17). And so is the lower limit as the client
+asks for it now, by itself, and what follows when a Mac refuses it, passes it
+over or takes it late: no real one has been seen to do any of the three. That a
+Mac takes such an offer in the running video, and what the limit does for the
+losses, was seen on 2026-12-31 with a trial version of the client and macOS
+27.3.1, the offer in one run (`docs/protocol/ard.md` 33.19).
 
 **The sound, seen once:** a quiet tone that we played on the Mac was decoded
 whole, with the loudness it was made with.

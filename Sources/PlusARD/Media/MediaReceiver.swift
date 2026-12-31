@@ -17,7 +17,9 @@ import Synchronization
 ///    display request, then `begin` with the keys of a new offer when the
 ///    layout is here, or `keepDisplay` when it turned out that the size of
 ///    the video stays.
-/// 5. `end`, at any time.
+/// 5. When the picture gets a lower limit while the video runs: `begin` with a
+///    round that `isForRate`, and `rateRefused` if the Mac will not have it.
+/// 6. `end`, at any time.
 ///
 /// `tell` is called on the receiver's queue, one event after the other, and
 /// has to return at once. `failed` is the last one: the receiver has ended
@@ -42,6 +44,11 @@ actor MediaReceiver {
         /// those of the round before, or learned from the Mac's first report
         /// on each flow (26.5), and until then nothing is asked for.
         var names: PerChannel<UInt32>?
+        /// The offer has the picture's lower limit (26.4).
+        var isLow = false
+        /// It was made for that alone, while the video runs: until the Mac sends
+        /// the picture under its keys, that video goes on (29.5).
+        var isForRate = false
 
         func wipe() {
             for key in [keys.soundUp, keys.soundDown, keys.pictureUp, keys.pictureDown] { key.wipe() }
@@ -52,9 +59,13 @@ actor MediaReceiver {
         /// The first packet that passed its check: the Mac sends, and its
         /// packets reach us.
         case firstPacket
-        /// The next whole picture. `isFirst`: of the last round, so the
-        /// video's size is another one from here on, or video begins.
+        /// The next whole picture. `isFirst`: of the last round that is not
+        /// `isForRate`, so the video's size is another one from here on, or video
+        /// begins.
         case picture(RemoteVideoPicture, isFirst: Bool)
+        /// The Mac has taken the round that `isForRate`: the picture comes under
+        /// its keys.
+        case rateLowered
         /// For the owner's overlay, once a second from the first packet on.
         case stats(RemoteVideoStats)
         /// The sound cannot be decoded, and none follows. The video goes on.
@@ -233,6 +244,12 @@ actor MediaReceiver {
         onQueue { receiver, actions in receiver.rules.begin(round, at: receiver.clock(), &actions) }
     }
 
+    /// The Mac will not have the round that `isForRate`: the video goes on
+    /// without it, unless it has begun to use its keys.
+    nonisolated func rateRefused() {
+        onQueue { receiver, _ in receiver.rules.rateRefused(at: receiver.clock()) }
+    }
+
     /// The Mac's answer to the last offer has come.
     nonisolated func answered() {
         onQueue { receiver, _ in receiver.rules.answered(at: receiver.clock()) }
@@ -359,6 +376,7 @@ actor MediaReceiver {
                 // Off: counted, as always, and that is all.
                 if outlet.isOn { soundTrack().take(packet, round: round, arrival: arrival) }
             case .firstPacket: say(.firstPacket)
+            case .rateLowered: say(.rateLowered)
             case .stats(let stats): say(.stats(stats))
             case .fail(let failure):
                 close()

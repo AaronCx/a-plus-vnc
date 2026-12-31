@@ -307,6 +307,15 @@ package struct ARDLimits: Sendable, Equatable {
     var videoReturnPause: UInt64 = 2_000_000_000
     /// Row 99: video that ran for so long and stopped may be offered again.
     var videoThatWorked: UInt64 = 60_000_000_000
+    /// Row 114: the lower limit of the picture, in bits a second.
+    var lowPictureBits: UInt32 = 8_000_000
+    /// Row 115: a second in which so many packets were lost is a crowded one, and
+    /// so many of those among the last seconds bring the lower limit. The first
+    /// seconds of a video do not count.
+    var crowdedSecondPackets = 100
+    var crowdedSeconds = 2
+    var crowdedSecondsWatched = 30
+    var rateSecondsToSettle = 2
     /// Row 93: of a gap in which the receiver did not run at most so much
     /// counts for the waits of 29.4.
     var unattendedGap: UInt64 = 1_000_000_000

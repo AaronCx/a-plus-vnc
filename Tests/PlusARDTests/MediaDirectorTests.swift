@@ -37,16 +37,21 @@ final class MediaDirectorTests: XCTestCase {
         let memory: SessionMemory
         let lane = Lane()
         var now: UInt64 = 0
+        /// Packets, as the figures of `seconds` have them.
+        var lost = 0
         /// For how long the receiver says that the video has run.
         let running = Gathered<UInt64>(0)
         var size = RemotePixelSize(width: 1_440, height: 900)
         private let ledger = ChunkLedger()
 
-        init(limits: ARDLimits = .standard, displaySize: RemotePixelSize? = nil) {
-            memory = SessionMemory(displaySize: displaySize)
+        /// `memory`: that of a session before, of the same backend.
+        init(limits: ARDLimits = .standard, displaySize: RemotePixelSize? = nil,
+             proposals: MediaProposals? = MediaPlay.proposals, memory: SessionMemory? = nil) {
+            let memory = memory ?? SessionMemory(displaySize: displaySize)
+            self.memory = memory
             let tools = MediaTools(loopbackCounts: true, wantedPorts: PerChannel { _ in 0 }, probe: { _ in },
                                    makeDecoder: ScriptedDecoder().maker, running: { [running] _ in running.value })
-            director = MediaDirector(proposals: MediaPlay.proposals, tools: tools, memory: memory, limits: limits,
+            director = MediaDirector(proposals: proposals, tools: tools, memory: memory, limits: limits,
                                      rfbLimits: .standard)
             session = StandardSession(limits: limits, rfbLimits: .standard, quality: .balanced, memory: memory,
                                       director: director)
@@ -305,6 +310,289 @@ final class MediaDirectorTests: XCTestCase {
         XCTAssertEqual(showing.director.stage, .showing)
         _ = showing.hear(.failed(.stopped))
         XCTAssertEqual(told(showing.hear(.stats(stats))), [], "one that was on its way")
+    }
+
+    // MARK: The picture's lower limit (26.4)
+
+    private static let refusal = MediaPlay.data(.refusal)
+    private static let usual: [UInt64] = [60_000_000, 20_000_000, 40_000_000, 6_000_000, 100_000_000, 75_000_000]
+    private static let low: [UInt64] = [8_000_000, 8_000_000, 8_000_000, 6_000_000, 8_000_000, 8_000_000]
+
+    /// The rates in each offer among these, those of the sound and of the
+    /// picture, which have to be the same.
+    private func rates(_ effects: [SessionEffect]) throws -> [[UInt64]] {
+        try effects.compactMap { effect in
+            guard case .sendSecret(let message) = effect else { return nil }
+            let bytes = message.withBytes { Array($0) }
+            let (sound, picture) = (Int(bytes[10]) << 8 | Int(bytes[11]), Int(bytes[12]) << 8 | Int(bytes[13]))
+            let rates = try MediaPlay.rates(ReadProposal(Array(bytes.suffix(picture))))
+            XCTAssertEqual(try MediaPlay.rates(ReadProposal(Array(bytes[128..<(128 + sound)]))), rates)
+            return rates
+        }
+    }
+
+    private func rateNotes(_ effects: [SessionEffect]) -> [String] { notes(effects).filter { $0.hasPrefix("media.rate") } }
+
+    /// A bench with the package's own proposals and its video on the screen, whose
+    /// offer was answered.
+    private func running(_ proposals: MediaProposals? = .own(), memory: SessionMemory? = nil,
+                         limits: ARDLimits = .standard) -> Bench {
+        let bench = Bench(limits: limits, proposals: proposals, memory: memory)
+        bench.show()
+        _ = bench.announce(Self.answer)
+        return bench
+    }
+
+    /// The figures of so many seconds, with this many packets lost in each; and
+    /// what came of the last one, those before it having brought nothing.
+    @discardableResult
+    private func seconds(_ lost: [Int], _ bench: Bench, line: UInt = #line) -> [SessionEffect] {
+        var last: [SessionEffect] = []
+        for lost in lost {
+            XCTAssertEqual(words(last), [], line: line)
+            bench.lost += lost
+            bench.now += Self.second
+            last = bench.hear(.stats(RemoteVideoStats(packetsLost: bench.lost, keyPicturesRequested: [:], keyPicturesReceived: 1,
+                                                      jitterMilliseconds: 0, longestSilenceMilliseconds: 0)))
+        }
+        return last
+    }
+
+    /// One more offer, alone: no list goes with it, and to the session it is no
+    /// other display. And then never again.
+    func testACrowdedNetworkBringsOneMoreOfferWithTheLowerLimit() throws {
+        let bench = running()
+        XCTAssertFalse(bench.memory.now.isRateLow)
+        let effects = seconds([0, 0, 100, 0, 100], bench)
+        XCTAssertEqual(offers(effects), 1)
+        XCTAssertEqual(words(effects).count, 1, "\(words(effects))")
+        XCTAssertEqual(try rates(effects), [Self.low])
+        XCTAssertEqual(rateNotes(effects), ["media.rate: asked for 8000000 bits a second"])
+        XCTAssertTrue(notes(effects).contains { $0.hasPrefix("media.offer: ") && $0.hasSuffix("2880x1800") })
+        XCTAssertEqual(bench.director.stage, .showing)
+        XCTAssertTrue(bench.memory.now.isRateLow)
+        // An answer, its video, and more trouble.
+        XCTAssertEqual(words(bench.announce(Self.answer)), [])
+        XCTAssertEqual(rateNotes(bench.hear(.rateLowered)), ["media.rate: taken"])
+        XCTAssertEqual(words(seconds(Array(repeating: 900, count: 60), bench)), [])
+        XCTAssertEqual(bench.director.stage, .showing)
+        // Nor in another size, where the limit still holds.
+        XCTAssertEqual(try rates(bench.layout((1_000, 600))), [Self.low])
+        _ = bench.announce(Self.answer)
+        _ = bench.hear(.firstPicture)
+        XCTAssertEqual(words(seconds(Array(repeating: 900, count: 60), bench)), [])
+    }
+
+    /// Nobody can limit what is in proposals from outside.
+    func testWithProposalsFromOutsideNothingIsDone() {
+        let bench = running(MediaPlay.proposals)
+        let effects = seconds(Array(repeating: 900, count: 40), bench)
+        XCTAssertEqual(words(effects), [])
+        XCTAssertEqual(notes(effects), [])
+        XCTAssertFalse(bench.memory.now.isRateLow)
+    }
+
+    /// Before the first picture, while another display is offered for, while one
+    /// was asked for, while the display sleeps, and before the answer.
+    func testSecondsInWhichNothingIsKnownOfTheNetworkDoNotCount() throws {
+        let crowd = Array(repeating: 900, count: 8)
+        let bench = Bench(proposals: try XCTUnwrap(MediaProposals.own()))
+        bench.offer()
+        _ = bench.hear(.firstPacket)
+        seconds(crowd, bench)
+        _ = bench.hear(.firstPicture)
+        seconds(crowd, bench)
+        _ = bench.announce(Self.answer)
+        seconds([900, 900, 900], bench)
+        _ = bench.session.ownerRequested(.displaySize(RemotePixelSize(width: 2_000, height: 1_200)), bench.context)
+        seconds(crowd, bench)
+        XCTAssertEqual(offers(bench.layout((1_000, 600))), 1)
+        seconds(crowd, bench)
+        _ = bench.announce(Self.answer)
+        seconds(crowd, bench)
+        _ = bench.hear(.firstPicture)
+        _ = bench.notice(5)
+        seconds(crowd, bench)
+        _ = bench.notice(6)
+        seconds(crowd, bench)
+        // The layout is here, and the Mac has not said that it waits.
+        XCTAssertEqual(offers(bench.layout((1_000, 600))), 0)
+        seconds(crowd, bench)
+        // It goes on as before. The one crowded second that counted is over.
+        _ = bench.fire(MediaDirector.Timer.waking)
+        XCTAssertEqual(offers(seconds([900, 900, 900], bench)), 0)
+        XCTAssertEqual(offers(seconds([900], bench)), 1)
+
+        // Answered, and nothing on the screen yet.
+        let other = Bench(proposals: .own())
+        other.offer()
+        _ = other.announce(Self.answer)
+        seconds(crowd, other)
+    }
+
+    /// A refusal, and an answer without the picture: the session goes on, and
+    /// nothing more is asked for.
+    func testAMacThatWillNotHaveTheLowerLimit() throws {
+        for said in [Self.refusal, MediaPlay.data(.withoutPicture)] {
+            let bench = running()
+            XCTAssertEqual(offers(seconds([0, 0, 900, 900], bench)), 1)
+            let effects = bench.announce(said)
+            XCTAssertEqual(words(effects), [])
+            XCTAssertEqual(rateNotes(effects), ["media.rate: refused"])
+            XCTAssertEqual(bench.director.stage, .showing)
+            // Behind it one is what it was at any other time.
+            XCTAssertEqual(words(bench.announce(Self.refusal)), [])
+            XCTAssertEqual(words(seconds(Array(repeating: 900, count: 60), bench)), [])
+            XCTAssertEqual(bench.director.stage, .showing)
+            // What it would not have is offered no more, neither for another
+            // display nor in the next connection. That one can be refused again.
+            XCTAssertFalse(bench.memory.now.isRateLow)
+            XCTAssertEqual(try rates(bench.layout((1_000, 600))), [Self.usual])
+            XCTAssertEqual(words(bench.announce(Self.refusal)), ["fail \(ARDFailure.Kind.videoEnded(.notOffered))"])
+            XCTAssertEqual(try rates(Bench(proposals: .own(), memory: bench.memory).offer()), [Self.usual])
+        }
+    }
+
+    /// Not a word for a minute of trouble, in which nothing is given up, and then
+    /// the refusal: it is one like any other.
+    func testAMacThatSaysNothingToTheLowerLimit() throws {
+        let bench = running()
+        seconds([0, 0, 900, 900], bench)
+        // What cannot be read is no answer.
+        XCTAssertEqual(rateNotes(bench.announce(MediaPlay.data(.nonsense))), [])
+        let minute = seconds(Array(repeating: 900, count: 60), bench)
+        XCTAssertEqual(words(minute) + rateNotes(minute), [])
+        XCTAssertTrue(bench.memory.now.isRateLow)
+        let late = bench.announce(Self.refusal)
+        XCTAssertEqual(words(late), [])
+        XCTAssertEqual(rateNotes(late), ["media.rate: refused"])
+        XCTAssertEqual(bench.director.stage, .showing)
+        XCTAssertEqual(words(seconds(Array(repeating: 900, count: 60), bench)), [])
+        XCTAssertFalse(bench.memory.now.isRateLow)
+        XCTAssertEqual(try rates(bench.layout((1_000, 600))), [Self.usual])
+    }
+
+    /// Only a refusal takes the lower limit back. One that was passed over, or
+    /// whose picture came, stays, whatever else the Mac says of it.
+    func testTheLowerLimitStaysUnlessItIsRefused() throws {
+        let ignored = running()
+        seconds([0, 0, 900, 900], ignored)
+        XCTAssertTrue(ignored.memory.now.isRateLow)
+        XCTAssertEqual(try rates(ignored.layout((1_000, 600))), [Self.low])
+
+        let taken = running()
+        seconds([0, 0, 900, 900], taken)
+        _ = taken.hear(.rateLowered)
+        XCTAssertEqual(words(taken.announce(Self.refusal)), [])
+        XCTAssertTrue(taken.memory.now.isRateLow)
+        XCTAssertEqual(try rates(taken.layout((1_000, 600))), [Self.low])
+
+        // Refused, and its picture comes all the same: then it is in force.
+        let refused = running()
+        seconds([0, 0, 900, 900], refused)
+        _ = refused.announce(Self.refusal)
+        XCTAssertEqual(rateNotes(refused.hear(.rateLowered)), ["media.rate: taken"])
+        XCTAssertTrue(refused.memory.now.isRateLow)
+        XCTAssertEqual(try rates(refused.layout((1_000, 600))), [Self.low])
+    }
+
+    /// Another display is offered for while the Mac owes the answer to the offer
+    /// for the lower limit. That one wins, with the lower limit; and the first
+    /// answer is not to it, so a refusal ends nothing. The second one is.
+    func testAnotherDisplayWhileTheAnswerIsDue() throws {
+        for said in [Self.refusal, Self.answer, MediaPlay.data(.withoutPicture)] {
+            let bench = running()
+            seconds([0, 0, 900, 900], bench)
+            let effects = bench.layout((1_000, 600))
+            XCTAssertEqual(try rates(effects), [Self.low])
+            XCTAssertEqual(rateNotes(effects), [])
+            let first = bench.announce(said)
+            XCTAssertEqual(words(first) + rateNotes(first), [])
+            XCTAssertEqual(bench.director.stage, .showing)
+            // The offer behind it has the lower limit, and may be taken with it.
+            XCTAssertTrue(bench.memory.now.isRateLow)
+            XCTAssertEqual(words(bench.announce(Self.refusal)), ["fail \(ARDFailure.Kind.videoEnded(.notOffered))"])
+        }
+    }
+
+    /// A display that came too soon after the last waits for row 70's second, and
+    /// the offer for the lower limit is out when it is over.
+    func testAnotherDisplayThatIsDueWhileTheAnswerIs() throws {
+        var limits = ARDLimits.standard
+        limits.mediaRoundSpacing = 10 * Self.second
+        let bench = running(limits: limits)
+        XCTAssertEqual(offers(bench.layout((1_000, 600))), 1)
+        _ = bench.announce(Self.answer)
+        _ = bench.hear(.firstPicture)
+        XCTAssertEqual(offers(seconds([0, 0, 900, 900], bench)), 1)
+        XCTAssertEqual(offers(bench.layout((1_440, 900))), 0)
+        XCTAssertEqual(words(bench.announce(Self.refusal)), [])
+        bench.now += 10 * Self.second
+        // It was refused meanwhile, so this one does without.
+        XCTAssertEqual(try rates(bench.fire(MediaDirector.Timer.nextRound)), [Self.usual])
+        XCTAssertEqual(words(bench.announce(Self.answer)), [])
+        XCTAssertEqual(words(bench.hear(.firstPicture)), [])
+        XCTAssertEqual(bench.director.stage, .showing)
+    }
+
+    /// Layouts that change nothing, and a display that sleeps and wakes, while
+    /// it is out.
+    func testADisplayThatSleepsWhileTheAnswerIsDue() throws {
+        for isAnswered in [false, true] {
+            let bench = running()
+            seconds([0, 0, 900, 900], bench)
+            XCTAssertEqual(offers(bench.layout((1_440, 900))), 0)
+            _ = bench.notice(5)
+            if isAnswered { XCTAssertEqual(words(bench.announce(Self.refusal)), []) }
+            _ = bench.notice(6)
+            XCTAssertEqual(offers(bench.layout((1_440, 900))), 0)
+            let effects = bench.announce(MediaPlay().announcement)
+            XCTAssertEqual(try rates(effects), [isAnswered ? Self.usual : Self.low])
+            XCTAssertEqual(rateNotes(effects), [])
+            if !isAnswered { XCTAssertEqual(words(bench.announce(Self.refusal)), []) }
+            XCTAssertEqual(words(bench.announce(Self.answer)), [])
+            XCTAssertEqual(bench.director.stage, .showing)
+        }
+    }
+
+    /// Row 54 counts this offer like any other.
+    func testTheAnswersAreCountedWithTheLowerLimit() {
+        let bench = running()
+        seconds([0, 0, 900, 900], bench)
+        // Two offers, and four more words.
+        for _ in 0..<4 { _ = bench.announce(MediaPlay.data(.nonsense)) }
+        XCTAssertEqual(rateNotes(bench.announce(Self.refusal)), ["media.rate: refused"])
+        let chatty = running()
+        seconds([0, 0, 900, 900], chatty)
+        for _ in 0..<5 { _ = chatty.announce(MediaPlay.data(.nonsense)) }
+        XCTAssertEqual(rateNotes(chatty.announce(Self.refusal)), [])
+    }
+
+    /// The next session of the same backend begins with the lower limit, and has
+    /// no lower one. One of another backend begins as always.
+    func testTheNextSessionBeginsWithTheLowerLimit() throws {
+        let first = running()
+        seconds([0, 0, 900, 900], first)
+        let next = Bench(proposals: .own(), memory: first.memory)
+        XCTAssertEqual(try rates(next.offer()), [Self.low])
+        _ = next.announce(Self.answer)
+        _ = next.hear(.firstPicture)
+        XCTAssertEqual(words(seconds(Array(repeating: 900, count: 40), next)), [])
+        XCTAssertEqual(try rates(next.layout((1_000, 600))), [Self.low])
+        XCTAssertEqual(try rates(Bench(proposals: .own()).offer()), [Self.usual])
+    }
+
+    /// Behind the end of the video, and when the link closes.
+    func testNothingIsAskedForBehindTheEnd() {
+        let bench = running()
+        seconds([0, 0, 900], bench)
+        _ = bench.hear(.failed(.stopped))
+        let effects = seconds([900, 900], bench) + bench.hear(.rateLowered)
+        XCTAssertEqual(words(effects) + notes(effects), [])
+        let closed = running()
+        seconds([0, 0, 900], closed)
+        closed.session.ended()
+        XCTAssertEqual(words(seconds([900, 900], closed)), [])
     }
 
     /// Before the offer there is no 1010 on any list, and the session goes on.

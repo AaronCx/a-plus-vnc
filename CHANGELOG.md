@@ -4,6 +4,25 @@ Changes to the package's public API and behaviour, newest first. Before
 version 1.0 the public API can change with any version, and each change is
 listed here.
 
+## Unreleased
+
+- `PlusARD`: when the network loses too much of a High Performance video, the
+  client asks the Mac for a lower bit rate by itself: 8 Mbit/s at most, where a
+  Mac was seen to aim at 21. It does so in the running video, with one more offer,
+  after two seconds within 30 in which 100 packets or more were lost. In the one
+  try of such an offer with a Mac nothing new was shown for 0.13 seconds, and
+  nothing was lost behind it. The picture is coarser while it moves. If the Mac
+  refuses the offer or passes it over, the client goes on with the video there is,
+  for as long as the Mac sends it; one that takes it late is followed, however
+  late. The lower limit stays for the rest of the connection, and for those that
+  the same `PlusARDBackend` makes after it, unless the Mac refused it; a new
+  backend begins with the usual limit. That the client asks by itself, and what
+  follows when a Mac does not take the offer or takes it late, was tried only with
+  a Mac that the tests play (`docs/protocol/ard.md` 26.4, 29.5 and 33.19).
+- `RemoteCore`: `RemoteVideoStats.isRateLowered` says that it is so. The new
+  parameter of the initialiser is false by default. The diagnostic `media.rate`
+  says when the lower limit was asked for, taken or refused.
+
 ## 0.3.1 (2026-12-24)
 
 - `PlusARD`: when a Mac leaves out strips of a picture, as it does when much

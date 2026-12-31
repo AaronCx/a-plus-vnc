@@ -11,6 +11,14 @@ package struct MediaProposals: Sendable, Equatable {
     /// the Mac listens to those alone (21.2). Nil when they are not known:
     /// then they are learned from the Mac's first reports.
     package var names: Names?
+    /// The call identifiers of the package's own. Nil for those from outside,
+    /// which cannot be made anew.
+    private(set) var calls: Calls?
+
+    struct Calls: Sendable, Equatable {
+        var sound: String
+        var picture: String
+    }
 
     package struct Names: Sendable, Equatable {
         package var sound: UInt32
@@ -26,6 +34,11 @@ package struct MediaProposals: Sendable, Equatable {
         self.sound = sound
         self.picture = picture
         self.names = names
+    }
+
+    init(sound: [UInt8], picture: [UInt8], names: Names, calls: Calls) {
+        self.init(sound: sound, picture: picture, names: names)
+        self.calls = calls
     }
 }
 

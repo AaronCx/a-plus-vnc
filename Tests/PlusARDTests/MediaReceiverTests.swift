@@ -81,6 +81,7 @@ final class MediaReceiverTests: XCTestCase {
                 switch event {
                 case .firstPacket: record.firstPackets += 1
                 case .picture: record.shown.append(shown!)
+                case .rateLowered: break
                 case .stats(let stats): record.stats.append(stats)
                 case .soundFailed(let failure): record.soundFailures.append(failure)
                 case .failed(let failure): record.failures.append(failure)
@@ -899,7 +900,7 @@ final class MediaReceiverTests: XCTestCase {
                 switch event {
                 case .firstPacket: isIt = wanted == 0
                 case .picture: isIt = screen.record.shown.count == wanted
-                case .stats, .soundFailed, .failed: isIt = false
+                case .rateLowered, .stats, .soundFailed, .failed: isIt = false
                 }
                 guard isIt else { return }
                 holder.receiver.withLock { $0 }?.end()

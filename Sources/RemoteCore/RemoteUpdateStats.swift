@@ -108,13 +108,19 @@ public struct RemoteVideoStats: Sendable, Equatable {
     /// milliseconds.
     public var longestSilenceMilliseconds: Double
 
+    /// The host has been given a lower limit for the picture's bit rate, because
+    /// the network lost too many packets at the usual one. The picture is
+    /// coarser while it moves, and it stays so for the rest of the connection.
+    public var isRateLowered: Bool
+
     public init(
         packetsLost: Int,
         keyPicturesRequested: [KeyPictureReason: Int],
         keyPicturesReceived: Int,
         picturesCut: Int = 0,
         jitterMilliseconds: Double,
-        longestSilenceMilliseconds: Double
+        longestSilenceMilliseconds: Double,
+        isRateLowered: Bool = false
     ) {
         self.packetsLost = packetsLost
         self.keyPicturesRequested = keyPicturesRequested
@@ -122,6 +128,7 @@ public struct RemoteVideoStats: Sendable, Equatable {
         self.picturesCut = picturesCut
         self.jitterMilliseconds = jitterMilliseconds
         self.longestSilenceMilliseconds = longestSilenceMilliseconds
+        self.isRateLowered = isRateLowered
     }
 }
 
