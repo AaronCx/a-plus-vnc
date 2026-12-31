@@ -7675,7 +7675,7 @@ So what our client does depends on one thing alone, whether an offer has left:
 | Packets came and none passed its check | the same, with a count of failures | High Performance did not start (protocol change); using Standard |
 | Packets passed, nothing was missing, and no picture could be decoded | 10 seconds after the first one, or sooner by the decoder's word (section 32, row 68) | High Performance video could not be read; using Standard |
 | Media worked and stopped | 5 seconds without a valid packet on either flow while the main connection shows that the network is there; a minute without anything from the Mac; 10 seconds without a valid packet on the picture's flow; or the main connection is lost to the network or in a pause (section 29.5) | High Performance stopped; using Standard |
-| The network loses too much | packets come, some are missing, and no picture was whole for 10 seconds, the first one of a size included; one with old rows because of a loss is none (section 26.3, item 14) | The same |
+| The network loses too much | packets come, some are missing, and no picture was whole for 10 seconds, the first one of a size included; one with old rows because of a loss is none (section 26.3, item 14). The time begins anew when the Mac takes an offer for the lower limit (section 29.5) | The same |
 | The Mac does not send the key picture that is needed | 10 seconds without a packet of one | The same |
 | Decoding what is whole fails again and again, or the system withholds what it decoded | section 32, row 68 | The same as "could not be read" |
 
@@ -9760,8 +9760,8 @@ was asked. [own observation, 2026-12-24, our own Swift client; own observation,
 27.3.1, on its own display of 2880 by 1800, over the Wi-Fi of a home. A window of
 ours moved on its screen all the time. The client was a trial version of PlusARD
 whose rates could be set by hand, for 17 to 20 seconds a run. The client that
-decides by itself (section 26.4) was written after that, and has not met a real
-Mac yet. "Aim" is what the Mac's encoder says in its log that it aims at, in
+decides by itself (section 26.4) was written after that; what it did with the same
+Mac is at the end. "Aim" is what the Mac's encoder says in its log that it aims at, in
 Mbit/s. "Sent" is the mean and in brackets the greatest second, in Mbit/s too. The
 quantiser is the encoder's measure of how coarse the picture is: 45 was the most
 it used. [own observation, 2026-12-31, our own Swift client; own observation,
@@ -9819,11 +9819,23 @@ with 8.7 Mbit/s, and nothing was lost.
 by type 205 with format 1: of 33 that were asked for none came again. That was one
 moment of loss, and has to be tried again. (Q52)
 
-**What it does not show.** What our client makes of it when it decides by itself.
-What another Mac or another version of macOS does with an offer in the middle of
-the video, and how long a Mac may take for it: one was asked, once. What a Mac does
-that does not want it: no refusal of one has been seen. How a phone fares. Where
-between 8,000,000 and 12,000,000 the best limit lies, and for other sizes.
+**The client that decides by itself,** from 13:18 to 13:26 the same day, with the
+same Mac and window. It was an earlier state of what this section and 33.20 led to.
+With nothing lost on purpose it ran twice for 60 seconds, lost 6 packets and 762 in
+one moment, and rightly did not ask. The version before it, beside these runs, lost
+3,668 and 4,222. Then the client itself threw away all packets of a tenth of a
+second, 7 and 12 seconds after the first one:
+
+| Thrown away besides | Asked, and taken after | Longest time without a new picture | The Mac's aim |
+|---|---|---|---|
+| nothing | by itself; 0.13 s | 164 ms in 30 s | from 20.77 to 8.00 |
+| every 500th packet of the picture | by itself; 0.12 s | 158 ms in 30 s | not written down |
+
+**What it does not show.** What another Mac or another version of macOS does with
+an offer in the middle of the video, and how long a Mac may take for it: one was
+asked, three times. What a Mac does that does not want it: no refusal of one has
+been seen. How a phone fares. Where between 8,000,000 and 12,000,000 the best limit
+lies, and for other sizes.
 
 ### 33.20 Going on with whole strips behind a loss
 
@@ -9831,8 +9843,8 @@ between 8,000,000 and 12,000,000 the best limit lies, and for other sizes.
 again. The client was another trial version of PlusARD, on an M4 with macOS
 27.2.1, which could follow either of two rules: the one until then, by which
 nothing is shown from a loss until a key picture is here, and the one of section
-26.3, item 14. The client that has it for good was written after that, and has not
-met a real Mac yet. The runs took 17 to 20 seconds each. [own observation,
+26.3, item 14. The client that has it for good was written after that; an earlier
+state of it met the same Mac an hour later, see below. The runs took 17 to 20 seconds each. [own observation,
 2026-12-31, our own Swift client, for all of this section unless a note says
 otherwise]
 
@@ -9874,6 +9886,13 @@ time of each run.
 **The decoder** reported no error in any of the eight runs. In the two with single
 losses and the new rule it got 508 and 343 strips in spite of a loss, and 104 and
 57 were held back.
+
+**The client that has it for good,** in an earlier state, at the usual rates and
+with every 500th packet of the picture thrown away: in about 18 seconds 69 were
+thrown away, 901 pictures were shown and 237 of them with old rows, and the longest
+time without a new one was 95 milliseconds. In the run of section 33.19 that had
+bursts as well it was 158, with 224 pictures of that kind. The decoder reported no
+error in either.
 
 **The heads** could all be read. Of about 27,000 strips that were given with
 nothing lost in front of them, not one was made from something that was missing by

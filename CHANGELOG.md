@@ -9,16 +9,16 @@ listed here.
 - `PlusARD`: when the network loses too much of a High Performance video, the
   client asks the Mac for a lower bit rate by itself: 8 Mbit/s at most, where a
   Mac was seen to aim at 21. It does so in the running video, with one more offer,
-  after two seconds within 30 in which 100 packets or more were lost. In the one
-  try of such an offer with a Mac nothing new was shown for 0.13 seconds, and
-  nothing was lost behind it. The picture is coarser while it moves. If the Mac
+  after two seconds within 30 in which 100 packets or more were lost. One Mac was
+  asked in three runs and took it each time, within 0.14 seconds. The picture is
+  coarser while it moves. If the Mac
   refuses the offer or passes it over, the client goes on with the video there is,
   for as long as the Mac sends it; one that takes it late is followed, however
   late. The lower limit stays for the rest of the connection, and for those that
   the same `PlusARDBackend` makes after it, unless the Mac refused it; a new
-  backend begins with the usual limit. That the client asks by itself, and what
-  follows when a Mac does not take the offer or takes it late, was tried only with
-  a Mac that the tests play (`docs/protocol/ard.md` 26.4, 29.5 and 33.19).
+  backend begins with the usual limit. What follows when a Mac does not take the
+  offer or takes it late was tried only with a Mac that the tests play
+  (`docs/protocol/ard.md` 26.4, 29.5 and 33.19).
 - `RemoteCore`: `RemoteVideoStats.isRateLowered` says that it is so. The new
   parameter of the initialiser is false by default. The diagnostic `media.rate`
   says when the lower limit was asked for, taken or refused.
@@ -26,10 +26,14 @@ listed here.
   picture that are not concerned go on. Before, nothing new was shown until the
   key picture had come that is asked for then. Now only what is made from the lost
   strip stands still until it comes; the client reads that from the strips
-  themselves. With one packet of 500 lost, a trial version showed 48 to 49
-  pictures a second of a Mac's, in place of 40 to 42. Key pictures are asked for
-  as before, and a video that brings no whole picture any more ends after the same
-  time. If a device's decoder refuses a strip behind a loss, the client goes back
+  themselves. Only at the beginning of a video, also of the one with the lower
+  limit, everything waits for a first whole picture. With a limit of 8 Mbit/s and
+  one packet of 500 thrown away on purpose, a trial version showed 48 to 49
+  pictures a second of a Mac's, in place of 40 to 42; with more than a thousand
+  lost at once it made no difference. Key pictures are asked for as before, and a
+  video that brings no whole picture any more ends after the same time, which
+  begins anew when the Mac takes the lower limit. If a device's decoder refuses a
+  strip behind a loss, the client goes back
   to the earlier way for the rest of the connection, and the diagnostic
   `media.loss` says so. No phone has been tried yet (`docs/protocol/ard.md` 24.2,
   26.3 and 33.20).
