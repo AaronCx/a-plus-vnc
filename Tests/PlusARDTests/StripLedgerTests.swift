@@ -175,8 +175,8 @@ final class StripLedgerTests: XCTestCase {
         XCTAssertFalse(line.strip(15, unit: garbage))
         XCTAssertFalse(line.strip(16, uses: [11, 12]), "from a good one and another")
         XCTAssertTrue(line.strip(17, uses: [13], keeps: [10, 12]), "what is only kept may be missing")
-        // A key picture whose head cannot be read, or its sets: today's rule until
-        // the next one.
+        // A key picture whose head cannot be read, or its sets: nothing goes on
+        // behind a loss until the next one.
         for damage in 0..<3 {
             var line = Line()
             line.sets = damage == 0 ? nil : HeadWriter.sets(room: damage == 1 ? 16 : 15).map { $0[0] == 0x44 && damage == 2 ? [0x44, 1] : $0 }

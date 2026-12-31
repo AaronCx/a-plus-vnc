@@ -13,7 +13,7 @@ final class WholeStripsRulesTests: XCTestCase {
     private static let ms = MediaRun.ms
     private static let second = MediaMac.second
     private static let film = Film.woven()
-    /// The same with heads that nobody can read: with it today's rule holds.
+    /// The same with heads that nobody can read: nothing goes on behind a loss then.
     private static let unread = Film.made()
 
     /// Video from 200 ms on; a key picture comes 300 ms after it was asked for.

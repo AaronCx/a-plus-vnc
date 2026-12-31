@@ -284,10 +284,10 @@ final class MediaDirectorTests: XCTestCase {
         let picture = try XCTUnwrap(RemoteVideoPicture(pixelWidth: 16, pixelHeight: 16, strips: strips, matrix: .itu709,
                                                        timeStamp: 1, arrivalTime: 0))
         for event in [.firstPacket, .picture(picture, isFirst: true), .picture(picture, isFirst: false),
-                      .waitsBehindLoss(.unfitting), .failed(.stopped)] as [MediaReceiver.Event] {
+                      .rateLowered, .waitsBehindLoss(.unfitting), .failed(.stopped)] as [MediaReceiver.Event] {
             MediaDirector.pass(event, to: lane.screen, tell)
         }
-        XCTAssertEqual(lane.said, ["firstPacket", "picture", "firstPicture", "picture",
+        XCTAssertEqual(lane.said, ["firstPacket", "picture", "firstPicture", "picture", "rateLowered",
                                    "\(News.waitsBehindLoss(.unfitting))", "\(News.failed(.stopped))"])
     }
 

@@ -6,19 +6,23 @@ import XCTest
 /// An offer for the picture's lower limit while the video runs (docs/protocol/
 /// ard.md 26.4 and 29.5), as the receiver's rules see it: against a made-up Mac
 /// and in simulated time.
-final class LowerRateRulesTests: XCTestCase {
-    private static let ms = MediaRun.ms
-    private static let second = MediaMac.second
+class LowerRateRulesTests: XCTestCase {
+    fileprivate static let ms = MediaRun.ms
+    fileprivate static let second = MediaMac.second
     private static let size = RemotePixelSize(width: 128, height: 128)
     private static let tall = RemotePixelSize(width: 128, height: 192)
     private static let new = MediaMac.Keys(seed: 99)
 
+    /// Heads that nobody can read: behind a loss everything waits for a key picture.
+    /// `LowerRateWholeStripsTests` has all of this with heads that can be read.
+    var film: Film { .long }
+
     /// Video without an end from 200 ms on, and an offer for the lower limit
     /// after 4 seconds, unless `offered` says when, or nil for none. `taken`: so
     /// long behind it the Mac begins anew with its keys, or never.
-    private func session(seed: UInt64 = 1, offered: UInt64? = 4 * second, taken: UInt64? = nil,
+    fileprivate func session(seed: UInt64 = 1, offered: UInt64? = 4 * second, taken: UInt64? = nil,
                          _ change: (inout MediaMac) -> Void = { _ in }) -> MediaRun {
-        var mac = MediaMac(seed: seed, begin: MediaRun.begin + 200 * Self.ms)
+        var mac = MediaMac(film: film, seed: seed, begin: MediaRun.begin + 200 * Self.ms)
         mac.goesOn = true
         change(&mac)
         let run = MediaRun(mac: mac)
@@ -29,10 +33,10 @@ final class LowerRateRulesTests: XCTestCase {
     }
 
     private func take(_ run: MediaRun, seed: UInt64 = 77) {
-        run.mac.restart(film: .long, seed: seed, at: run.now, keys: Self.new)
+        run.mac.restart(film: film, seed: seed, at: run.now, keys: Self.new)
     }
 
-    private func check(_ run: MediaRun, _ text: String = "", file: StaticString = #filePath, line: UInt = #line) {
+    fileprivate func check(_ run: MediaRun, _ text: String = "", file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(run.allProblems, [], text, file: file, line: line)
         XCTAssertEqual(run.mac.misdirected + run.mac.strangers, 0, text, file: file, line: line)
         XCTAssertEqual(run.needless, [], text, file: file, line: line)
@@ -54,7 +58,7 @@ final class LowerRateRulesTests: XCTestCase {
 
     /// The longest time from one picture on the screen to the next, from this
     /// time on.
-    private func longestGap(_ run: MediaRun, from begin: UInt64) -> Int {
+    fileprivate func longestGap(_ run: MediaRun, from begin: UInt64) -> Int {
         let times = run.shown.map(\.time).filter { $0 >= MediaRun.begin + begin }
         return zip(times, times.dropFirst()).map { Int(($1 - $0) / Self.ms) }.max() ?? .max
     }
@@ -395,7 +399,7 @@ final class LowerRateRulesTests: XCTestCase {
                 XCTAssertEqual(before.count, offered == nil ? 6 : 12, text)
                 run.act { run, _ in run.rules.displayChanges(true, at: run.now) }
                 let display = MediaMac.Keys(seed: 100)
-                run.mac.restart(film: .long, seed: 78, at: run.now + 110 * Self.ms, keys: display)
+                run.mac.restart(film: film, seed: 78, at: run.now + 110 * Self.ms, keys: display)
                 run.act { $0.rules.begin(.init(keys: display.offered, size: Self.tall), at: $0.now, &$1) }
                 behind = ciphers(run.rules)
                 XCTAssertEqual(behind.count, 12, text)
@@ -535,7 +539,7 @@ final class LowerRateRulesTests: XCTestCase {
             let display = MediaMac.Keys(seed: 100)
             run.at(5 * Self.second) { [self] run in
                 run.act { run, _ in run.rules.displayChanges(true, at: run.now) }
-                run.mac.restart(film: .long, seed: 78, at: run.now + 110 * Self.ms, keys: display)
+                run.mac.restart(film: film, seed: 78, at: run.now + 110 * Self.ms, keys: display)
                 let round = MediaReceiver.Round(keys: display.offered, size: size, isLow: true)
                 run.act { $0.rules.begin(round, at: $0.now, &$1) }
                 XCTAssertFalse(believes(Self.new, 1, run))
@@ -571,7 +575,7 @@ final class LowerRateRulesTests: XCTestCase {
                     let round = MediaReceiver.Round(keys: display.offered, size: size, isLow: true)
                     run.act { $0.rules.begin(round, at: $0.now, &$1) }
                     XCTAssertTrue(believes(Self.new, 1_000, run), text)
-                    run.mac.restart(film: .long, seed: 78, at: run.now + 110 * Self.ms, keys: display)
+                    run.mac.restart(film: film, seed: 78, at: run.now + 110 * Self.ms, keys: display)
                 }
                 run.at(5_300 * Self.ms) { [self] run in
                     run.decodingTime = 5 * Self.ms
@@ -598,7 +602,7 @@ final class LowerRateRulesTests: XCTestCase {
             run.act { $0.rules.begin(round, at: $0.now, &$1) }
             run.at(4_750 * Self.ms) { run in
                 XCTAssertEqual(run.shown.last?.picture.round, 1)
-                run.mac.restart(film: .long, seed: 78, at: run.now, keys: display)
+                run.mac.restart(film: self.film, seed: 78, at: run.now, keys: display)
             }
         }
         run.run(until: 10 * Self.second)
@@ -673,5 +677,44 @@ final class LowerRateRulesTests: XCTestCase {
         let late = Self.new.offered
         over.act { $0.rules.begin(.init(keys: late, size: Self.size, isLow: true, isForRate: true), at: $0.now, &$1) }
         XCTAssertTrue(bytes(late).allSatisfy { $0 == 0 })
+    }
+}
+
+/// The same offer where the undamaged strips go on behind a loss (26.3, item 14):
+/// nothing that is so without it changes.
+final class LowerRateWholeStripsTests: LowerRateRulesTests {
+    private static let woven = Film.woven()
+    private var isRead = true
+    override var film: Film { isRead ? Self.woven : .long }
+
+    /// A weak network: single strips are lost all the time, before the offer, while
+    /// it is out and behind it. The pictures are shown all the same, of the old video
+    /// and of the new one. If nobody can read the heads, more than a third is not.
+    func testSingleLossesAllTheTime() {
+        for seed in 1...6 as ClosedRange<UInt64> {
+            for isRead in [true, false] {
+                self.isRead = isRead
+                let text = "seed \(seed), heads read \(isRead)"
+                let run = session(seed: seed, taken: 140 * Self.ms)
+                run.road = Road { datagram, _ in
+                    guard case .strip(let picture, let place, _, _, let isKey) = datagram.label else { return .arrives }
+                    return !isKey && picture > 20 && picture % 23 == Int(seed) && place == 1 + picture / 23 % 3 ? .lost : .arrives
+                }
+                run.run(until: 12 * Self.second)
+                check(run, text)
+                XCTAssertEqual(run.takenAt.count, 1, text)
+                XCTAssertTrue(run.isUpToDate, text)
+                XCTAssertEqual(run.shown.last?.picture.round, 1, text)
+                let shown = Set(run.shown.map(\.picture.number))
+                let first = run.shown.first { $0.picture.round == 1 }?.picture.number ?? .max
+                // The old video's last ones, which waited for a lost packet when the
+                // new video came, are not shown behind it.
+                let missing = (0..<(shown.max() ?? 0)).filter { !shown.contains($0) && !(first - 4..<first).contains($0) }
+                if isRead { XCTAssertEqual(missing, [], text) } else { XCTAssertGreaterThan(missing.count, 200, text) }
+                // What is left is the wait for a packet that may be late (row 63).
+                if isRead { XCTAssertLessThan(longestGap(run, from: Self.second), 90, text) }
+                XCTAssertEqual(Set(run.patched.map(\.picture.round)), [0, 1], text)
+            }
+        }
     }
 }
