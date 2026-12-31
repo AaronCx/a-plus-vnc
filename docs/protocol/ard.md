@@ -6920,8 +6920,9 @@ disturbed the losses did not end: with 8,000,000 there were fewer, with
 12,000,000 as many as before. The price is a coarser picture while it moves. Text
 that stands still was as readable as before. [own observation, 2026-12-31, our own Swift client]
 
-**A Mac takes such an offer while the video runs.** In the one run in which that
-was tried, nothing new was shown for 130 milliseconds, and the session, its
+**A Mac takes such an offer while the video runs.** The one that was asked did so
+in all three runs, within 0.14 seconds. In the first nothing new was shown for 130
+milliseconds meanwhile, in the others for 164 at the most, and the session, its
 sockets and its sound went on (section 33.19). So nobody has to wait for a new
 connection. [own observation, 2026-12-31, our own Swift client]
 
@@ -8059,11 +8060,11 @@ does with it is not known, so nothing may get worse by it: [own observation,
    takes their place, or the session ends. A Mac that takes the offer ends the old
    video, so a client that had thrown the keys away would stand before one that it
    cannot read. One that takes it after 20 seconds is therefore followed as the one
-   Mac that was asked, which took 0.14. How long another one takes is not known, nor
-   this one on a weak network, where the answer to a first offer once took 3
-   seconds and once had not come after 5 (section 29.4). When the network is gone,
-   the Mac may not even have the offer yet, and it takes it when it has. An answer
-   with the picture decides nothing, because only the picture does. The price is
+   Mac that was asked, which took 0.12 to 0.14. How long another one takes is not
+   known, nor this one on a weak network, where the answer to a first offer once
+   took 3 seconds and once had not come after 5 (section 29.4). When the network is
+   gone, the Mac may not even have the offer yet, and it takes it when it has. An
+   answer with the picture decides nothing: only the picture does. The price is
    that each packet of the old video is checked under the new keys first, twice and
    in vain (row 60), for as long as the Mac does neither: about 1.5 microseconds for
    1,200 bytes on an M4 (`docs/benchmarks.md`). [scratch check, 2026-12-31, with our
@@ -9761,11 +9762,11 @@ was asked. [own observation, 2026-12-24, our own Swift client; own observation,
 ours moved on its screen all the time. The client was a trial version of PlusARD
 whose rates could be set by hand, for 17 to 20 seconds a run. The client that
 decides by itself (section 26.4) was written after that; what it did with the same
-Mac is at the end. "Aim" is what the Mac's encoder says in its log that it aims at, in
-Mbit/s. "Sent" is the mean and in brackets the greatest second, in Mbit/s too. The
-quantiser is the encoder's measure of how coarse the picture is: 45 was the most
-it used. [own observation, 2026-12-31, our own Swift client; own observation,
-2026-12-31, a Mac's own system log, for the aim]
+Mac is at the end. "Aim" is what the Mac's encoder says in its log that it aims
+at, in Mbit/s. "Sent" is the mean and in brackets the greatest second, in Mbit/s
+too. The quantiser is the encoder's measure of how coarse the picture is: 45 was
+the most it used. [own observation, 2026-12-31, our own Swift client; own
+observation, 2026-12-31, a Mac's own system log, for the aim]
 
 | Rates in the offer | Runs | Aim | Sent | Packets lost | Pictures shown a second | Longest time without a new one | Quantiser |
 |---|---|---|---|---|---|---|---|
@@ -9820,11 +9821,11 @@ by type 205 with format 1: of 33 that were asked for none came again. That was o
 moment of loss, and has to be tried again. (Q52)
 
 **The client that decides by itself,** from 13:18 to 13:26 the same day, with the
-same Mac and window. It was an earlier state of what this section and 33.20 led to.
-With nothing lost on purpose it ran twice for 60 seconds, lost 6 packets and 762 in
-one moment, and rightly did not ask. The version before it, beside these runs, lost
-3,668 and 4,222. Then the client itself threw away all packets of a tenth of a
-second, 7 and 12 seconds after the first one:
+same Mac and window, in an earlier state. Still without what section 33.20 is
+about, and with nothing lost on purpose, it ran twice for 60 seconds, lost 6
+packets and 762 in one moment, and rightly did not ask. The version before it,
+beside these runs, lost 3,668 and 4,222. Then, with both, the client itself threw
+away all packets of a tenth of a second, 7 and 12 seconds after the first one:
 
 | Thrown away besides | Asked, and taken after | Longest time without a new picture | The Mac's aim |
 |---|---|---|---|
@@ -9844,9 +9845,9 @@ again. The client was another trial version of PlusARD, on an M4 with macOS
 27.2.1, which could follow either of two rules: the one until then, by which
 nothing is shown from a loss until a key picture is here, and the one of section
 26.3, item 14. The client that has it for good was written after that; an earlier
-state of it met the same Mac an hour later, see below. The runs took 17 to 20 seconds each. [own observation,
-2026-12-31, our own Swift client, for all of this section unless a note says
-otherwise]
+state of it met the same Mac an hour later, see below. The runs took 17 to 20
+seconds each. [own observation, 2026-12-31, our own Swift client, for all of this
+section unless a note says otherwise]
 
 **Single losses.** The offer had no rate above 8,000,000. The client itself threw
 away every 500th packet of the picture, 28 or 29 in a run:
@@ -9869,9 +9870,10 @@ away every 500th packet of the picture, 28 or 29 in a run:
 That is no difference: a burst hits all four places. Against bursts the lower
 limit helps (section 26.4), and this against single losses.
 
-**What a loss reached** until the next key picture, which was here 31 to 92
-milliseconds later in the mean of a run. In the four runs with single losses, how
-many of the strips behind it lacked nothing by their heads:
+**What a loss reached** until the next key picture. In the four runs with single
+losses that was here about 62, 32, 62 and 37 milliseconds later in the mean, in the
+order of their table, and 31 to 92 for the losses of one place in one run. How many
+of the strips until then lacked nothing by their heads, in all four together:
 
 | Lost in place | How often | In the other places | In the same place |
 |---|---|---|---|
@@ -9880,8 +9882,9 @@ many of the strips behind it lacked nothing by their heads:
 | 2 | 32 | all | 90 of 137 |
 | 3 | 61 | 239 of 261; one of these times something else was lost as well | 130 of 260 |
 
-No damaged place stood still for more than 152 to 261 milliseconds, the longest
-time of each run.
+In the two runs that went on with whole strips no place stood still for more than
+260 and 152 milliseconds. In the two that waited all four did, for up to 514 and
+151.
 
 **The decoder** reported no error in any of the eight runs. In the two with single
 losses and the new rule it got 508 and 343 strips in spite of a loss, and 104 and

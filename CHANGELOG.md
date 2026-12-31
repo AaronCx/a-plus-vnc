@@ -11,14 +11,13 @@ listed here.
   Mac was seen to aim at 21. It does so in the running video, with one more offer,
   after two seconds within 30 in which 100 packets or more were lost. One Mac was
   asked in three runs and took it each time, within 0.14 seconds. The picture is
-  coarser while it moves. If the Mac
-  refuses the offer or passes it over, the client goes on with the video there is,
-  for as long as the Mac sends it; one that takes it late is followed, however
-  late. The lower limit stays for the rest of the connection, and for those that
-  the same `PlusARDBackend` makes after it, unless the Mac refused it; a new
-  backend begins with the usual limit. What follows when a Mac does not take the
-  offer or takes it late was tried only with a Mac that the tests play
-  (`docs/protocol/ard.md` 26.4, 29.5 and 33.19).
+  coarser while it moves. If the Mac refuses the offer or passes it over, the
+  client goes on with the video there is, for as long as the Mac sends it; one that
+  takes it late is followed, however late. The lower limit stays for the rest of
+  the connection, and for those that the same `PlusARDBackend` makes after it,
+  unless the Mac refused it; a new backend begins with the usual limit. What
+  follows when a Mac does not take the offer or takes it late was tried only with a
+  Mac that the tests play (`docs/protocol/ard.md` 26.4, 29.5 and 33.19).
 - `RemoteCore`: `RemoteVideoStats.isRateLowered` says that it is so. The new
   parameter of the initialiser is false by default. The diagnostic `media.rate`
   says when the lower limit was asked for, taken or refused.
@@ -33,10 +32,9 @@ listed here.
   lost at once it made no difference. Key pictures are asked for as before, and a
   video that brings no whole picture any more ends after the same time, which
   begins anew when the Mac takes the lower limit. If a device's decoder refuses a
-  strip behind a loss, the client goes back
-  to the earlier way for the rest of the connection, and the diagnostic
-  `media.loss` says so. No phone has been tried yet (`docs/protocol/ard.md` 24.2,
-  26.3 and 33.20).
+  strip behind a loss, the client goes back to the earlier way for the rest of the
+  connection, and the diagnostic `media.loss` says so. No phone has been tried yet
+  (`docs/protocol/ard.md` 24.2, 26.3 and 33.20).
 - `RemoteCore`: `RemoteVideoStats.picturesPatched` counts the pictures that were
   shown with old rows because of a loss. The new parameter of the initialiser is
   0 by default. `picturesCut` still counts only those of which the Mac left a
