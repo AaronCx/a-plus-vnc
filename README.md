@@ -236,9 +236,8 @@ host, so that no user-interface framework is needed to describe either.
   `init(pixelWidth:pixelHeight:strips:matrix:timeStamp:arrivalTime:hostTime:)`
   gives nil for strips that do not cover the picture. Where the host left out a
   part, or a part was lost, the strip is that of the picture before, in the same
-  buffer. A
-  `RemoteVideoPicture.HostTime` says when the host took the picture, by the
-  host's clock: `seconds`, which do not wrap and never fall, and `stream`,
+  buffer. A `RemoteVideoPicture.HostTime` says when the host took the picture, by
+  the host's clock: `seconds`, which do not wrap and never fall, and `stream`,
   the count they belong to, both set through `init(stream:seconds:)`. Only the
   difference between two pictures of one `stream` means anything: another
   number says that the count began anew, and no number comes twice while the
@@ -427,9 +426,9 @@ first offer, during which the screen stands still.
 
 A picture comes as four strips, and when a packet is lost, only what is made from
 its strip stands still. The rest goes on, and the key picture that the client asks
-for at once makes it whole again. In four runs with one Mac, with a limit of 8
-Mbit/s and single packets thrown away on purpose, it was there after 31 to 92
-milliseconds on average, by the run, and no part stood still for more than 0.26
+for at once makes it whole again. In two runs with one Mac, with a limit of 8
+Mbit/s and one packet of 500 thrown away on purpose, it was there after about 62
+and 37 milliseconds on average, and no part stood still for more than 0.26
 seconds. `RemoteVideoStats.picturesPatched` counts the pictures with such old
 rows. When so much is lost at once that it hits all four, the whole picture waits,
 and so does everything at the beginning of a video, also of the one with the lower
@@ -554,9 +553,10 @@ whole, with the loudness it was made with.
 **Not proved:** how the sound sits beside the picture, and whether the Mac goes
 on playing it itself; a pause of the app on a phone; whether a phone's decoder
 goes on behind a loss; a Mac whose display is dark before the session begins: if
-it does not answer the offer, the session stays in Standard mode; another Mac or version of macOS, and what one says that cannot do
-it; several displays; a network with a router in between; sessions longer than
-some minutes, and the memory they take.
+it does not answer the offer, the session stays in Standard mode; another Mac or
+version of macOS, and what one says that cannot do it; several displays; a network
+with a router in between; sessions longer than some minutes, and the memory they
+take.
 
 ### Trying it against a real Mac
 
