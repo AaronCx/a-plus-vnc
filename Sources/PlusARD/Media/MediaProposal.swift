@@ -17,12 +17,26 @@ extension MediaProposals {
                     random: MediaOffer.RandomSource = RFBOptions.standard.random) -> MediaProposals? {
         guard let sound = MediaProposal.source(otherThan: nil, limits, random),
               let picture = MediaProposal.source(otherThan: sound, limits, random),
-              let soundCall = MediaProposal.call(random), let pictureCall = MediaProposal.call(random),
-              let soundList = MediaProposal.list(mode: ARDNumbers.Proposal.soundMode, call: soundCall,
-                                                 of: MediaProposal.sound(source: sound)),
-              let pictureList = MediaProposal.list(mode: ARDNumbers.Proposal.pictureMode, call: pictureCall,
-                                                   of: MediaProposal.picture(source: picture)) else { return nil }
-        return MediaProposals(sound: soundList, picture: pictureList, names: Names(sound: sound, picture: picture))
+              let soundCall = MediaProposal.call(random), let pictureCall = MediaProposal.call(random)
+        else { return nil }
+        return made(Names(sound: sound, picture: picture), Calls(sound: soundCall, picture: pictureCall))
+    }
+
+    /// The same two with no rate in them above `limit` bits a second, for
+    /// another offer of the same connection (26.4). Nil for proposals from
+    /// outside: nobody here knows what is in them.
+    func limited(to limit: UInt32) -> MediaProposals? {
+        guard let names, let calls else { return nil }
+        return Self.made(names, calls, limit: limit)
+    }
+
+    private static func made(_ names: Names, _ calls: Calls, limit: UInt32 = .max) -> MediaProposals? {
+        guard let sound = MediaProposal.list(mode: ARDNumbers.Proposal.soundMode, call: calls.sound,
+                                             of: MediaProposal.sound(source: names.sound, limit: limit)),
+              let picture = MediaProposal.list(mode: ARDNumbers.Proposal.pictureMode, call: calls.picture,
+                                               of: MediaProposal.picture(source: names.picture, limit: limit))
+        else { return nil }
+        return MediaProposals(sound: sound, picture: picture, names: names, calls: calls)
     }
 }
 
@@ -31,14 +45,15 @@ extension MediaProposals {
 enum MediaProposal {
     private typealias Numbers = ARDNumbers.Proposal
 
-    /// The sound's message. `source`: our identifier on its flow.
-    static func sound(source: UInt32) -> WireMessage {
+    /// The sound's message. `source`: our identifier on its flow. `limit`: no
+    /// rate is above it, in bits a second.
+    static func sound(source: UInt32, limit: UInt32) -> WireMessage {
         message(stream: WireMessage([(1, source), (2, 0), (3, 0), (4, Numbers.soundBits), (5, 0), (6, 0)]),
-                field: Numbers.soundField)
+                field: Numbers.soundField, limit)
     }
 
     /// The picture's message: HEVC and nothing else, in four strips.
-    static func picture(source: UInt32) -> WireMessage {
+    static func picture(source: UInt32, limit: UInt32) -> WireMessage {
         var codec = WireMessage([(1, UInt32(ARDNumbers.MediaType.picture))])
         for number in Numbers.codecVariants {
             codec.add(2, WireMessage([(1, 1), (2, number), (3, Numbers.codecVariantBits), (4, 0)]))
@@ -47,15 +62,15 @@ enum MediaProposal {
         var stream = WireMessage([(1, source), (2, 0)])
         stream.add(3, codec)
         stream.add([(6, UInt32(ARDNumbers.MediaType.strips)), (7, 1), (8, Numbers.colours), (9, 1), (12, 1)])
-        return message(stream: stream, field: Numbers.pictureField)
+        return message(stream: stream, field: Numbers.pictureField, limit)
     }
 
     /// What both have around their stream.
-    private static func message(stream: WireMessage, field: UInt32) -> WireMessage {
+    private static func message(stream: WireMessage, field: UInt32, _ limit: UInt32) -> WireMessage {
         var message = WireMessage([(1, 1), (2, 1)])
         message.add(field, stream)
         for rate in Numbers.rates {
-            message.add(9, WireMessage([(1, 0), (2, rate.bitsPerSecond), (3, rate.use)]))
+            message.add(9, WireMessage([(1, 0), (2, min(rate.bitsPerSecond, limit)), (3, rate.use)]))
         }
         return message
     }

@@ -101,7 +101,9 @@ sentence that introduces a list or a table covers the whole of it too.
   section 33.16, the next morning. With the date 2026-12-24 they are section
   33.17: when each packet arrived in four short sessions of ours, and the log of
   a Mac that a phone was connected to; and section 33.18: strips that a Mac
-  left out, and displays that were asked for with 120 pictures a second.
+  left out, and displays that were asked for with 120 pictures a second. With
+  the date 2026-12-31 both are section 33.19: the same video with other limits
+  in the offer, and an offer in the middle of it.
 - `[protobuf encoding guide, "Section title"]` is Google's public description
   of protobuf's wire format, a page of its documentation, and `[ITU-T H.265,
   section N]` the standard of HEVC. The owner of this package allowed both on
@@ -386,7 +388,7 @@ part. [our choice for the list]
 | 31 | HEVC, 4:4:4, 8 bits, full range | 24.1 | seen | E38; done for one phone, which decodes it in hardware (section 25.2) |
 | 32 | After a change of size the client has to send a new media offer, or the media stops | 27 | seen, and done | done (section 33.13): the media stopped, and a new offer with new keys brought it back |
 | 33 | The sound block is not optional. These notes had here too that a very low bit rate silences it: the field is no bit rate | 28.4 | seen, and read | done for the field (section 28.4): what silences the sound also makes the Mac report an error 50 times a second. That the block is needed was not tried |
-| 34 | The Mac takes both styles of reports about loss | 26.1 | seen for the older one, stated for the other | done for two of them, type 206 with format 1 and with format 4 (section 26.5). E39 for the older style |
+| 34 | The Mac takes both styles of reports about loss | 26.1 | seen for the older one, stated for the other | done for type 206 with format 1 and with format 4 (section 26.5). Type 205 with format 1 and with format 3 brought nothing, in one run each (section 33.19). E39 for the older style |
 | 35 | The host scale is answered by a display layout, or by DesktopSize when 1101 is not listed, and a request that reaches the Mac before that answer brings nothing | 17.3 | read for the scale; the write-up does not say what answers it | done (sections 33.8 and 33.9). With 1105 listed and 1101 not, DesktopSize came; with neither 1101 nor -223 listed, nothing told the client the new size |
 | 36 | ZRLE's compact pixel has 3 bytes in our format, and the colours of ZRLE and Raw are where the pixel format puts them | 12.2 | the write-up says nothing; the RFC asks for 3 bytes at our depth of 24 | done in part (section 33.9): the 3 bytes, and that the bytes of red and blue move as the format moves them, in ZRLE as in Raw, by arithmetic. Which byte holds red nobody looked at. The Mac sent 3 bytes at a depth of 32 too, where the RFC asks for 4 |
 
@@ -4896,9 +4898,19 @@ ten, and each answer had the same ten in an order that changed: [own capture,
 So field 2 is an upper limit in bits a second, and 262,144 marks the row that
 counts for this video. Which row another Mac or another size goes by is not
 known. Our client therefore sends all six that begin with 0, with the numbers
-of Apple's viewer. A lower number would spare a slow network (section 26.4).
+of Apple's viewer. When the network loses too much, it sends the same six once
+more with no number above 8,000,000, which leaves h as it is (section 26.4).
 [own observation, 2026-12-22, our own media offers; inferred for the meaning
 of the two fields; our choice]
+
+**The limit was tried again with whole sessions of our client** (section 33.19).
+With 12,000,000, 8,000,000 or 5,000,000 in place of every higher number the
+Mac's encoder aimed at just that. With 8,000,000 in row c and the others as they
+are it aimed at 8,000,000 as well, and so it did with row c alone. So c is the
+row that counts at 2880 by 1800 too. With the usual six the encoder did not aim
+at the 60,000,000 of row c but at 20,770,000. Why is not known. [own observation,
+2026-12-31, our own Swift client; own observation, 2026-12-31, a Mac's own system
+log]
 
 **What our client sends,** all of it (section 34.7 has the bytes):
 
@@ -4911,12 +4923,13 @@ of the two fields; our choice]
 Nothing in it comes from the device or from its owner: no model, no version of
 a system, no name of a program and no clock. From one connection to the next
 only the two source identifiers, the two call identifiers and the order of the
-lists' entries change. The numbers without which video came, and which say
-nothing about anybody, are sent all the same where Apple's viewer sends them
-inside the two streams and in the fields 1 and 2, because another Mac may look
-at them. The bench program sent an offer with just these fields and numbers,
-for a display of 3840 by 2160 pixels and no other, and video came. [own
-observation, 2026-12-22, our own media offers; our choice]
+lists' entries change, and the rates when they have the lower limit. The numbers
+without which video came, and which say nothing about anybody, are sent all the
+same where Apple's viewer sends them inside the two streams and in the fields 1
+and 2, because another Mac may look at them. The bench program sent an offer
+with just these fields and numbers, for a display of 3840 by 2160 pixels and no
+other, and video came. [own observation, 2026-12-22, our own media offers; our
+choice]
 
 **A proposal is not bound to a session, a key or a size.** Our own program
 gave the Mac the two recorded proposals back, in seven sessions. The Mac took
@@ -6516,7 +6529,7 @@ the Mac works with both. (seen for Apple's viewer, stated for the other)
 |---|---|---|
 | Report on reception | type 201, with a name packet of type 202 | an empty sender report, type 200 |
 | Ask for a key picture | type 192, an old form from the standard for another codec | type 206 with format 4, and type 206 with format 1 for a lost picture |
-| Ask for lost packets again | not seen | type 205 with format 1 |
+| Ask for lost packets again | not seen | type 205 with format 1. It brought nothing when we tried it (section 26.5) |
 | Say which pictures arrived | type 204, subtype 5, with a number that counts up | type 204, for the same purpose |
 
 The Mac sends sender reports, type 200. (seen) [write-up, section 10.8]
@@ -6644,7 +6657,8 @@ Performance sessions]
    is not known to us. [own observation, 2026-12-22, our first High Performance
    sessions; write-up, section 10.8]
 4. No request for lost packets and no confirmation of pictures in the first
-   version. Both wait for E39.
+   version. The first was tried once and brought nothing (section 26.5). Both wait
+   for E39.
 5. While a picture is missing, the last one that could be shown stays on the
    screen.
    Strips that depend on lost ones are **not** given to the decoder. They
@@ -6770,9 +6784,30 @@ write-up, sections 10.3 and 10.8]
 **An upper limit stands in the proposal.** One of the rates in it is a number
 of bits a second that the Mac kept to: 16.0 Mbit/s with 20,000,000 in its row,
 6.9 with 8,000,000, for the same moving page and still at sixty pictures a
-second (section 20.6). It is told before the video begins, so another limit
-means another offer. Whether the Mac goes below it by itself is the open part.
-(Q51) [own observation, 2026-12-22, our own media offers; inferred]
+second (section 20.6). It stands in an offer and nowhere else, so another limit
+means another offer. [own observation, 2026-12-22, our own media offers;
+inferred]
+
+**The Mac does not slow down by itself.** In six runs of our client with the
+usual limit its encoder aimed at 20.77 Mbit/s all the time, also in the one in
+which 18 percent of the packets were lost. Every second it had our reports, which
+say what is missing. Nor did it slow down when it was asked to in the way of RFC
+5104 (section 26.5). What it does with fewer pictures is below. (Q51) [own
+observation, 2026-12-31, our own Swift client; own observation, 2026-12-31, a
+Mac's own system log]
+
+**A lower limit helps where the network is too small.** The same moving window at
+2880 by 1800, for 17 to 20 seconds a run, over the Wi-Fi of a home (section
+33.19): with 12,000,000 or 8,000,000 in the offer nothing was lost, where 2 to 18
+percent were with the usual rates, in bursts. In a time in which the radio was
+disturbed the losses did not end: with 8,000,000 there were fewer, with
+12,000,000 as many as before. The price is a coarser picture while it moves. Text
+that stands still was as readable as before. [own observation, 2026-12-31, our own Swift client]
+
+**A Mac takes such an offer while the video runs.** In the one run in which that
+was tried, nothing new was shown for 130 milliseconds, and the session, its
+sockets and its sound went on (section 33.19). So nobody has to wait for a new
+connection. [own observation, 2026-12-31, our own Swift client]
 
 **The bit rate, measured.** In the straight session, on a screen that moved
 all the time, 27.4 Mbit/s on average over 88 seconds, 9.7 to 52.8 in single
@@ -6792,15 +6827,53 @@ capture, 2026-12-22, Apple's viewer in a High Performance session; inferred]
 What our client can do with what is known, in this order: [our choice]
 
 1. offer again with a lower limit in the rates of the proposal (section
-   20.6), which is not built. These notes had fewer pictures than 60 a second
-   here, by an offer with option bit 0 clear, and expected 30. That does not
-   work (section 20.4);
-2. ask for a smaller display, with a display request (section 18);
-3. go to Standard.
+   20.6). It does this by itself, see below. These notes had fewer pictures than
+   60 a second here, by an offer with option bit 0 clear, and expected 30. That
+   does not work (section 20.4);
+2. ask for a smaller display, with a display request (section 18). It does not do
+   this by itself;
+3. go to Standard, when the video ends (section 29.4).
 
-It measures for this: packets lost and received per source, the spread of
-their arrival, the time from the first packet of a picture to its decoding,
-and the age of the picture on the screen. [our choice]
+**When our client lowers the limit.** Once a second it looks at how many packets
+of both flows were lost since the second before, less those that came late after
+all, and never less than none. [our choice, every item]
+
+1. A second with 100 or more is a crowded one. Two crowded seconds among the last
+   30 bring the lower limit (section 32, row 115). The losses come in bursts, a
+   second with some hundred or thousand and then several without any, so a rule
+   that wants most seconds to be bad would never act. In the six runs with the
+   usual limit "5 of 10" would have acted in none and this one in three, after 14,
+   9 and 4 seconds. In a run with a single bad second it does nothing. [own
+   observation, 2026-12-31, our own Swift client]
+2. The first 2 seconds of a video do not count, for each new size or display
+   anew. Nor does a second in which there is no video on the screen, the display
+   sleeps, is asked for or changes, or an offer has no answer yet. They pass all
+   the same, so what was before them gets older.
+3. The limit is 8,000,000 bits a second (row 114). 12,000,000 lost nothing
+   either on a good radio, but single seconds were as large as with the usual
+   limit, and on a disturbed one it helped nothing. 5,000,000 brought the encoder
+   to the coarsest it has, and it sent more than that. [own observation, 2026-12-31, our own Swift client]
+4. It is asked for once in a connection, and never raised again there. Every
+   further offer of the connection has it as well. A trial of the higher limit
+   would bring the losses back to somebody who has just got rid of them. Only a
+   Mac that refuses it, or answers without the picture, has the usual rates in
+   the further offers: it might refuse the limit there too, and a refused offer
+   for another display ends the video. The limit was never in force then, so
+   nothing is raised, and it is not asked for again.
+5. The next connection of the same client to that Mac, as after video that
+   stopped (section 29.5), has the lower limit from its first offer on. A client
+   that the app makes anew begins with the usual one. It is remembered from the
+   moment it is asked for until the Mac refuses it. One to which the Mac says
+   nothing stays: first offers with it were taken each time. After a refusal the
+   next connection begins with the usual rates, and may ask once itself.
+6. Proposals from outside are bytes that the client does not read. It cannot put
+   a limit into them, so it does nothing.
+
+Lateness, jitter and silences of the line do not count here: a good wireless
+network has them too (section 33.17). How the offer is made while the video runs,
+and what happens if nothing comes of it, is in section 29.5. The owner of the
+client sees it in the figures of the video, and in a note for its log. [our
+choice]
 
 ### 26.5 What a Mac sent, and what it answered
 
@@ -6871,8 +6944,17 @@ times of a session at most. So the figures show that key pictures come soon
 when they are asked for, and not that every request got one of its own. The
 Mac takes both forms, no key picture came unasked, and no difference between
 the two was seen; the shares were taken in two sessions with different losses.
-The types 192, 205 and 204 were not tried. (Q52, E39) [own observation,
+The types 192 and 204 were not tried. (Q52, E39) [own observation,
 2026-12-22, our first High Performance sessions; inferred]
+
+**Type 205 brought nothing, in one run each.** With format 3 a receiver tells the
+sender the most it may send [RFC 5104, section 4.2.1]. Our client sent it five
+times while the video ran, and the encoder went on aiming at 20.77 Mbit/s. With
+format 1 it asks for single packets again [RFC 4585, section 6.2.1]. It asked for
+33 that were lost in one moment, and none came. So the limit goes into an offer,
+and what is lost is made good by a key picture. Neither is in our client. (Q51,
+Q52) [own observation, 2026-12-31, our own Swift client; own observation,
+2026-12-31, a Mac's own system log, for the encoder; our choice]
 
 **How fast one request is answered** was measured later: nine requests of type
 206 with format 1, under the identifier the Mac expects from the start, each
@@ -6987,6 +7069,10 @@ How the client gets from the old stream to the new one: [our choice]
    before the new offer. Behind the offer a loss is one like any other.
 7. Our reports go out under the newest keys with which a packet has come on
    that flow. Before that the Mac may not have the new ones yet.
+8. An offer for the picture's lower limit is no change of this kind, although it
+   brings new keys and new sources as well. The size and the display stay, and
+   the old video goes on until the new one is here (section 29.5). Only once the
+   Mac sends its picture do the points 3 and 4 hold for it.
 
 The layout comes by TCP and the video by UDP, so a key picture of the old
 stream can still arrive after the layout with the new size. The strip decoder
@@ -7585,16 +7671,17 @@ observation, 2026-12-22, our own Swift client]
   seconds that began 3 seconds after the first picture. [own observation,
   2026-12-23, our own Swift client; our choice]
 
-A packet, on whichever flow, sets all of this back, and so does another offer.
-What the Mac said before that one, while its display slept and no video was
-due, shows nothing about a silence behind it: a client that let it count gave
-video up 10 seconds behind such an offer when a gap began with it. What the
-person types during a gap goes the way of the main connection, as in Standard
-mode: TCP keeps it. The owner is told nothing. [our choice; own observation,
-2026-12-22, our own Swift client, and own observation, 2026-12-23, our own
-Swift client, for the times behind a gap; inferred, for TCP and the probes;
-scratch check, 2026-12-23, with our own receiver in a model, for a gap behind
-another offer]
+A packet, on whichever flow, sets all of this back, and so does another offer,
+but not one for the picture's lower limit: behind that one the waits of the
+video that runs go on (section 29.5). What the Mac said before an offer for
+another display, while its own slept and no video was due, shows nothing about a
+silence behind it: a client that let it count gave video up 10 seconds behind
+such an offer when a gap began with it. What the person types during a gap goes
+the way of the main connection, as in Standard mode: TCP keeps it. The owner is
+told nothing. [our choice; own observation, 2026-12-22, our own Swift client,
+and own observation, 2026-12-23, our own Swift client, for the times behind a
+gap; inferred, for TCP and the probes; scratch check, 2026-12-23, with our own
+receiver in a model, for a gap behind another offer]
 
 **The picture's flow has a limit of its own.** With the sound's packets coming
 all the time, the 5 seconds above say nothing about the picture's flow: when
@@ -7736,9 +7823,9 @@ rectangles go on meanwhile.
 
 The proposals are made once for a connection, before its login, and every
 offer in it has the same two: the same source identifiers of ours, as section
-27 has it, and the same call identifiers. A connection made anew draws all
-four again. Proposals handed in from outside, as a test does, take the place
-of the client's own.
+27 has it, and the same call identifiers. Only their rates can become lower on
+the way (section 26.4). A connection made anew draws all four again. Proposals
+handed in from outside, as a test does, take the place of the client's own.
 
 The Mac's ports are 5900 for the sound and 5901 for the picture, whatever port
 was dialled (section 20.1). The receiver gets the offer's keys and the size of
@@ -7779,7 +7866,8 @@ there is one. Those beyond row 54 of section 32, and one that comes before any
 offer, are ignored. One that it cannot read (rows 51 to 53), or that has no
 block for the picture, is no answer for the wait of section 29.4. A refusal
 (section 20.7) ends video at once while an offer is without its picture; at
-any other time it refuses nothing and is ignored.
+any other time it refuses nothing and is ignored. The answer to an offer for the
+lower limit is another matter, and never ends video: see below.
 
 **The switch.** Nothing on the screen changes before the first whole picture.
 With it, in one step:
@@ -7818,6 +7906,82 @@ meanwhile the newest is shown.
   person turns a phone as often as they like. A layout that turns without being
   asked, because somebody chose or turned a display at the Mac, is another
   size like any other.
+
+**An offer for the picture's lower limit,** in the middle of the video. Section
+26.4 says when it is made. It has the size and the display there are, new keys
+and a new session identifier, and the same source identifiers of ours, call
+identifiers, sockets and ports as the one before. It goes out alone, without a
+list of encodings. One Mac took such an offer (section 33.19). What another one
+does with it is not known, so nothing may get worse by it: [own observation,
+2026-12-31, our own Swift client; our choice]
+
+1. *The old video goes on.* It is shown, what it loses is asked for, its silence
+   is watched as before, and its reports go out under its keys. The new keys lie
+   beside the old ones, and every packet is tried with both. This is no display
+   that changes: nothing of section 27 begins, and it does not count for row 70
+   of section 32.
+2. *The Mac takes it.* The first packet of the picture that opens under the new
+   keys decides it, not the answer, and not the sound. A report under these keys
+   does as well when it counts packets of a source of which none has come, and
+   none comes in the 200 milliseconds behind it (section 23.3, at the end). Then
+   the Mac has sent the new key picture, and all of it was lost. If the screen
+   stands still behind it, nothing else would ever tell, and a request would go
+   to a source that the Mac has ended. So the new video is asked for a key picture
+   right then, about 1.3 seconds after the lost one, as behind an offer for
+   another display. From there on the new video counts. What the old one lacked is
+   forgotten, and the new one has 10 seconds for its first whole picture (row 74);
+   what follows if it has none is what follows for any video (section 29.4). The
+   old keys go with the first strip that the decoder gets, as in section 27, point
+   3. For the owner no other display has begun. [scratch check, 2026-12-31, with
+   our own receiver in a model, for the 1.3 seconds; our choice]
+3. *The Mac refuses, or answers without the picture.* The new keys are wiped at
+   once, and the old video goes on. The offers behind it have the usual rates
+   again (section 26.4).
+4. *The Mac says nothing, or yes and sends no picture.* The old video goes on, and
+   the new keys stay beside its own. No time takes them away: the first sign of the
+   picture does what point 2 says, a refusal what point 3 says, the next offer
+   takes their place, or the session ends. A Mac that takes the offer ends the old
+   video, so a client that had thrown the keys away would stand before one that it
+   cannot read. One that takes it after 20 seconds is therefore followed as the one
+   Mac that was asked, which took 0.14. How long another one takes is not known, nor
+   this one on a weak network, where the answer to a first offer once took 3
+   seconds and once had not come after 5 (section 29.4). When the network is gone,
+   the Mac may not even have the offer yet, and it takes it when it has. An answer
+   with the picture decides nothing, because only the picture does. The price is
+   that each packet of the old video is checked under the new keys first, twice and
+   in vain (row 60), for as long as the Mac does neither: about 1.5 microseconds for
+   1,200 bytes on an M4 (`docs/benchmarks.md`). [scratch check, 2026-12-31, with our
+   own receiver in a model; our choice]
+5. *Something else came under the new keys before that,* the sound, or a report
+   that does not say what point 2 asks of it: then the Mac uses them, and not even
+   a refusal takes them away. A picture that comes after all is taken as in 2.
+6. *The Mac ends its video for it and sends none.* Then both flows are silent, or
+   the picture's is, and the rules of section 29.4 end the video as they would
+   without the offer. The new connection has the lower limit from the start, if it
+   offers video at all.
+
+Whose answer it is, goes by the order. The offer goes out only when the Mac has
+answered every one before it, so its first answer behind it, a refusal or not, is
+to this one, also when another offer has gone out meanwhile. What cannot be read
+is no answer. Row 54 counts this offer like any other. A Mac that passes the offer
+over in silence, and later refuses one for another display, is misread by that:
+the refusal is taken for the older one's, and the video ends 10 seconds after the
+newer offer in place of at once. [our choice]
+
+*What else can happen while it is undecided:* [our choice]
+
+- *Another display or another size is offered for,* because of a layout or because
+  a display has woken: **that offer wins.** The Mac's video follows its last offer
+  (section 27), and this one has the lower limit as well, so nothing is lost. A
+  refusal of the older one leaves it at that, because the newer one decides. It
+  waits for no picture of the other one, which had the size there was. The other
+  one's keys are wiped, unless something has come under them. Then they stay until
+  the first strip for the new display, because the Mac may go on using them until
+  it has read the newer offer; so there can be three sets (row 59).
+- *A display is asked for or goes to sleep.* That changes nothing for the offer. If
+  it comes to nothing and the display stays, the offer is still out. A picture that
+  comes under the new keys meanwhile is taken.
+- *The session ends:* all keys are wiped.
 
 **The way back before an offer.** The owner is told the mode Standard with the
 reason, and that is all. Nothing is sent to the Mac.
@@ -8222,7 +8386,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 56 | UDP packet | at least the 12 bytes of the header, 1 byte of content and the 10 of the tag; at most 9,216 bytes; every part of the header inside the packet. What is longer, empty, or from another address or port than the Mac's does not get past the socket's reader (section 21.5) | drop |
 | 57 | payload type | 100 and 101 on their own flow, and the RTCP types of section 21.1 | drop |
 | 58 | sources | state is made only after a packet has passed its check; 8 for the picture and 2 for sound in one set of keys, and as many again that send RTCP packets. None of them is forgotten for a new one: whoever repeats an old packet of a forgotten source would get it accepted. What puts pictures together does not rely on that. When its 8 places are taken, a new source takes the place of the one that has been silent for longest | drop |
-| 59 | sets of keys in use | 2, the old and the new one | a third round waits, if it is for another size (section 27) |
+| 59 | sets of keys in use | 2, the old and the new one; 3 when an offer for another display follows one for the lower limit under whose keys something has come (section 29.5) | a further round waits, if it is for another size (section 27) |
 | 60 | work for packets that fail | 2 checks per packet in one set of keys (section 22.5), 1 for an RTCP packet. The fourth of a source that is refused in a row gets 63 more, and after that no other before 64 more were refused. Failures are counted and do nothing else | drop |
 | 61 | age of a packet | not more than 1,024 sequence numbers behind the newest of its source, RTP and RTCP each on its own | drop |
 | 62 | jump ahead | less than 98,304 in one source, and after three refused packets less than 63 rounds of 65,536 and 32,768 more (section 22.5). More than 1,024 ahead throws away what was waiting and asks for a key picture | drop |
@@ -8247,7 +8411,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 97 | a key picture is needed and no packet of one comes (section 29.4) | 10 seconds | fall back |
 | 98 | after video, or for a display that turns, tries to connect while the Mac cannot be reached, or the network breaks before the first picture (section 29.5) | one at a time, 2 seconds after the end of the last; none begins later than 45 seconds after the end of video, which is as long as Standard lasts without a network by rfb.md, section 19, row 35. Of a gap in which the app did not run 1 second counts, as in row 93. The tries of row 37 there, for a Mac that closes before it answers, are inside one of these and can go on for 20 seconds more | the end, with the reason of the last try |
 | 99 | video that worked: how long it ran in one connection before it stopped, gaps, pauses and a display that sleeps not counted (section 29.5) | 1 minute | no other offer before the app connects anew, and the next login counts |
-| 101 | signs of life on the main connection while both flows are silent (section 29.4) | whatever comes counts, once a second at most; two of them since the last packet of the media, or since the last offer if that was later, show that the network is there | video ends 5 seconds after that packet, and 2 behind the second sign at the earliest. Without them the session waits |
+| 101 | signs of life on the main connection while both flows are silent (section 29.4) | whatever comes counts, once a second at most; two of them since the last packet of the media, or since the last offer if that was later and not for the lower limit alone, show that the network is there | video ends 5 seconds after that packet, and 2 behind the second sign at the earliest. Without them the session waits |
 | 102 | video so short that a Mac's first signs of life may still have to come (section 29.4) | less than 6 seconds from its first packet to its last; two signs are due within 4.8 | silence on everything is taken for a gap; behind longer video without a sign it ends the video after 5 seconds |
 | 103 | a gap in the network: nothing from the Mac, on either flow or the main connection (section 29.4) | 55 seconds behind the 5 of silence, so a minute. The keep-alive of rfb.md, section 19, row 35, can end sooner what has no network | fall back |
 | 104 | the Mac has just been away: neither video nor a word on the main connection was heard for so long, up to now or to less than the same time ago (section 29.5) | 10 seconds | not an error: the end of the main connection then is the way back, whoever ended it |
@@ -8260,6 +8424,8 @@ Every number here can change when a real session has been seen. [our choice]
 | 111 | sound that gathers in the app's buffer before the first of it is heard | 40 milliseconds, and 20 more each time it runs dry, at most 120; 10 fewer after each 30 seconds without that | |
 | 112 | sound that waits without need: the lowest level of the app's buffer in a second, above what row 111 says | 20 milliseconds; and at least 30 in all, which is what one lost packet can cost by row 107 | one packet in five is left out until it is as it was; below the 30, one block more is made up |
 | 113 | strips that the Mac leaves out (section 24.2) | pictures in a row that lack the same one: 60, which is a second at 60 a second and longer at fewer. A source that was waited for in vain and has not spoken since: 10 milliseconds from the first packet of a later picture, where row 63 has 50 | a key picture is asked for |
+| 114 | the picture's lower limit, in every rate of the proposals that is above it (section 26.4) | 8,000,000 bits a second | there is no lower one |
+| 115 | packets lost in one second, of both flows together (section 26.4) | 100 make it a crowded second. Two of those among the last 30 seconds are too many. The first 2 seconds of a video do not count | the lower limit is asked for, once in a connection |
 
 Row 65 in figures: key pictures of strips of 3840 by 540, made by Apple's
 encoder from a busy pattern with no rate limit, took about 330 KB; those of
@@ -9467,6 +9633,77 @@ the encoder could do 176 a second at this size, and that it encodes 60. One Mac
 was asked. [own observation, 2026-12-24, our own Swift client; own observation,
 2026-12-24, a Mac's own system log]
 
+### 33.19 Lower limits, and an offer in the middle of the video
+
+2026-12-31, in the morning. The second Mac of section 33.1, by then with macOS
+27.3.1, on its own display of 2880 by 1800, over the Wi-Fi of a home. A window of
+ours moved on its screen all the time. The client was a trial version of PlusARD
+whose rates could be set by hand, for 17 to 20 seconds a run. The client that
+decides by itself (section 26.4) was written after that, and has not met a real
+Mac yet. "Aim" is what the Mac's encoder says in its log that it aims at, in
+Mbit/s. "Sent" is the mean and in brackets the greatest second, in Mbit/s too. The
+quantiser is the encoder's measure of how coarse the picture is: 45 was the most
+it used. [own observation, 2026-12-31, our own Swift client; own observation,
+2026-12-31, a Mac's own system log, for the aim]
+
+| Rates in the offer | Runs | Aim | Sent | Packets lost | Pictures shown a second | Longest time without a new one | Quantiser |
+|---|---|---|---|---|---|---|---|
+| the usual ones | 5 | 20.77 | 15 to 21 (33 to 76) | 18.1, 11.1, 7.5, 3.0 and 2.1 percent | 30, 48, 47, 46, 47 | 3,241, 352, 187, 479, 309 ms | 37 to 40 |
+| none above 12,000,000 | 2 | 12.00 | 15 and 13 (66 and 33) | none | 48, 51 | 153, 92 ms | 42 |
+| none above 8,000,000 | 2 | 8.00 | 9.3 and 8.4 (22 and 14) | none | 49, 50 | 84, 111 ms | 44 |
+| 8,000,000 in row c of section 20.6, the others as usual | 1 | 8.00 | 9.6 (18) | none | 49 | 106 ms | 44 |
+| row c alone, with 8,000,000 | 1 | 8.00 | 9.0 (18) | none | 50 | 120 ms | 44 |
+| none above 5,000,000 | 1 | 5 | 7.5 (14) | 0.1 percent | 48 | 175 ms | 45 |
+
+With 5,000,000 the encoder was at its coarsest, and sent more than its aim. So
+there is little to be had below 8,000,000 at this size.
+
+**While the radio was disturbed.** For some minutes the receiving Mac's Wi-Fi
+measured an interference of about 50 percent, where it had been 8. The cause is
+not known. Four runs fell into that time:
+
+| Rates in the offer | Sent | Packets lost | Pictures shown a second | Longest time without a new one | Quantiser | Key pictures asked for |
+|---|---|---|---|---|---|---|
+| the usual ones | 19 (33) | 8.2 percent | 27 | 1,835 ms | 38 | 23 |
+| none above 12,000,000 | 11 (24) | 8.9 | 27 | 2,332 ms | 40 | 29 |
+| none above 8,000,000 | 8.6 (18) | 3.3 | 37 | 1,385 ms | 42 | 26 |
+| the same again | 8.1 (20) | 1.9 | 40 | 748 ms | 44 | 17 |
+
+The disturbance changed from run to run, so the four are no exact comparison.
+
+**How the losses come.** With the usual rates in single seconds in which much is
+sent: 500 to 4,600 packets in one, and then seconds without any.
+
+**What it looks like.** Text that stands still was as readable with 8,000,000 as
+with the usual rates. For the first half second after a movement there was a
+little noise around the letters. This was looked at by eye, in our own window.
+
+**An offer in the middle of the video,** in one run. For 10 seconds the video had
+the usual rates. Then our client made another offer, with none above 8,000,000,
+with new keys and a new session identifier, and with the same source identifiers
+of ours, call identifiers, sockets and ports:
+
+| | After the offer |
+|---|---|
+| the Mac's answer | 117 ms |
+| the first packet of the new sound | 129 ms |
+| the first packet of the new picture, from new sources | 140 ms |
+| the first new picture on the screen | 159 ms |
+
+Nothing new was shown for 130 milliseconds. Behind that came 49 pictures a second
+with 8.7 Mbit/s, and nothing was lost.
+
+**Two other ways** were tried in one run each. A request for a lower rate by type
+205 with format 3, five times: the aim stayed at 20.77. A request for lost packets
+by type 205 with format 1: of 33 that were asked for none came again. That was one
+moment of loss, and has to be tried again. (Q52)
+
+**What it does not show.** What our client makes of it when it decides by itself.
+What another Mac or another version of macOS does with an offer in the middle of
+the video, and how long a Mac may take for it: one was asked, once. What a Mac does
+that does not want it: no refusal of one has been seen. How a phone fares. Where
+between 8,000,000 and 12,000,000 the best limit lies, and for other sizes.
+
 ## 34. Test vectors
 
 ### 34.1 How they were made, and what they prove
@@ -10539,8 +10776,8 @@ keeps its row and its number, and says so.
 | Q48 | A4 | **Answered on one Mac:** a strip is a quarter of the height, rounded up to a multiple of 16, and the strips stand under each other at their full height; the marker bit ends a strip, and the strips of a picture have one time stamp; the decoding number rises by one for each strip; the matrix is that of ITU-R 709, with P3 primaries and full range; there were four strips in all three sizes, down to 2000 by 1408 (sections 23.1 to 24.3). Left are smaller pictures | nothing any more | E38, done |
 | Q49 | A4 | What a Mac that cannot do High Performance answers: an Intel Mac, an older macOS, a Mac with no display (section 19.2) | nothing; the fallback covers it | Apple's public support page on Screen Sharing, for the requirements; E42 for the behaviour |
 | Q50 | A4 | **Answered in part:** no picture came as a rectangle in 40 seconds of media, although the viewer had asked for them, and none while 1010 was on our list. The list without it, sent again, brought about 17 and then no more, and the video went on (section 19.1). Left is how media is ended with the session staying up (section 29.4) | nothing; connecting again covers it | E43 |
-| Q51 | A4 | How the Mac adapts its bit rate (section 26.4). **Seen:** 10 to 53 Mbit/s for sixty pictures a second of 3840 by 2160, and for some seconds fewer pictures, without any report having reached the Mac. What makes it do so is not known. **Seen too:** it keeps to an upper limit that stands in the proposal (section 20.6); and when much changes at once it leaves out strips, which use up no decoding number and on which nothing builds (sections 24.2 and 33.18). Left is why | nothing; quality on slow networks | E39 |
-| Q52 | A4 | **Answered for key pictures:** none comes unasked after the first; type 206 brings them with format 1 and with format 4, each request within 40 to 120 milliseconds where that could be told; the Mac listens to the identifier our offer names, from the first packet on, and to no other (section 26.5). Left is what the confirmation packet (type 204) counts and what name it carries; and whether the Mac sends lost packets again (section 26.1) | nothing; recovery is slower without it | E39, done for this |
+| Q51 | A4 | How the Mac adapts its bit rate (section 26.4). **Seen:** 10 to 53 Mbit/s for sixty pictures a second of 3840 by 2160, and for some seconds fewer pictures, without any report having reached the Mac. What makes it do so is not known. **Seen too:** it keeps to an upper limit that stands in the proposal (section 20.6), and takes an offer with a lower one while the video runs; below that it does not go by itself, with up to 18 percent lost, nor when it is asked by type 205 with format 3, in one run (sections 26.4 and 33.19); and when much changes at once it leaves out strips, which use up no decoding number and on which nothing builds (sections 24.2 and 33.18). Left is why; and why its encoder aims at 20.77 Mbit/s where the offer allows 60 | nothing; quality on slow networks | E39 |
+| Q52 | A4 | **Answered for key pictures:** none comes unasked after the first; type 206 brings them with format 1 and with format 4, each request within 40 to 120 milliseconds where that could be told; the Mac listens to the identifier our offer names, from the first packet on, and to no other (section 26.5). Left is what the confirmation packet (type 204) counts and what name it carries; and whether the Mac sends lost packets again: of 33 that were asked for by type 205 with format 1 none came, in one run (section 33.19), which is to be repeated | nothing; recovery is slower without it | E39, done for this |
 | Q53 | A4 | **Answered in part:** the largest packet had 1,389 bytes (section 21.1). Left is whether media gets through a tunnel and a mobile network (section 21.3) | nothing; the fallback covers it | E36, done; E41 |
 | Q54 | A4 | **Answered on one Mac:** a change of size works as section 27 says, with fresh keys. Left is a turn in mid-session, which came out in the wrong size (section 18.5), and a change made at the Mac itself | nothing: a turn makes a new connection | E45, done for this; E28 |
 | Q55 | A4 | What a second picture stream is for, and its port (section 21.1) | nothing: we never ask for one | not needed |
@@ -10720,7 +10957,7 @@ observation]
 | E36 | A4 | Ports on both ends, who sends first, packet sizes, source identifiers, time stamps and marker bits, how often reports go each way (Q46, Q53). **Done** (sections 21 to 23, 26.5 and 33.11), with counts of the sockets' bytes and with our relay in place of a packet capture. **Left:** what Apple's viewer sends beside its reports | The relay again, on an address of its own and not on the loopback one, so that the viewer's packets pass through it | a login in Apple's app; a picture |
 | E37 | A4 | The media offer and the media answer, byte by byte: first two bytes, length rule, version, option bits, both proposals, the answer, whose keys count; and what Apple's viewer sends in a Standard session (Q45, Q47, Q51; Q18 to Q21, Q26, Q30, Q60, Q62). **The relay exists, and has recorded a Standard session without input** (section 33.8) **and one in High Performance** (section 33.11), which settled all of this; the content of the proposals' packed parts came from that recording and from about 45 offers of our own (sections 20.6 and 33.14). **Left:** a Standard session with input | Apple's Screen Sharing app connects to the second relay (section 30, row 18), and the relay to the Mac, offered the Mac's own list of logins. It writes down the control stream, with keys and identifiers blanked. Once in Standard with a copied word, a turn of the wheel, a click at a known place and the two modifier keys | a login that the relay can make on both sides, so the account's password is typed into our program; the owner, who does the typing and clicking in Apple's app |
 | E38 | A4 | How high a strip is and where it goes; the colour matrix; where a picture ends; how decoding numbers rise; whether small pictures have four strips (Q48). **Done** without the test picture, on three sizes from 3840 by 2160 to 2000 by 1408 (sections 23.1 to 24.3 and 25.5). **Left:** the smallest size the Mac accepts, colours compared with known values, and whether two pictures ever have one time stamp (section 23.3) | Our client with stage A4 half done, and on the Mac a test picture with a numbered line on every row around the seams between the strips, beside colour patches with known values. Look at the decoded strips at the smallest size the Mac accepts | a login; a picture |
-| E39 | A4 | Loss: what brings a key picture, how fast, whether lost packets come again, what silence does, what reports change (Q51, Q52). **Done for key pictures** (section 26.5): types 206/1 and 206/4 bring one, and none comes unasked; a request under an identifier drawn at random is ignored, before the Mac's first report and after it, and one under the identifier of our offer is answered from the start. A network that loses 0.5 percent was borne for minutes (section 33.16). **Left:** the types 205/1 and 204, and 192, which nothing needs any more; still screens; what a report of loss does to the bit rate; a pause of the client in the background of a phone (section 33.16 has some on a Mac) | Our client drops every hundredth packet on purpose, then all for one second; one run per form of request; one run with reports stopped; one run on a still screen | a login; a moving picture |
+| E39 | A4 | Loss: what brings a key picture, how fast, whether lost packets come again, what silence does, what reports change (Q51, Q52). **Done for key pictures** (section 26.5): types 206/1 and 206/4 bring one, and none comes unasked; a request under an identifier drawn at random is ignored, before the Mac's first report and after it, and one under the identifier of our offer is answered from the start. A network that loses 0.5 percent was borne for minutes (section 33.16). **Tried once:** 205/1 for 33 lost packets and 205/3 for a lower rate, and neither did anything; our reports of losses do not lower the bit rate either (section 33.19). **Left:** 205/1 once more; the types 204, and 192, which nothing needs any more; still screens; an offer for the lower limit that a Mac refuses, passes over or takes late; a pause of the client in the background of a phone (section 33.16 has some on a Mac) | Our client drops every hundredth packet on purpose, then all for one second; one run per form of request; one run with reports stopped; one run on a still screen | a login; a moving picture |
 | E40 | A4 | Whether the iPhone decodes 4:4:4 HEVC in hardware, whether it keeps up with 240 strips a second (Q44). **Done** on one phone (sections 25.2 and 33.4): it does both. **Left:** ten minutes of it, for heat and battery; which errors come when a strip is left out | The decoder check of section 33.4, in an app that runs on the phone, with strips of 3840 by 540 and two smaller sizes from our own encoder | no login and no Mac; the iPhone |
 | E41 | A4 | Whether media gets through a private tunnel and through a mobile network, and whether long packets survive (Q53) | E39's client, the phone once on the tunnel over Wi-Fi and once on mobile data. Log the longest packet received and the losses | a login; a picture; the owner, with the phone away from home |
 | E42 | A4 | What a Mac does that cannot or will not do it (Q49) | Our client's own offer (section 20.6) to a Mac with UDP 5900 and 5901 blocked; to an Intel Mac or an older macOS if one can be had, where a refusal may have the form of section 20.7. If another Mac with Apple silicon refuses, the fields we leave out, one at a time | a login; the owner, for the firewall or the other Mac |

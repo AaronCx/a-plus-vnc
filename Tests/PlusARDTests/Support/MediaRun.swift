@@ -72,6 +72,8 @@ final class MediaRun {
     private(set) var asks: [UInt64] = []
     /// The packets of the sound that go on to the sound's own rules.
     private(set) var sounds: [(time: UInt64, round: Int, arrival: UInt64)] = []
+    /// When the Mac was seen to take an offer for the lower limit.
+    private(set) var takenAt: [UInt64] = []
     /// What the real decoder complained of.
     private(set) var troubles: [String] = []
     /// The strips the decoder was given, with their pictures' times.
@@ -138,6 +140,13 @@ final class MediaRun {
         let round = MediaReceiver.Round(keys: mac.keys.offered, size: size, names: names ? mac.clientNames : nil)
         act { $0.rules.begin(round, at: $0.now, &$1) }
         if isAnswered { act { run, _ in run.rules.answered(at: run.now) } }
+    }
+
+    /// One more offer for the video that runs, with these keys and the lower
+    /// limit. What the Mac makes of it is the test's to say.
+    func offerLowerRate(_ keys: MediaMac.Keys, size: RemotePixelSize = RemotePixelSize(width: 128, height: 128)) {
+        let round = MediaReceiver.Round(keys: keys.offered, size: size, isLow: true, isForRate: true)
+        act { $0.rules.begin(round, at: $0.now, &$1) }
     }
 
     /// Does this at that time from the beginning.
@@ -318,6 +327,7 @@ final class MediaRun {
                 timed?.expect(size)
             case .decode(let strip): decode(strip)
             case .leftOut(let places, let timeStamp): leaveOut(places, of: timeStamp)
+            case .rateLowered: takenAt.append(now)
             case .stats(let figures): stats.append((now, figures))
             case .sound(_, let round, let arrival): if keepsRecords { sounds.append((now, round, arrival)) }
             case .fail(let failure): self.failure = (now, failure)

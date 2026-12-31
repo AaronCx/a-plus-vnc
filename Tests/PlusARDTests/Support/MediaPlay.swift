@@ -23,6 +23,20 @@ final class MediaPlay: @unchecked Sendable {
 
     enum End: Sendable { case close, network }
 
+    /// What it does with an offer that comes while its video runs. Only `takes`
+    /// was seen (33.19).
+    enum Further: Sendable {
+        /// The video begins anew under the offer's keys, from new sources.
+        case takes
+        /// Not a word, and the video goes on.
+        case ignores
+        case refuses
+        /// An answer without the picture, and the video goes on.
+        case answersWithoutPicture
+        /// It ends its video and says nothing.
+        case ends
+    }
+
     /// Set before the connection.
     struct Habits: Sendable {
         /// What it says to each offer; an empty list for nothing.
@@ -43,6 +57,7 @@ final class MediaPlay: @unchecked Sendable {
         /// The connection ends in place of an answer: the Mac closes it, or
         /// the network breaks.
         var endsAtOffer: End?
+        var further = Further.takes
     }
 
     /// For a client that is handed no proposals.
@@ -96,6 +111,13 @@ final class MediaPlay: @unchecked Sendable {
     }
     /// The proposals of each offer, for a Mac that reads them.
     var proposals: [(sound: ReadProposal, picture: ReadProposal)] { locked { proposed } }
+    /// The bits a second in a proposal's six rates (20.6).
+    static func rates(_ proposal: ReadProposal) throws -> [UInt64] {
+        try WireReader.leaves(of: proposal.message, inside: ["9"]).compactMap { leaf in
+            guard leaf.way == "9.2", case .number(let rate) = leaf.value else { return nil }
+            return rate
+        }
+    }
     /// What was wrong with an offer.
     var problems: [String] { locked { complaints } + fake.mac.problems }
 
@@ -138,6 +160,18 @@ final class MediaPlay: @unchecked Sendable {
                 complaints.append("proposals that are not ours")
             }
             guard offered.count <= habits.offersTaken else { return [] }
+            // Its video runs, and no display has changed.
+            if isStarted, isSilent == nil {
+                switch habits.further {
+                case .takes: break
+                case .ignores: return []
+                case .refuses: return [Self.data(.refusal)]
+                case .answersWithoutPicture: return [Self.data(.withoutPicture)]
+                case .ends:
+                    fake.change { $0.isSilent = { _ in true } }
+                    return []
+                }
+            }
             if habits.sendsVideo, let film = films[rows] {
                 send(film, under: habits.hasWrongKeys ? MediaMac.Keys(seed: 99) : keys)
             }
