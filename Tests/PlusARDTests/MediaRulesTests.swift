@@ -864,7 +864,7 @@ final class MediaRulesTests: XCTestCase {
         let counts = run.rules.counts
         actions = []
         XCTAssertEqual(run.rules.decoded(inside.timeStamp, at: run.now, &actions), .drop)
-        run.rules.decoderIsInTrouble(.fellBehind, about: inside.timeStamp, at: run.now)
+        run.rules.decoderIsInTrouble(.fellBehind, about: inside.timeStamp, at: run.now, &actions)
         run.rules.displayChanges(true, at: run.now)
         run.rules.answered(at: run.now)
         for (_, datagram) in run.mac.send(until: run.now + Self.second) {
@@ -881,7 +881,7 @@ final class MediaRulesTests: XCTestCase {
     // MARK: A new size
 
     private func resize(_ run: MediaRun, _ size: RemotePixelSize, seed: UInt64) {
-        run.mac.restart(film: .long, seed: seed, at: run.now + 110 * Self.ms)
+        run.mac.restart(film: run.mac.film.weave == nil ? .long : run.mac.film, seed: seed, at: run.now + 110 * Self.ms)
         run.offer(names: false, size: size)
     }
 
@@ -1161,6 +1161,17 @@ final class MediaRulesTests: XCTestCase {
 
     // MARK: All of it together
 
+    /// Each case once with strips of which each is made from the one before it, and
+    /// once with strips that are made as a Mac's are and say so.
+    private func eachOfBothFilms(_ target: String, _ body: (inout SplitMix64Local, _ isWoven: Bool, String) -> Void) {
+        MediaFuzzTests.each(target, share: 30) { random, name in
+            for isWoven in [false, true] {
+                var random = random
+                body(&random, isWoven, "\(name)\(isWoven ? " woven" : "")")
+            }
+        }
+    }
+
     /// Fifteen seconds of anything: single losses and bursts, late packets and
     /// doubles, still screens and short silences, a decoder that fails, lost
     /// requests, answers after 40 to 600 ms, a new size. For three more
@@ -1170,7 +1181,7 @@ final class MediaRulesTests: XCTestCase {
     func testRandomSessions() {
         var ended = 0
         var asked = 0
-        MediaFuzzTests.each("session", share: 30) { random, name in
+        eachOfBothFilms("session") { random, isWoven, name in
             let end = 15 * Self.second
             let stops = (0..<4).map { _ -> Range<UInt64> in
                 let from = MediaRun.begin + random.next() % end
@@ -1179,7 +1190,8 @@ final class MediaRulesTests: XCTestCase {
             let silence = MediaRun.begin + random.next() % end
             let waits = (0..<200).map { _ in (40 + random.next() % 560) * Self.ms }
             let run = session(seed: random.next(), names: random.next() % 2 == 0) { mac in
-                mac.film = Film.made(pictures: 300, groups: 3, bytes: 250, keyBytes: 900)
+                mac.film = isWoven ? Film.woven(pictures: 300, groups: 3, bytes: 250, keyBytes: 900)
+                    : Film.made(pictures: 300, groups: 3, bytes: 250, keyBytes: 900)
                 mac.pieceBytes = 110
                 mac.standsStill = { time in stops.contains { $0.contains(time) } }
                 mac.isSilent = { $0 > silence && $0 < silence + 800 * Self.ms }
@@ -1228,7 +1240,7 @@ final class MediaRulesTests: XCTestCase {
                 // Only when nothing could be shown for ten seconds.
                 ended += 1
                 XCTAssertTrue([.stopped, .newSizeNotShown].contains(reason), "\(name): \(reason)")
-                XCTAssertGreaterThan(time - (run.lastShown?.time ?? 0), 10 * Self.second, name)
+                XCTAssertGreaterThan(time - (run.lastWhole?.time ?? 0), 10 * Self.second, name)
             } else {
                 XCTAssertTrue(run.isUpToDate, "\(name): \(run.lastShown?.picture.number ?? -1) of \(run.due.last?.number ?? -1), \(run.requests)")
             }
@@ -1241,7 +1253,7 @@ final class MediaRulesTests: XCTestCase {
     /// asked for and every picture is shown from the first one on for which
     /// there are rows. Where something is, all is well three seconds later.
     func testRandomSessionsOfAMacThatLeavesStripsOut() {
-        MediaFuzzTests.each("cut", share: 30) { random, name in
+        eachOfBothFilms("cut") { random, isWoven, name in
             let end = 15 * Self.second
             var cuts = [(pictures: Range<Int>, places: UInt64)]()
             for _ in 0..<12 {
@@ -1256,7 +1268,8 @@ final class MediaRulesTests: XCTestCase {
                     && !(0..<4).allSatisfy { place in left.contains { $0.pictures.contains(picture) && $0.places >> UInt64(place) & 1 == 1 } }
             }
             let run = session(seed: random.next(), names: true) { mac in
-                mac.film = Film.made(pictures: 300, groups: 3, bytes: 250, keyBytes: 900)
+                mac.film = isWoven ? Film.woven(pictures: 300, groups: 3, bytes: 250, keyBytes: 900, leavesOut: isLeftOut)
+                    : Film.made(pictures: 300, groups: 3, bytes: 250, keyBytes: 900)
                 mac.pieceBytes = 110
                 mac.goesOn = true
                 mac.leavesOut = isLeftOut
@@ -1280,7 +1293,10 @@ final class MediaRulesTests: XCTestCase {
             run.run(until: end + 3 * Self.second)
             XCTAssertEqual(run.allProblems, [], name)
             XCTAssertNil(run.failure?.failure, name)
-            XCTAssertTrue(run.isUpToDate, "\(name): \(run.lastShown?.picture.number ?? -1) of \(run.due.last?.number ?? -1), \(run.requests)")
+            // What the heads of a film say of strips that are left out holds in each
+            // round of it, so there is no end of them, and the wait for one goes on.
+            let behind = (run.due.last?.number ?? -1) - (run.lastShown?.picture.number ?? -1)
+            XCTAssertLessThan(behind, isWoven ? 4 : 1, "\(name): \(run.requests)")
             guard !isLossy else { return }
             XCTAssertEqual(run.requests.count, 0, name)
             let shown = run.shown.map(\.picture.number)
@@ -1372,6 +1388,9 @@ final class MediaRulesTests: XCTestCase {
     /// one nothing takes more memory.
     func testMemoryDoesNotGrow() {
         let run = session { mac in
+            // XCTest remembers every error that is thrown, and a head that cannot be
+            // read is one.
+            mac.film = .woven()
             mac.keepsRecords = false
             mac.standsStill = { ($0 - MediaRun.begin) % (20 * Self.second) > 16 * Self.second }
         }

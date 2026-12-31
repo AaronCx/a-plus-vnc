@@ -88,6 +88,8 @@ final class MediaDirector {
         case firstPicture
         /// The Mac has taken the offer for the lower limit.
         case rateLowered
+        /// The decoder does not go on behind a loss.
+        case waitsBehindLoss(StripDecoder.Trouble)
         case stats(RemoteVideoStats)
         case soundFailed(SoundTrack.Failure)
         case failed(MediaReceiver.Failure)
@@ -276,6 +278,8 @@ final class MediaDirector {
             if isFirst { tell(News.firstPicture) }
         case .rateLowered:
             tell(News.rateLowered)
+        case .waitsBehindLoss(let trouble):
+            tell(News.waitsBehindLoss(trouble))
         case .stats(let stats):
             tell(News.stats(stats))
         case .soundFailed(let failure):
@@ -559,6 +563,9 @@ final class MediaDirector {
             // It may have come behind a refusal.
             limitOffers(true)
             return [Self.note("media.rate", "taken")]
+        case .waitsBehindLoss(let trouble):
+            guard receiver != nil else { return [] }
+            return [Self.note("media.loss", "a strip behind it was refused, \(trouble): from now on all of them wait")]
         case .stats(let stats):
             return receiver == nil ? [] : [.videoStats(stats)] + secondPassed(stats, context)
         case .soundFailed(let failure):

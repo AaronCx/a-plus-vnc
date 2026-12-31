@@ -211,6 +211,143 @@ final class MediaFuzzTests: XCTestCase {
         }
     }
 
+    /// Parameter sets and heads, whole and changed: what an encoder wrote, what
+    /// stands in our notes, and what is made up by the tables of the standard.
+    /// Whatever is read is within the standard's bounds, and nothing behind row
+    /// 117's bytes is looked at.
+    func testHeadsNeverCrash() {
+        let limits = ARDLimits.standard
+        let room = 0...15
+        fuzz("head") { random, name in
+            let countBits = 4 + Int(random.next() % 13)
+            var sequences = [StripHeadTests.ours.sequence, StripHeadTests.macs.sequence, Self.sequence(countBits: countBits, &random)]
+            var pictures = [StripHeadTests.ours.picture,
+                            HeadWriter.picture(hasOutputFlag: random.next() % 2 == 0, extraBits: Int(random.next() % 8))]
+            if random.next() % 2 == 0 {
+                sequences = sequences.map { Self.mutate($0, &random) }
+                pictures = pictures.map { Self.mutate($0, &random) }
+            }
+            let known = (sequences.compactMap { try? SequenceSet($0) }, pictures.compactMap { try? PictureSet($0) })
+            for sequence in known.0 {
+                XCTAssertTrue((4...16).contains(sequence.countBits) && room.contains(sequence.room) && (0...15).contains(sequence.id), name)
+                XCTAssertLessThanOrEqual(sequence.near.count, 64, name)
+                XCTAssertLessThanOrEqual(sequence.far?.count ?? 0, 32, name)
+                for set in sequence.near {
+                    XCTAssertLessThanOrEqual(set.before.count + set.after.count, sequence.room, name)
+                    XCTAssertTrue(set.before.allSatisfy { $0.away < 0 } && set.after.allSatisfy { $0.away > 0 }, name)
+                    XCTAssertEqual(set.before.map(\.away), set.before.map(\.away).sorted(by: >), name)
+                    XCTAssertEqual(set.after.map(\.away), set.after.map(\.away).sorted(), name)
+                }
+            }
+            for sequence in known.0 {
+                for picture in known.1 {
+                    var head = HeadWriter()
+                    head.flag(true)
+                    for _ in 0..<(40 + random.next() % 200) { head.flag(random.next() % 3 == 0) }
+                    var units = [HeadWriter.strip(count: Int(random.next() % 65_536), uses: [-1, -4], keeps: [-2, -3],
+                                                  countBits: sequence.countBits, hasSets: !sequence.near.isEmpty),
+                                 head.unit(type: Int(random.next() % 22)), [0x02, 1] + (0..<60).map { _ in UInt8(random.next() % 4) }]
+                    units += units.map { Self.mutate($0, &random) }
+                    for unit in units {
+                        guard let read = try? StripHead(unit, limits: limits, sets: { _ in (picture, sequence) }) else { continue }
+                        XCTAssertTrue((0..<(1 << read.countBits)).contains(read.count), name)
+                        XCTAssertLessThanOrEqual(read.references.count, sequence.room, name)
+                        let longer = unit + (0..<300).map { _ in UInt8(truncatingIfNeeded: random.next()) }
+                        let again = try? StripHead(longer, limits: limits) { _ in (picture, sequence) }
+                        XCTAssertEqual(again, read, name)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A sequence set with any sets of near and far pictures, also such as are made
+    /// out of others.
+    private static func sequence(countBits: Int, _ random: inout SplitMix64Local) -> [UInt8] {
+        var dice = random
+        defer { random = dice }
+        return HeadWriter.sequence(id: Int(dice.next() % 3), countBits: countBits, room: Int(dice.next() % 17)) { out in
+            let count = Int(dice.next() % 9)
+            out.number(count)
+            for index in 0..<count {
+                if index > 0, dice.next() % 3 == 0 {
+                    out.flag(true)
+                    out.flag(dice.next() % 2 == 0)
+                    out.number(Int(dice.next() % 4))
+                    for _ in 0..<(1 + dice.next() % 8) { out.flag(dice.next() % 4 != 0) }
+                } else {
+                    var aways: Set<Int> = []
+                    for _ in 0..<(dice.next() % 6) { aways.insert(Int(dice.next() % 20) - 14) }
+                    let all = aways.subtracting([0]).sorted()
+                    let uses = all.filter { _ in dice.next() % 2 == 0 }
+                    out.near(uses: uses, keeps: all.filter { !uses.contains($0) }, isFirst: index == 0)
+                }
+            }
+            let hasFar = dice.next() % 2 == 0
+            out.flag(hasFar)
+            if hasFar {
+                let far = Int(dice.next() % 5)
+                out.number(far)
+                for _ in 0..<far { out.put(Int(dice.next() % 65_536) & (1 << countBits - 1), countBits); out.flag(dice.next() % 2 == 0) }
+            }
+        }
+    }
+
+    /// A film of which strips are lost, changed, doubled or moved, key strips among
+    /// them, with losses that nobody tells of and a decoder that loses all it had.
+    /// The ledger never keeps more than row 117 allows; what it calls whole was
+    /// made from strips that it called whole before; and behind the next key strip
+    /// all is as at the beginning.
+    func testTheLedgerNeverCrashes() {
+        let films = [Film.woven(pictures: 20, groups: 3), Film.woven(pictures: 20, groups: 3, countBits: 5, room: 4)]
+        fuzz("ledger") { random, name in
+            let film = films[Int(random.next() % 2)]
+            let weave = film.weave!
+            var ledger = StripLedger(limits: .standard)
+            let first = UInt16(truncatingIfNeeded: random.next())
+            var whole: Set<Int> = []
+            var isChanged = false
+            func take(_ index: Int, units: [[UInt8]], followsLoss: Bool) -> Bool {
+                // Each group has numbers of its own behind those of the one before.
+                let number = first &+ UInt16(truncatingIfNeeded: index)
+                let isKey = units.contains { (16...23).contains($0.first.map { $0 >> 1 & 63 } ?? 0) }
+                let strip = VideoStrip(place: index % 4, source: 1, timeStamp: UInt32(index / 4),
+                                       units: units.map { VideoUnit(bytes: $0, number: number) }, isKey: isKey,
+                                       followsLoss: followsLoss, firstArrival: 0, lastArrival: 0)
+                let isWhole = ledger.take(strip, isGiven: !followsLoss)
+                XCTAssertLessThanOrEqual(ledger.counts.count, 16, name)
+                XCTAssertTrue(ledger.heldBack.isSubset(of: 0..<4), name)
+                return isWhole
+            }
+            var followsLoss = false
+            for index in 0..<160 {
+                let isKey = index % 80 == 0
+                switch random.next() % 24 {
+                case 0:
+                    followsLoss = true
+                case 1:
+                    let units = film.strips[index].map { Self.mutate($0, &random) }.filter { $0.count >= VideoUnit.headerBytes }
+                    if !units.isEmpty { _ = take(index, units: units, followsLoss: followsLoss) }
+                    // It may be another strip now, or another description.
+                    isChanged = true
+                case 2:
+                    ledger.forget()
+                    whole = []
+                    followsLoss = true
+                default:
+                    if isKey { (followsLoss, isChanged, whole) = (false, false, []) }
+                    let isWhole = take(index, units: film.strips[index], followsLoss: followsLoss)
+                    if isKey { XCTAssertTrue(isWhole, name) }
+                    if isWhole, !isChanged {
+                        XCTAssertTrue(weave.strips[index]!.uses.allSatisfy(whole.contains), "\(name): \(index)")
+                    }
+                    if isWhole { whole.insert(index) }
+                }
+            }
+            for index in 160..<240 { XCTAssertTrue(take(index, units: film.strips[index], followsLoss: false), "\(name): \(index)") }
+        }
+    }
+
     // MARK: Sound
 
     /// The sound of some seconds, of which packets are lost, doubled, moved,

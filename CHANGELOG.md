@@ -22,6 +22,21 @@ listed here.
 - `RemoteCore`: `RemoteVideoStats.isRateLowered` says that it is so. The new
   parameter of the initialiser is false by default. The diagnostic `media.rate`
   says when the lower limit was asked for, taken or refused.
+- `PlusARD`: when a packet of a High Performance video is lost, the parts of the
+  picture that are not concerned go on. Before, nothing new was shown until the
+  key picture had come that is asked for then. Now only what is made from the lost
+  strip stands still until it comes; the client reads that from the strips
+  themselves. With one packet of 500 lost, a trial version showed 48 to 49
+  pictures a second of a Mac's, in place of 40 to 42. Key pictures are asked for
+  as before, and a video that brings no whole picture any more ends after the same
+  time. If a device's decoder refuses a strip behind a loss, the client goes back
+  to the earlier way for the rest of the connection, and the diagnostic
+  `media.loss` says so. No phone has been tried yet (`docs/protocol/ard.md` 24.2,
+  26.3 and 33.20).
+- `RemoteCore`: `RemoteVideoStats.picturesPatched` counts the pictures that were
+  shown with old rows because of a loss. The new parameter of the initialiser is
+  0 by default. `picturesCut` still counts only those of which the Mac left a
+  part out with nothing lost.
 
 ## 0.3.1 (2026-12-24)
 

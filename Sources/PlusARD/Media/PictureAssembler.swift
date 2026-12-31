@@ -29,6 +29,9 @@ struct VideoPictureEnd: Equatable, Sendable {
     var leftOut: [Int]
     /// Some of the rows are older than row 113 allows.
     var hasOldRows = false
+    /// Behind a loss: the places whose newest strip was lost, in this picture or
+    /// in one before it. Nil: nothing is missing.
+    var lost: [Int]?
     var firstArrival: UInt64
     var lastArrival: UInt64
 }
@@ -105,6 +108,8 @@ struct PictureAssembler {
         var isBroken = false
         var firstArrival: UInt64
         var lastArrival: UInt64
+
+        var number: UInt16? { units.first(where: \.isPicture)?.number }
     }
 
     private struct Source {
@@ -170,8 +175,12 @@ struct PictureAssembler {
     private var pictures: [Picture] = []
     /// The time stamp of the last one that is over.
     private var over: UInt32 = 0
+    /// The decoding number of the strip that was given out last.
+    private var lastNumber: UInt16?
     /// Something before the front picture is missing.
     private var followsLoss = false
+    /// The places whose newest strip was lost.
+    private var lostPlaces: Set<Int> = []
     /// Row 113: how many pictures in a row the Mac left each place out of, and
     /// whether a key picture is to bring those rows. Nothing is lost then, and
     /// what comes meanwhile is given out.
@@ -627,7 +636,10 @@ struct PictureAssembler {
     /// Begins a group with a key strip of its first source. Everything
     /// before it is over.
     private mutating func start(_ key: Strip, _ events: inout [VideoEvent]) {
-        for picture in pictures { tellEnd(picture, isSound: false, &events) }
+        findLeftOut(before: key)
+        for picture in pictures {
+            tellEnd(picture, isSound: false, isBehindLoss: followsLoss || picture.isBroken, &events)
+        }
         pictures = []
         base = key.source
         cut = cut.map { _ in 0 }
@@ -667,8 +679,20 @@ struct PictureAssembler {
     private mutating func skipToKeyPicture(_ events: inout [VideoEvent]) {
         guard let at = pictures.lastIndex(where: \.hasKey), at > 0,
               followsLoss || pictures[..<at].contains(where: \.isBroken) else { return }
-        for picture in pictures[..<at] { tellEnd(picture, isSound: false, &events) }
+        findLeftOut()
+        for picture in pictures[..<at] { tellEnd(picture, isSound: false, isBehindLoss: true, &events) }
         pictures.removeFirst(at)
+    }
+
+    /// A key picture ends the front picture before the sources can say what became of
+    /// the strips of which nothing is here. The decoding numbers do: when none is
+    /// missing between the last strip that was given out and the next one that is
+    /// here, the Mac left them out (24.2). `key`: a key strip behind all pictures.
+    private mutating func findLeftOut(before key: Strip? = nil) {
+        guard let front = pictures.first, front.parts.contains(where: \.isGiven), let lastNumber else { return }
+        let next = pictures.dropFirst().lazy.flatMap(\.parts).compactMap { if case .whole(let strip) = $0 { strip } else { nil } }
+        guard (next.first ?? key)?.number == lastNumber &+ 1 else { return }
+        for place in front.parts.indices where front.parts[place].isMissing { pictures[0].parts[place] = .leftOut }
     }
 
     /// The strips of a picture leave by their places, which is the order of
@@ -676,6 +700,7 @@ struct PictureAssembler {
     private mutating func give(_ strip: Strip, _ place: Int, _ events: inout [VideoEvent]) {
         let picture = pictures[0]
         pictures[0].parts[place] = .given
+        lastNumber = strip.number
         events.append(.strip(VideoStrip(
             place: place, source: strip.source, timeStamp: strip.timeStamp, units: strip.units,
             isKey: picture.hasKey && place == 0,
@@ -689,7 +714,8 @@ struct PictureAssembler {
         followsLoss = picture.isBroken || followsLoss && !picture.hasKey
         if !followsLoss { countLeftOut(picture, &events) }
         over = picture.timeStamp
-        tellEnd(picture, isSound: !followsLoss, &events)
+        tellEnd(picture, isSound: !followsLoss, isBehindLoss: followsLoss, &events)
+        lostPlaces = lost(with: picture)
         // The group is well, so nobody waits for other sources that have
         // fallen silent.
         guard !followsLoss else { return }
@@ -721,12 +747,23 @@ struct PictureAssembler {
     private var hasOldRows: Bool { cut.contains { $0 > limits.picturesCut } }
 
     /// Every picture of which a strip was given out gets an end.
-    private func tellEnd(_ picture: Picture, isSound: Bool, _ events: inout [VideoEvent]) {
+    private func tellEnd(_ picture: Picture, isSound: Bool, isBehindLoss: Bool, _ events: inout [VideoEvent]) {
         guard picture.parts.contains(where: \.isGiven) else { return }
         let leftOut = isSound ? picture.parts.indices.filter { picture.parts[$0].isLeftOut } : []
         events.append(.pictureEnd(VideoPictureEnd(timeStamp: picture.timeStamp, isWhole: isSound && leftOut.isEmpty,
                                                   leftOut: leftOut, hasOldRows: isSound && hasOldRows,
+                                                  lost: isBehindLoss ? lost(with: picture).sorted() : nil,
                                                   firstArrival: picture.firstArrival, lastArrival: picture.lastArrival)))
+    }
+
+    /// `lostPlaces` with what has become of this picture. What has not been given
+    /// out by its end, and was not left out, will not be.
+    private func lost(with picture: Picture) -> Set<Int> {
+        var places = lostPlaces
+        for place in picture.parts.indices where !picture.parts[place].isLeftOut {
+            if picture.parts[place].isGiven { places.remove(place) } else { places.insert(place) }
+        }
+        return places
     }
 
     // MARK: Limits
@@ -735,7 +772,7 @@ struct PictureAssembler {
     /// added to, because it is the newest and may be a key strip; and
     /// nothing leaves before one is whole, as at the start.
     private mutating func letGoOfAll(but own: Int, _ events: inout [VideoEvent]) {
-        for picture in pictures { tellEnd(picture, isSound: false, &events) }
+        for picture in pictures { tellEnd(picture, isSound: false, isBehindLoss: true, &events) }
         pictures = []
         strays = []
         base = nil

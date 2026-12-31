@@ -59,13 +59,17 @@ actor MediaReceiver {
         /// The first packet that passed its check: the Mac sends, and its
         /// packets reach us.
         case firstPacket
-        /// The next whole picture. `isFirst`: of the last round that is not
-        /// `isForRate`, so the video's size is another one from here on, or video
-        /// begins.
+        /// The next picture, with old rows for what is missing of it. `isFirst`: of
+        /// the last round that is not `isForRate`, so the video's size is another
+        /// one from here on, or video begins.
         case picture(RemoteVideoPicture, isFirst: Bool)
         /// The Mac has taken the round that `isForRate`: the picture comes under
         /// its keys.
         case rateLowered
+        /// The decoder has refused a strip that it got behind a loss: from here on
+        /// the picture stands still behind each until a key picture comes (26.3,
+        /// item 14).
+        case waitsBehindLoss(StripDecoder.Trouble)
         /// For the owner's overlay, once a second from the first packet on.
         case stats(RemoteVideoStats)
         /// The sound cannot be decoded, and none follows. The video goes on.
@@ -377,6 +381,7 @@ actor MediaReceiver {
                 if outlet.isOn { soundTrack().take(packet, round: round, arrival: arrival) }
             case .firstPacket: say(.firstPacket)
             case .rateLowered: say(.rateLowered)
+            case .waitsBehindLoss(let trouble): say(.waitsBehindLoss(trouble))
             case .stats(let stats): say(.stats(stats))
             case .fail(let failure):
                 close()
@@ -418,7 +423,7 @@ actor MediaReceiver {
                 say(.picture(picture, isFirst: isFirst))
             }
         case .needsKeyPicture(let trouble, let timeStamp):
-            rules.decoderIsInTrouble(trouble, about: timeStamp, at: clock())
+            rules.decoderIsInTrouble(trouble, about: timeStamp, at: clock(), &actions)
         case .failed(let failure):
             rules.fail(Self.failure(for: failure), &actions)
             return carryOut(actions)

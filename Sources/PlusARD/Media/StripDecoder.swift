@@ -10,9 +10,9 @@ import VideoToolbox
 ///
 /// One decoder reads the strips of all sources in turn, because a strip may
 /// be predicted from one of another source. The strips of one moment become
-/// one `RemoteVideoPicture`, and only when all of them are there, or the Mac
-/// left out the rest, whose old rows it then has (24.2). While one is lost, the
-/// sink goes on showing the last picture (26.3, rule 5).
+/// one `RemoteVideoPicture`, and only when all of them are there, or no more of
+/// it is to come: the Mac left out the rest (24.2), or it is lost, or held back
+/// for a loss (26.3, item 14). Then the picture has the old rows there.
 ///
 /// Nobody waits for anybody. `decode` and the other calls return at
 /// once. The rules run on this actor's queue, which nothing ever blocks; the
@@ -40,6 +40,9 @@ actor StripDecoder {
         var arrival: UInt64
         /// `timeStamp` as a time that a sink can count with.
         var hostTime: RemoteVideoPicture.HostTime?
+        /// Something in front of it is lost, and it lacks nothing all the same (26.3,
+        /// item 14).
+        var isBehindLoss = false
 
         /// Whether decoding can start with it (25.1).
         var isKeyPicture: Bool {
@@ -81,6 +84,15 @@ actor StripDecoder {
         /// The strip has no place in a picture of the video's size, or
         /// what was decoded is smaller than the stream said.
         case unfitting
+
+        /// Whether the decoder was there and would not have the strip. A device
+        /// may say of one that builds on something missing that its decoder has
+        /// failed, so that counts too (26.3, item 14).
+        var isRefusal: Bool {
+            guard case .decoder(let status) = self else { return false }
+            return ![kVTInvalidSessionErr, kVTVideoDecoderNotAvailableNowErr, kVTCouldNotFindVideoDecoderErr]
+                .contains(status)
+        }
     }
 
     /// Why Standard mode has to take over (29.4).
@@ -110,7 +122,7 @@ actor StripDecoder {
         /// How many of those are still inside.
         var inside = 0
         var pixels: [Int: CVPixelBuffer] = [:]
-        /// The places that the Mac left out, once it is known: nothing else is
+        /// The places of which no strip comes, once it is known: nothing else is
         /// to come.
         var leftOut: Set<Int> = []
     }
@@ -120,10 +132,22 @@ actor StripDecoder {
         let strip: Strip
         /// The size that `expect` named right in front of it.
         let newSize: RemotePixelSize?
-        /// When it began to wait, on the clock of `stripTime`.
+        /// When it began to wait, on `stripClock`.
         let since: UInt64
         /// It is the last strip of its picture, and these places were left out.
         var leftOut: Set<Int> = []
+    }
+
+    /// Counts time in which strips come. It stands still while none do, as on a
+    /// screen on which nothing moves.
+    private struct StripClock {
+        private(set) var time: UInt64 = 0
+        private var last: UInt64?
+
+        mutating func stripCame(at now: UInt64, limits: ARDLimits) {
+            if let last, now > last { time += min(now - last, limits.troubleGap) }
+            last = now
+        }
     }
 
     /// How strips of the current format make up a picture.
@@ -177,16 +201,17 @@ actor StripDecoder {
     private var session = 1
     /// How often the decoder was not available since the last picture.
     private var unavailable = 0
-    /// Rows 68 and 69 count time in which strips come. This clock stands still
-    /// while none do, as on a screen on which nothing moves.
-    private var stripTime: UInt64 = 0
-    private var lastStrip: UInt64?
-    /// Since when there has been trouble and no picture, on that clock.
+    /// For row 69.
+    private var stripClock = StripClock()
+    /// For row 68, which strips behind a loss make no shorter: this one stands still
+    /// for them too.
+    private var troubleClock = StripClock()
+    /// Since when there has been trouble and no picture, on the second one.
     private var troubleSince: UInt64?
     /// No whole picture of this size has come yet.
     private var isBeginning = true
     /// The strips of the picture told last, by their places: the old rows for
-    /// what the Mac leaves out of the next. Before the first one, what has come.
+    /// what the next one lacks. Before the first one, what has come.
     private var shown: (shape: Shape, pixels: [Int: CVPixelBuffer])?
     private var isOver = false
 
@@ -214,9 +239,10 @@ actor StripDecoder {
         queue.async { self.assumeIsolated { $0.take(strip) } }
     }
 
-    /// No more strips follow of the picture that was given last, because the
-    /// Mac left these out (24.2). Its rows there are those of the picture before
-    /// it. Without this call a picture that lacks a strip is not told.
+    /// No more strips follow of the picture that was given last: the Mac left
+    /// these out (24.2), or they are lost or held back for a loss (26.3, item 14).
+    /// Its rows there are those of the picture before it. Without this call a
+    /// picture that lacks a strip is not told.
     nonisolated func leaveOut(_ places: [Int], of timeStamp: UInt32) {
         queue.async { self.assumeIsolated { $0.take(leftOut: Set(places), of: timeStamp) } }
     }
@@ -257,9 +283,9 @@ actor StripDecoder {
     private func take(_ strip: Strip) {
         guard !isOver else { return }
         let now = clock()
-        if let lastStrip, now > lastStrip { stripTime += min(now - lastStrip, limits.troubleGap) }
-        lastStrip = now
-        let next = Waiting(strip: strip, newSize: namedSize, since: stripTime)
+        stripClock.stripCame(at: now, limits: limits)
+        if !strip.isBehindLoss { troubleClock.stripCame(at: now, limits: limits) }
+        let next = Waiting(strip: strip, newSize: namedSize, since: stripClock.time)
         namedSize = nil
         if skipsToKeyPicture {
             guard strip.isKeyPicture else {
@@ -297,7 +323,7 @@ actor StripDecoder {
     /// and its pictures stay late until it has caught up (26.3, item 13).
     private var tooMuchWaits: Bool {
         waiting.count > limits.stripsWaiting || waitingBytes > limits.stripBytesWaiting
-            || waiting.first.map { stripTime - $0.since > limits.stripWait } == true
+            || waiting.first.map { stripClock.time - $0.since > limits.stripWait } == true
     }
 
     /// The decoder is too slow for the stream. A key picture starts afresh
@@ -443,7 +469,7 @@ actor StripDecoder {
         pump()
     }
 
-    /// Tells a picture that has all its strips, or all that the Mac sent.
+    /// Tells a picture that has all its strips, or all that are to come.
     @discardableResult
     private func tellIfComplete(_ index: Int) -> Bool {
         var picture = pictures[index]
@@ -546,10 +572,10 @@ actor StripDecoder {
     /// longer. Without a timer: when no strips come at all, or some are lost,
     /// the receiver's own waits are what ends video (29.4).
     private func isTooMuch(_ trouble: Trouble) -> Bool {
-        let since = troubleSince ?? stripTime
+        let since = troubleSince ?? troubleClock.time
         troubleSince = since
         let wait = isBeginning || nextSize != nil ? limits.undecodedFirstWait : limits.undecodedWait
-        guard stripTime - since >= wait else { return false }
+        guard troubleClock.time - since >= wait else { return false }
         finish(.unreadable(trouble))
         return true
     }

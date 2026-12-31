@@ -17,6 +17,9 @@ final class PictureAssemblerTests: XCTestCase {
         var assembler: PictureAssembler
         var time: UInt64 = 1_000 * ms
         var words: [String] = []
+        /// What the ends of the pictures say of lost places: `3: 02`, or only the
+        /// picture when nothing is missing.
+        var lost: [String] = []
 
         init(_ maker: VideoMaker = VideoMaker(), limits: ARDLimits = .standard) {
             self.maker = maker
@@ -32,6 +35,7 @@ final class PictureAssemblerTests: XCTestCase {
                 case .pictureEnd(let end):
                     let picture = maker.picture(of: end.timeStamp).map(String.init) ?? "?"
                     XCTAssertTrue(!end.isWhole || end.leftOut.isEmpty)
+                    lost.append(picture + (end.lost.map { ": " + $0.map(String.init).joined() } ?? ""))
                     let cut = end.leftOut.isEmpty ? "broken" : "cut " + end.leftOut.map(String.init).joined()
                     words.append("\(picture) \(end.isWhole ? "whole" : cut)")
                 case .keyPictureNeeded(let loss):
@@ -783,6 +787,78 @@ final class PictureAssemblerTests: XCTestCase {
             }
             XCTAssertFalse(run.assembler.needsKeyPicture)
         }
+    }
+
+    /// The end of a picture behind a loss says which places have lost their newest
+    /// strip: until one comes there again, and not where the Mac left one out.
+    func testTheEndsSayWhereSomethingIsLost() {
+        var run = started()
+        XCTAssertEqual(run.lost, ["0", "1"])
+        run.lost = []
+        run.picture(lost: [1])
+        run.pass(34)
+        run.picture(lost: [3])
+        run.pass(34)
+        run.picture()
+        run.picture(without: [2])
+        run.pass(50)
+        run.picture()
+        run.pass(50)
+        XCTAssertEqual(run.lost, ["2: 1", "3: 3", "4: ", "5: ", "6: "])
+        // A strip that was left out behind a lost one of its place brings nothing.
+        run.lost = []
+        run.picture(lost: [2])
+        run.pass(34)
+        run.picture(without: [2])
+        run.picture()
+        run.pass(50)
+        XCTAssertEqual(run.lost, ["7: 2", "8: 2", "9: "])
+        // The key picture ends it, whatever is unfinished.
+        run.lost = []
+        run.send(run.maker.picture().filter { $0.place < 2 })
+        run.picture(key: true)
+        run.picture()
+        run.pass(50)
+        XCTAssertEqual(run.lost, ["10: 23", "11", "12"])
+    }
+
+    /// Behind a loss the key picture ends the picture in front of it before its last
+    /// source can go on. The decoding numbers say all the same what became of a strip
+    /// of which nothing is here.
+    func testTheKeyPictureComesRightBehindAStripThatIsLeftOut() {
+        // Picture 2 has lost a strip, and that is known.
+        func behindALoss() -> Run {
+            var run = started()
+            run.picture(lost: [1])
+            run.picture()
+            run.pass(50)
+            XCTAssertEqual(run.lost, ["0", "1", "2: 1", "3: "])
+            run.lost = []
+            return run
+        }
+        for isNewGroup in [false, true] {
+            for (without, lost, said) in [([3], [], ""), ([], [3], "3"), ([2, 3], [], ""), ([3], [2], "23"), ([], [2, 3], "23"),
+                                          ([2], [], "23")] as [(Set<Int>, Set<Int>, String)] {
+                var run = behindALoss()
+                run.send(run.maker.picture(without: without).filter { !lost.contains($0.place) })
+                if isNewGroup { run.maker.restart(firstSource: 0x9000, number: run.maker.number) }
+                run.send(run.maker.picture(key: true))
+                // In the last case the strip at place 3 is here, and is not given out.
+                XCTAssertEqual(run.lost.first, "4: \(said)", "without \(without), lost \(lost), a new group: \(isNewGroup)")
+            }
+        }
+        // A second picture lacks the same strip, and none of it leaves any more.
+        var run = behindALoss()
+        run.send(run.maker.picture(without: [3]))
+        run.send(run.maker.picture(without: [3]))
+        run.send(run.maker.picture(key: true))
+        XCTAssertEqual(run.lost.first, "4: ")
+        // Numbers that begin anew say nothing.
+        run = behindALoss()
+        run.send(run.maker.picture(without: [3]))
+        run.maker.restart(number: 7)
+        run.send(run.maker.picture(key: true))
+        XCTAssertEqual(run.lost.first, "4: 3")
     }
 
     // MARK: What is no unit (23.2, item 4)

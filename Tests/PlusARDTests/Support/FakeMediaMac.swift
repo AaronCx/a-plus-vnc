@@ -11,6 +11,9 @@ struct Film: Sendable {
     let strips: [[[UInt8]]]
     /// The pictures of each group.
     let groups: [Range<Int>]
+    /// Which strips each one is made from, if their heads say so. Nil: each from
+    /// the one before it, and the heads cannot be read or say the same.
+    var weave: Weave?
 
     init(_ encoded: EncodedStrips, picturesInGroup: Int) {
         let pictures = encoded.strips.count / 4
@@ -37,6 +40,30 @@ struct Film: Sendable {
     }
 
     static let long = made()
+
+    /// The same with heads that can be read, made as a Mac makes them. Its place in
+    /// the film stands at the end of each strip (`mark`). `sets`: those of an
+    /// encoder in place of ours. A strip that is left out is empty.
+    static func woven(pictures: Int = 600, groups: Int = 4, bytes: Int = 90, keyBytes: Int = 400,
+                      countBits: Int = 11, room: Int = 15, sets: [[UInt8]]? = nil,
+                      turns: (Int, Int) -> Bool = Weave.turns, leavesOut: (Int, Int) -> Bool = { _, _ in false }) -> Film {
+        let weave = Weave(pictures: pictures * groups, group: pictures, room: room, turns: turns, leavesOut: leavesOut)
+        let strips = weave.strips.enumerated().map { index, strip -> [[UInt8]] in
+            guard let strip else { return [] }
+            let filler = [UInt8](repeating: 0x5a, count: (index % (4 * pictures) < 4 ? keyBytes : bytes) - 40)
+            return [HeadWriter.strip(count: strip.count, uses: weave.away(strip.uses, from: index),
+                                     keeps: weave.away(strip.keeps, from: index), countBits: countBits,
+                                     isKey: index % (4 * pictures) == 0, hasSets: sets != nil, then: filler + mark(index))]
+        }
+        var film = Film(EncodedStrips(width: 128, height: 32, sets: sets ?? HeadWriter.sets(countBits: countBits, room: room),
+                                      strips: strips), picturesInGroup: pictures)
+        film.weave = weave
+        return film
+    }
+
+    /// Four bytes that no start of a unit can be in, and back.
+    static func mark(_ index: Int) -> [UInt8] { [18, 12, 6, 0].map { 0x40 | UInt8(index >> $0 & 63) } }
+    static func index(_ mark: some Sequence<UInt8>) -> Int { mark.reduce(0) { $0 << 6 | Int($1 & 63) } }
 
     /// Every strip is one unit that begins with this byte: a form of video that
     /// is none we know.
@@ -173,8 +200,10 @@ struct MediaMac {
     /// behind them needs them (24.2, 33.18). The first strip of a key picture is
     /// always sent, because all that follows builds on it.
     var leavesOut: @Sendable (Int, Int) -> Bool = { _, _ in false }
-    func leavesOut(_ number: Int, _ place: Int, inFilm picture: Int) -> Bool {
-        (place > 0 || !film.groups.contains { $0.lowerBound == picture }) && leavesOut(number, place)
+    func leavesOut(_ number: Int, _ place: Int, inFilm picture: Int, of round: Int? = nil) -> Bool {
+        let film = film(of: round ?? self.round)
+        if let weave = film.weave { return weave.strips[4 * picture + place] == nil }
+        return (place > 0 || !film.groups.contains { $0.lowerBound == picture }) && leavesOut(number, place)
     }
     var leftOutTakesNumber = false
     /// How long after request number so and so the key picture comes, in
@@ -209,6 +238,8 @@ struct MediaMac {
     private var hasBegun = false
     /// How often video had begun anew.
     private(set) var round = 0
+    private var filmsBefore: [Film] = []
+    func film(of round: Int) -> Film { round < filmsBefore.count ? filmsBefore[round] : film }
     /// When key pictures that were asked for are due.
     private var due: [UInt64] = []
     private var random: SplitMix64Local
@@ -258,6 +289,7 @@ struct MediaMac {
     /// `keys`: those of the offer, in place of made-up ones.
     mutating func restart(film: Film, seed: UInt64, at time: UInt64, names: PerChannel<UInt32>? = nil,
                           keys offered: Keys? = nil) {
+        filmsBefore.append(self.film)
         self.film = film
         if let names { clientNames = names }
         var random = SplitMix64Local(seed: seed)

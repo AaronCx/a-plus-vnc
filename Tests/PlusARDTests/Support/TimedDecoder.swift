@@ -25,6 +25,8 @@ final class TimedDecoder {
     private var last: Int?
     /// By a strip's place in the film: the one it was made from.
     private var needed: [Int: Int] = [:]
+    /// In place of its own rule, which is for films whose heads say nothing.
+    var answer: ((ScriptedDecoder.Given) -> DecodedStrip)?
 
     init(strip: UInt64) {
         let limits = ARDLimits.standard
@@ -39,7 +41,7 @@ final class TimedDecoder {
     func expect(_ size: RemotePixelSize) { run.decoder.expect(size: size) }
 
     /// What the decoder says at once.
-    func decode(_ strip: StripDecoder.Strip, _ index: Int, needs before: Int, at now: UInt64) -> [StripDecoder.Event] {
+    func decode(_ strip: StripDecoder.Strip, _ index: Int, needs before: Int? = nil, at now: UInt64) -> [StripDecoder.Event] {
         needed[index] = before
         run.record.time.withLock { $0 = now }
         run.decoder.decode(strip)
@@ -57,6 +59,7 @@ final class TimedDecoder {
         let now = ends.removeFirst()
         run.record.time.withLock { $0 = now }
         run.script.finish(0) { [self] given in
+            if let answer { return answer(given) }
             let isSound = given.isKey || last.map { $0 == needed[given.mark] } == true
             last = isSound ? given.mark : nil
             return isSound ? ScriptedDecoder.pixels(given) : .failed(kVTVideoDecoderBadDataErr)

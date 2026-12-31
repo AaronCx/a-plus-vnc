@@ -52,8 +52,10 @@ struct MediaCounts: Equatable, Sendable {
     var keyPicturesCame = 0
     /// Pictures of which the Mac left out a strip (24.2).
     var picturesCut = 0
-    /// Whole pictures out of the decoder.
+    /// Pictures that were shown, and those among them of which rows are old
+    /// because of a loss.
     var pictures = 0
+    var picturesPatched = 0
     /// What came on the main connection and counted as a sign of life.
     var lifeSigns = 0
     /// For how long video has run since its first picture, in nanoseconds: of a
@@ -85,8 +87,11 @@ struct MediaRules {
         /// The strips behind this are of a new video of this size.
         case expect(RemotePixelSize)
         case decode(StripDecoder.Strip)
-        /// No more strips of this picture follow: the Mac left out these places.
+        /// No more strips of this picture follow: these places keep their old rows.
         case leftOut([Int], of: UInt32)
+        /// The decoder has refused a strip that it got behind a loss: from here on
+        /// everything behind one waits for the key picture (26.3, item 14).
+        case waitsBehindLoss(StripDecoder.Trouble)
         /// A packet of the sound, under the keys of this round. In the order
         /// they came: `SoundRules` does the rest.
         case sound(MediaPacket, round: Int, arrival: UInt64)
@@ -115,6 +120,7 @@ struct MediaRules {
         let sealers: PerChannel<ReportSealer>
         var assembler: PictureAssembler
         var tail: TailLoss
+        var ledger: StripLedger
         /// The Mac's own time of its pictures.
         var hostClock = HostClock()
         /// The last packets in front of a still screen are lost.
@@ -153,8 +159,19 @@ struct MediaRules {
         let timeStamp: UInt32
         let round: Int
         let number: Int
-        /// The Mac has left some of its rows out for too long (row 113).
+        /// The number of the key picture that all of it builds on.
+        let key: Int
+        /// The places that the decoder got, and whether one of them behind a loss.
+        var places: Set<Int> = []
+        var isBehindLoss = false
+        /// It is no picture that makes good what was asked for: the Mac has left
+        /// some of its rows out for too long (row 113), or it lacks a strip behind
+        /// a loss.
         var hasOldRows = false
+        /// The second of the two; and whether the loss is why its rows are old, or
+        /// the Mac left them out.
+        var lacksStrips = false
+        var isPatched = false
     }
 
     private let limits: ARDLimits
@@ -214,6 +231,13 @@ struct MediaRules {
     /// may be shown.
     private var lastKey = 0
     private var firstGood = 0
+    /// Whether strips that lack nothing go to the decoder behind a loss too (26.3,
+    /// item 14); the key picture behind which the decoder was in trouble last, for
+    /// what it says behind that is of the same trouble; and the round of which a
+    /// picture without a loss was shown last, so that it has old rows.
+    private var goesOnBehindLoss = true
+    private var troubledKey = 0
+    private var roundWithRows = 0
 
     /// Row 68's clock: it stands still while no packet of the picture comes.
     private var motion: UInt64 = 0
@@ -355,7 +379,7 @@ struct MediaRules {
                      openers: PerChannel { $0 == .picture ? picture : sound },
                      sealers: PerChannel { $0 == .picture ? pictureUp : soundUp },
                      assembler: PictureAssembler(limits: limits), tail: TailLoss(limits: limits),
-                     lostBefore: receptions.picture.lost)
+                     ledger: StripLedger(limits: limits), lostBefore: receptions.picture.lost)
     }
 
     /// The Mac's answer to the offer is here.
@@ -469,6 +493,7 @@ struct MediaRules {
         actions.append(.stats(RemoteVideoStats(
             packetsLost: counts.lost, keyPicturesRequested: counted.requests,
             keyPicturesReceived: counted.keyPicturesCame, picturesCut: counted.picturesCut,
+            picturesPatched: counted.picturesPatched,
             // Of the one that the Mac hears of in our reports too.
             jitterMilliseconds: source.map { receptions.picture.jitter(of: $0) } ?? 0,
             longestSilenceMilliseconds: Double(line.takeLongest(at: read)) / 1_000_000,
@@ -701,6 +726,7 @@ struct MediaRules {
             guard let index = rounds.firstIndex(where: { $0.number == number }) else { return }
             switch event {
             case .strip(let strip): give(strip, index, &actions)
+            case .pictureEnd(let end) where end.lost != nil: patch(end, index, &actions)
             case .pictureEnd(let end):
                 // Not when the decoder is in trouble and has got none of it.
                 guard !end.leftOut.isEmpty, !isChainBroken, given.last?.timeStamp == end.timeStamp else { break }
@@ -740,11 +766,16 @@ struct MediaRules {
         }
     }
 
-    /// Hands a strip to the decoder, if it can be decoded: one behind a loss
-    /// would come out damaged or not at all, and nobody would show it (26.3,
-    /// item 5).
+    /// Hands a strip to the decoder, if it can be decoded: one that is made from a
+    /// lost one would come out damaged or not at all, and the decoder would refuse
+    /// everything behind it (26.3, items 5 and 14).
     private mutating func give(_ strip: VideoStrip, _ index: Int, _ actions: inout [Action]) {
-        guard !strip.followsLoss, strip.isKey || !isChainBroken else { return }
+        let isBehindLoss = strip.followsLoss || !strip.isKey && isChainBroken
+        if goesOnBehindLoss {
+            guard rounds[index].ledger.take(strip, isGiven: !isBehindLoss) || !isBehindLoss else { return }
+        } else if isBehindLoss {
+            return
+        }
         let hostTime = rounds[index].hostClock.time(of: strip.timeStamp)
         let round = rounds[index]
         if !round.hasBegun {
@@ -756,10 +787,13 @@ struct MediaRules {
         }
         if given.last?.timeStamp != strip.timeStamp || given.last?.round != round.number || strip.isKey {
             lastGiven += 1
-            given.append(Given(timeStamp: strip.timeStamp, round: round.number, number: lastGiven))
+            given.append(Given(timeStamp: strip.timeStamp, round: round.number, number: lastGiven,
+                               key: strip.isKey ? lastGiven : lastKey))
             // The decoder keeps less than this (row 69).
             if given.count > limits.stripsWaiting + limits.stripsInDecoder { given.removeFirst() }
         }
+        given[given.count - 1].places.insert(strip.place)
+        if isBehindLoss { given[given.count - 1].isBehindLoss = true }
         if strip.isKey {
             counted.keyPicturesCame += 1
             if let leading, rounds[leading].number == round.number {
@@ -773,20 +807,40 @@ struct MediaRules {
         }
         actions.append(.decode(StripDecoder.Strip(
             units: strip.units.map(\.bytes), place: strip.place, timeStamp: strip.timeStamp,
-            arrival: strip.firstArrival, hostTime: hostTime
+            arrival: strip.firstArrival, hostTime: hostTime, isBehindLoss: isBehindLoss
         )))
+    }
+
+    /// No strip follows of a picture behind a loss, or with one in it. What the
+    /// decoder got of it is shown, with the old rows for the rest.
+    private mutating func patch(_ end: VideoPictureEnd, _ index: Int, _ actions: inout [Action]) {
+        guard goesOnBehindLoss, !isChainBroken, let picture = given.last, picture.timeStamp == end.timeStamp,
+              let lost = end.lost else { return }
+        let missing = (0..<ARDNumbers.MediaType.strips).filter { !picture.places.contains($0) }
+        guard !missing.isEmpty else { return }
+        given[given.count - 1].hasOldRows = true
+        given[given.count - 1].lacksStrips = true
+        given[given.count - 1].isPatched = !rounds[index].ledger.heldBack.union(lost).isDisjoint(with: missing)
+        actions.append(.leftOut(missing, of: end.timeStamp))
     }
 
     // MARK: The decoder
 
-    /// A whole picture has come out of the decoder.
+    /// A picture has come out of the decoder, with all that it was given of it.
     mutating func decoded(_ timeStamp: UInt32, at now: UInt64, _ actions: inout [Action]) -> Verdict {
         guard !isOver, let at = given.firstIndex(where: { $0.timeStamp == timeStamp }) else { return .drop }
         advance(to: now)
         let picture = given[at]
         given.removeFirst(at + 1)
         guard !isChainBroken, picture.number >= firstGood else { return .drop }
+        if !picture.lacksStrips {
+            roundWithRows = picture.round
+        } else if picture.round != roundWithRows {
+            // Nothing of this video has been shown yet.
+            return .drop
+        }
         counted.pictures += 1
+        if picture.isPatched { counted.picturesPatched += 1 }
         // One of which the Mac goes on leaving out the same part is no picture
         // that makes good what was asked for (row 113).
         if !picture.hasOldRows { troubledSince = nil }
@@ -807,11 +861,13 @@ struct MediaRules {
 
     /// The decoder says that it needs a key picture, because of a strip of the
     /// picture with this time stamp.
-    mutating func decoderIsInTrouble(_ trouble: StripDecoder.Trouble, about timeStamp: UInt32, at now: UInt64) {
+    mutating func decoderIsInTrouble(_ trouble: StripDecoder.Trouble, about timeStamp: UInt32, at now: UInt64,
+                                     _ actions: inout [Action]) {
+        let isRefusal = isRefusalBehindLoss(trouble, about: timeStamp, &actions)
         // For a loss that is known one is asked for anyway, and what is
         // wrong behind the next one is said again. Rows that are only old
         // (row 113) are no loss, and the request for them may come to nothing.
-        guard !isOver, !isChainBroken, leader?.assembler.followsKnownLoss == false else { return }
+        guard !isOver, !isChainBroken, isRefusal || leader?.assembler.followsKnownLoss == false else { return }
         advance(to: now)
         // It speaks of a strip that it was given some time ago. If a key strip
         // has been given to it since, or a later picture has come out whole,
@@ -819,6 +875,23 @@ struct MediaRules {
         guard let picture = given.last(where: { $0.timeStamp == timeStamp }), picture.number >= lastKey else { return }
         isChainBroken = true
         lossCame(Self.reason(for: trouble))
+    }
+
+    /// What the trouble says of the strips that it has: nothing can be continued
+    /// before the next key picture. If a strip that it got behind a loss was the
+    /// first that it refused, it is a decoder with which that does not work.
+    private mutating func isRefusalBehindLoss(_ trouble: StripDecoder.Trouble, about timeStamp: UInt32,
+                                              _ actions: inout [Action]) -> Bool {
+        guard !isOver, goesOnBehindLoss, let picture = given.last(where: { $0.timeStamp == timeStamp }),
+              picture.key > troubledKey else { return false }
+        troubledKey = picture.key
+        if picture.key == lastKey, let index = rounds.firstIndex(where: { $0.number == picture.round }) {
+            rounds[index].ledger.forget()
+        }
+        guard picture.isBehindLoss, trouble.isRefusal else { return false }
+        goesOnBehindLoss = false
+        actions.append(.waitsBehindLoss(trouble))
+        return true
     }
 
     // MARK: What goes to the Mac
