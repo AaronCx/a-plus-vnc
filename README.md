@@ -235,7 +235,8 @@ host, so that no user-interface framework is needed to describe either.
   Its
   `init(pixelWidth:pixelHeight:strips:matrix:timeStamp:arrivalTime:hostTime:)`
   gives nil for strips that do not cover the picture. Where the host left out a
-  part, the strip is that of the picture before, in the same buffer. A
+  part, or a part was lost, the strip is that of the picture before, in the same
+  buffer. A
   `RemoteVideoPicture.HostTime` says when the host took the picture, by the
   host's clock: `seconds`, which do not wrap and never fall, and `stream`,
   the count they belong to, both set through `init(stream:seconds:)`. Only the
@@ -420,17 +421,22 @@ network is back. It ends its video when the main connection is given up, after
 about 45 seconds, and after a minute at the latest. When only the video is
 blocked, it gives way to Standard mode after 7 seconds at the latest, or after
 10 when the sound still comes. While the network loses so much that no picture
-gets whole, video goes on for 10 seconds at most. A Mac has 10 seconds to answer
-the offer, during which the screen stands still.
+gets whole, video goes on for 10 seconds at most, and for up to 10 more from the
+moment the Mac takes the lower limit (below). A Mac has 10 seconds to answer the
+first offer, during which the screen stands still.
 
 A picture comes as four strips, and when a packet is lost, only what is made from
 its strip stands still. The rest goes on, and the key picture that the client asks
-for at once makes it whole again, mostly within a tenth of a second.
-`RemoteVideoStats.picturesPatched` counts the pictures with such old rows. When so
-much is lost at once that it hits all four, the whole picture waits. Should a
-device's decoder not go on behind a loss, the client finds that out the first time
-and waits for the key picture from then on, as versions up to 0.3.1 always did;
-the diagnostic `media.loss` says so (`docs/protocol/ard.md` 26.3, item 14).
+for at once makes it whole again. In four runs with one Mac, with a limit of 8
+Mbit/s and single packets thrown away on purpose, it was there after 31 to 92
+milliseconds on average, by the run, and no part stood still for more than 0.26
+seconds. `RemoteVideoStats.picturesPatched` counts the pictures with such old
+rows. When so much is lost at once that it hits all four, the whole picture waits,
+and so does everything at the beginning of a video, also of the one with the lower
+limit, until a first picture is whole. Should a device's decoder not go on behind
+a loss, the client finds that out the first time and waits for the key picture for
+the rest of that connection, as versions up to 0.3.1 always did; the diagnostic
+`media.loss` says so (`docs/protocol/ard.md` 26.3, item 14).
 
 The one Mac that was measured did not aim at less by itself when the network lost
 packets. So the client asks for less: when 100 packets or more were lost in each
@@ -527,25 +533,28 @@ that wakes with another size; and what happens in a gap longer than 40 seconds.
 So is what the client does when nothing at all comes for a moment and then
 everything at once, as on a weak wireless network: pauses of up to a second at
 random places brought no request for a key picture and cost no picture
-(`docs/protocol/ard.md` 26.3 and 33.17). And so is the lower limit as the client
-asks for it now, by itself, and what follows when a Mac refuses it, passes it
-over or takes it late: no real one has been seen to do any of the three. That a
-Mac takes such an offer in the running video, and what the limit does for the
-losses, was seen on 2026-12-31 with a trial version of the client and macOS
-27.3.1, the offer in one run (`docs/protocol/ard.md` 33.19). What the
-client shows behind a loss is new as well. A trial version did the same with that
-Mac in four runs, and the decoder, another Mac's, reported no error. With one
-packet of 500 lost it showed 48 to 49 pictures a second, where waiting for the key
-picture gave 40 to 42 (`docs/protocol/ard.md` 33.20).
+(`docs/protocol/ard.md` 26.3 and 33.17). And so is what follows when a Mac refuses
+the lower limit, passes it over or takes it late: no real one has been seen to do
+any of the three.
+
+**Seen with one Mac, on one day:** the lower limit, and what the client shows
+behind a loss. On 2026-12-31 a Mac with macOS 27.3.1 took the offer for the lower
+limit in the running video three times. Twice the client had asked by itself,
+after losses that were made on purpose (`docs/protocol/ard.md` 33.19). In four runs
+the picture went on behind single lost packets, and the decoder, another Mac's,
+reported no error. With a limit of 8 Mbit/s from the first offer on, and one
+packet of 500 thrown away on purpose, a trial version showed 48 to 49 pictures a
+second, where waiting for the key picture gave 40 to 42, in two runs each. When
+the network lost more than a thousand packets at once, at the usual limit, it made
+no difference (`docs/protocol/ard.md` 33.20).
 
 **The sound, seen once:** a quiet tone that we played on the Mac was decoded
 whole, with the loudness it was made with.
 
 **Not proved:** how the sound sits beside the picture, and whether the Mac goes
 on playing it itself; a pause of the app on a phone; whether a phone's decoder
-goes on behind a loss; a Mac whose display is dark
-before the session begins: if it does not answer the offer, the session stays in
-Standard mode; another Mac or version of macOS, and what one says that cannot do
+goes on behind a loss; a Mac whose display is dark before the session begins: if
+it does not answer the offer, the session stays in Standard mode; another Mac or version of macOS, and what one says that cannot do
 it; several displays; a network with a router in between; sessions longer than
 some minutes, and the memory they take.
 
