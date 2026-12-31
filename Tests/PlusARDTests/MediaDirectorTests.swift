@@ -284,11 +284,11 @@ final class MediaDirectorTests: XCTestCase {
         let picture = try XCTUnwrap(RemoteVideoPicture(pixelWidth: 16, pixelHeight: 16, strips: strips, matrix: .itu709,
                                                        timeStamp: 1, arrivalTime: 0))
         for event in [.firstPacket, .picture(picture, isFirst: true), .picture(picture, isFirst: false),
-                      .failed(.stopped)] as [MediaReceiver.Event] {
+                      .waitsBehindLoss(.unfitting), .failed(.stopped)] as [MediaReceiver.Event] {
             MediaDirector.pass(event, to: lane.screen, tell)
         }
         XCTAssertEqual(lane.said, ["firstPacket", "picture", "firstPicture", "picture",
-                                   "\(News.failed(.stopped))"])
+                                   "\(News.waitsBehindLoss(.unfitting))", "\(News.failed(.stopped))"])
     }
 
     /// The figures of the video go to the owner's sink, for as long as there is a
@@ -310,6 +310,19 @@ final class MediaDirectorTests: XCTestCase {
         XCTAssertEqual(showing.director.stage, .showing)
         _ = showing.hear(.failed(.stopped))
         XCTAssertEqual(told(showing.hear(.stats(stats))), [], "one that was on its way")
+    }
+
+    /// A decoder that does not go on behind a loss: one note for the owner, and
+    /// nothing else (26.3, item 14).
+    func testADecoderThatDoesNotGoOnBehindALoss() {
+        let bench = Bench()
+        bench.start()
+        XCTAssertEqual(bench.hear(.waitsBehindLoss(.decoder(-12_909))).count, 0, "of nothing")
+        bench.show()
+        let effects = bench.hear(.waitsBehindLoss(.decoder(-12_909)))
+        XCTAssertEqual(effects.count, 1)
+        XCTAssertEqual(notes(effects), ["media.loss: a strip behind it was refused, decoder(-12909): from now on all of them wait"])
+        XCTAssertEqual(bench.director.stage, .showing)
     }
 
     // MARK: The picture's lower limit (26.4)

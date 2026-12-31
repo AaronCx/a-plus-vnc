@@ -7,8 +7,9 @@ import RemoteCore
 /// the same in every run and on every machine.
 ///
 /// The decoder is a model that knows the film: it says so when it is given a
-/// strip whose predecessor it has not had, which is what a real one answers
-/// with an error or with damage.
+/// strip that is made from one that it has not had, which is what a real one
+/// answers with an error or with damage. Most films say nothing of that in their
+/// heads, and there each strip is made from the one before it.
 final class MediaRun {
     /// What the model does with a strip.
     enum Decoding { case decodes, fails }
@@ -17,6 +18,8 @@ final class MediaRun {
         var time: UInt64
         var picture: MediaMac.Sent
         var isFirst: Bool
+        /// The places with new rows.
+        var places: Set<Int>
     }
 
     static let ms: UInt64 = 1_000_000
@@ -58,12 +61,15 @@ final class MediaRun {
     private var came: Set<Int> = []
     private var began: Set<Int> = []
     /// The real `StripDecoder` in place of the model, if the test sets it before
-    /// the run. The film needs real parameter sets.
+    /// the run. The film needs real parameter sets, and one whose heads can be read
+    /// an `answer` of the test's.
     var timed: TimedDecoder?
 
     private(set) var shown: [Shown] = []
     private(set) var shownCount = 0
     private(set) var lastShown: Shown?
+    /// The last one of which the Mac's strips were all there.
+    private(set) var lastWhole: Shown?
     private(set) var failure: (time: UInt64, failure: MediaReceiver.Failure)?
     private(set) var firstPacketAt: UInt64?
     private(set) var sizes: [RemotePixelSize] = []
@@ -74,6 +80,8 @@ final class MediaRun {
     private(set) var sounds: [(time: UInt64, round: Int, arrival: UInt64)] = []
     /// When the Mac was seen to take an offer for the lower limit.
     private(set) var takenAt: [UInt64] = []
+    /// When it was found that the decoder does not go on behind a loss.
+    private(set) var waits: [(time: UInt64, trouble: StripDecoder.Trouble)] = []
     /// What the real decoder complained of.
     private(set) var troubles: [String] = []
     /// The strips the decoder was given, with their pictures' times.
@@ -102,6 +110,11 @@ final class MediaRun {
     /// The strip the decoder had last, as its place in the film, and the
     /// round it was of.
     private var lastStrip: (round: Int, index: Int)?
+    /// Where the heads say what a strip is made from: those that it has decoded
+    /// since the last key picture, four numbers a picture of the run.
+    private var whole: Set<Int> = []
+    /// By the number of a picture, what the decoder was given of it.
+    private var places: [Int: Set<Int>] = [:]
     /// The places of which this round has shown rows, or could.
     private var rows: (round: Int, places: Set<Int>)?
     private var strips = 0
@@ -328,6 +341,7 @@ final class MediaRun {
             case .decode(let strip): decode(strip)
             case .leftOut(let places, let timeStamp): leaveOut(places, of: timeStamp)
             case .rateLowered: takenAt.append(now)
+            case .waitsBehindLoss(let trouble): waits.append((now, trouble))
             case .stats(let figures): stats.append((now, figures))
             case .sound(_, let round, let arrival): if keepsRecords { sounds.append((now, round, arrival)) }
             case .fail(let failure): self.failure = (now, failure)
@@ -342,11 +356,15 @@ final class MediaRun {
         let index = 4 * picture.picture + strip.place
         // The three lower strips of a key picture can do without their
         // parameter sets (23.3, item 1).
-        let sent = mac.film.strips[index]
+        let film = mac.film(of: picture.round)
+        let sent = film.strips[index]
         guard strip.units == sent || strip.place > 0 && strip.units == sent.suffix(1)
             || picture.round != mac.round else { return problem("a strip that is not as it was sent") }
         let isKey = strip.isKeyPicture
         if isKey { lastKey = picture.number }
+        places[picture.number, default: []].insert(strip.place)
+        if places.count > 1_000 { places = places.filter { $0.key > picture.number - 500 } }
+        if let weave = film.weave { return decodeWoven(strip, picture, index, weave, isKey: isKey) }
         // The last one in front of it that the Mac did not leave out.
         var needed = index - 1
         while needed > 0, mac.leavesOut(picture.number - picture.picture + needed / 4, needed % 4, inFilm: needed / 4) { needed -= 1 }
@@ -378,14 +396,52 @@ final class MediaRun {
         say(picture)
     }
 
+    /// The same for a film whose heads say what each strip is made from. Behind an
+    /// error it refuses everything until the next key picture (25.4).
+    private func decodeWoven(_ strip: StripDecoder.Strip, _ picture: MediaMac.Sent, _ index: Int, _ weave: Weave,
+                             isKey: Bool) {
+        let offset = 4 * (picture.number - picture.picture)
+        if isKey { (whole, strips) = ([], 0) }
+        let missing = strips < 0 || skipsToKeyPicture && !isKey ? [] : weave.strips[index]!.uses.map { offset + $0 }
+            .filter { !whole.contains($0) }
+        if !missing.isEmpty, !(mayBeMisled && missing.contains { !began.contains($0) }) {
+            problem("strip \(strip.place) of picture \(picture.number) without \(missing)")
+        }
+        if keepsRecords { decoded.append((strip.timeStamp, strip.hostTime)) }
+        guard !isDecoderGone else { return }
+        if let timed {
+            whole.insert(offset + index)
+            return later += timed.decode(strip, index, at: now)
+        }
+        skipsToKeyPicture = skipsToKeyPicture && !isKey
+        guard !skipsToKeyPicture else { return said.append((now, picture, false)) }
+        guard strips >= 0, missing.isEmpty, decoding(picture, strip.place) == .decodes else {
+            if strips >= 0 { damaged.append(picture.number) }
+            strips = -1
+            return said.append((now + decodingTime, picture, false))
+        }
+        whole.insert(offset + index)
+        strips = 1
+        guard places[picture.number]?.count == 4 else { return }
+        rows = (picture.round, [0, 1, 2, 3])
+        say(picture)
+    }
+
     private func leftOut(of picture: MediaMac.Sent) -> [Int] {
-        (0..<4).filter { mac.leavesOut(picture.number, $0, inFilm: picture.picture) }
+        (0..<4).filter { mac.leavesOut(picture.number, $0, inFilm: picture.picture, of: picture.round) }
     }
 
     private func leaveOut(_ places: [Int], of timeStamp: UInt32) {
         guard let picture = picture(timeStamp) else { return problem("the end of a picture that nobody sent") }
-        let wrong = Set(places).symmetricDifference(leftOut(of: picture))
-        if !wrong.isEmpty, !mayBeMisled || wrong.contains(where: { !places.contains($0) || came.contains(4 * picture.number + $0) }) {
+        // All that the decoder was not given, and nothing else.
+        let given = self.places[picture.number] ?? []
+        if !given.isDisjoint(with: places) || given.count + places.count != 4 {
+            problem("\(places) of picture \(picture.number) are said not to come, and \(given.sorted()) came")
+        }
+        // More than the Mac left out only behind a loss that no key picture has
+        // made good.
+        if !Set(places).subtracting(leftOut(of: picture)).isEmpty, !mayBeMisled,
+           !damaged.contains(where: { $0 >= lastKey && $0 <= picture.number }) {
             problem("\(places) of picture \(picture.number) are said to be left out")
         }
         guard !isDecoderGone else { return }
@@ -431,7 +487,7 @@ final class MediaRun {
 
     /// The decoder is in trouble with a strip of this picture.
     func trouble(_ trouble: StripDecoder.Trouble = .decoder(-12909), about timeStamp: UInt32) {
-        act { run, _ in run.rules.decoderIsInTrouble(trouble, about: timeStamp, at: run.now) }
+        act { $0.rules.decoderIsInTrouble(trouble, about: timeStamp, at: $0.now, &$1) }
     }
     /// The same, by the picture's number.
     func trouble(_ trouble: StripDecoder.Trouble = .decoder(-12909), about picture: Int) {
@@ -442,9 +498,10 @@ final class MediaRun {
     private func speak(_ picture: MediaMac.Sent) {
         act { run, actions in
             guard case .show(let isFirst) = run.rules.decoded(picture.timeStamp, at: run.now, &actions) else { return }
-            let shown = Shown(time: run.now, picture: picture, isFirst: isFirst)
+            let shown = Shown(time: run.now, picture: picture, isFirst: isFirst, places: run.places[picture.number] ?? [])
             if let last = run.lastShown, last.picture.number >= picture.number { run.problem("a picture out of order") }
             run.lastShown = shown
+            if shown.places.count + run.leftOut(of: picture).count == 4 { run.lastWhole = shown }
             run.shownCount += 1
             if run.keepsRecords { run.shown.append(shown) }
         }
@@ -468,6 +525,9 @@ final class MediaRun {
 
     /// Whether the screen shows what the Mac showed last.
     var isUpToDate: Bool { lastShown?.picture.number == due.last?.number }
+
+    /// The pictures with old rows where the Mac left nothing out.
+    var patched: [Shown] { shown.filter { !Set(0..<4).subtracting($0.places).isSubset(of: leftOut(of: $0.picture)) } }
 
     /// Every picture that was sent was shown.
     var hasShownAll: Bool { isUpToDate && shown.map(\.picture.number) == Array(0..<shown.count) }

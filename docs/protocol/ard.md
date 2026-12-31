@@ -103,7 +103,8 @@ sentence that introduces a list or a table covers the whole of it too.
   a Mac that a phone was connected to; and section 33.18: strips that a Mac
   left out, and displays that were asked for with 120 pictures a second. With
   the date 2026-12-31 both are section 33.19: the same video with other limits
-  in the offer, and an offer in the middle of it.
+  in the offer, and an offer in the middle of it. The first of them is section
+  33.20 too: what can be decoded behind a loss.
 - `[protobuf encoding guide, "Section title"]` is Google's public description
   of protobuf's wire format, a page of its documentation, and `[ITU-T H.265,
   section N]` the standard of HEVC. The owner of this package allowed both on
@@ -5852,7 +5853,8 @@ Performance session]
   had the decoding number of the unit behind it, which is the strip's picture.
   The standard would give each unit its own. (E38)
 - *The number rises by one for each strip,* not for each unit: strip 0, 1, 2,
-  3 of a picture, then strip 0 of the next.
+  3 of a picture, then strip 0 of the next. So does the count in the head of a
+  strip, by which later ones name it (section 24.2).
 - *Types.* Strip 0 of the first picture was a unit of type 20, in pieces, a
   key picture; the strips 1 to 3 beside it were of type 1, and so was
   everything behind them. No packet of type 50 came.
@@ -5922,7 +5924,7 @@ otherwise]
    compared by their time stamps, by the shorter way round; what a source has
    sent is always behind what it sent before. That is the order of the
    decoding numbers too, because these rise by one from strip to strip
-   (section 23.2). The numbers themselves are read and not compared, so
+   (section 23.2). The numbers themselves are read and not compared for this, so
    numbers that are wrong or begin anew hold nothing back. A strip that comes
    when a later picture has begun to leave is too late.
 5. *An absent strip* was lost, or the Mac left it out (section 24.2). Which of
@@ -6108,8 +6110,9 @@ An absent one was lost on the way, or the Mac left it out. [own capture,
 are the unchanged ones]
 
 **Lost:** packets of its source are missing, and the sequence numbers say so as
-soon as the source goes on. The strips behind it build on it, and a decoder
-refuses them (section 25.5). The client asks for a key picture (section 26.3).
+soon as the source goes on. A decoder has no use for the strips that are made
+from it (section 25.5). The client asks for a key picture, and goes on with the
+others until it comes (section 26.3, items 2 and 14).
 
 **Left out:** the source goes on with the next sequence number. The Mac does it
 when much changes at once, and at the beginning of a session: up to 40 pictures
@@ -6185,6 +6188,54 @@ that came from another source. So: (seen) [write-up, section 10.7]
 - true key pictures come only from the first source. The other three sources
   send only predicted pictures, also right after a key picture;
 - a key picture starts afresh for all four strips.
+
+**What a strip is made from stands in its head.** To the decoder the four sources
+are one sequence, in which each strip is a picture with a count of its own (the
+standard's picture order count):
+
+- The count is one higher than that of the strip before, whichever source sent
+  that, and 0 at a key picture. So it goes with the decoding number, and a strip
+  that the Mac left out has used up neither. [own observation, 2026-12-31, our own
+  Swift client, for the steps of one; own observation, 2026-12-24, our own bench
+  program, and inferred, for the strips that were left out]
+- A head has the count's lower bits: 11 of them by the Mac's parameter sets
+  (section 34.10). The decoder takes the upper ones from the last strip it was
+  given, so it goes wrong when more than half a round is missing. [ITU-T H.265,
+  sections 7.3.6.1 and 8.3.1]
+- It names every earlier picture that is still needed, by how far its count is
+  away. Of each it says whether this strip may be made from it, or only later
+  ones. The list stands in the head, or in the sequence parameter set, and then
+  the head has its number. What a head does not name, no later one can name
+  either. [ITU-T H.265, sections 7.3.7, 7.4.8 and 8.3.2]
+- One that is kept for long it names by the lower bits of its count, with the
+  number of rounds in between or without it. Without it a decoder takes whatever
+  it has with those bits. When the one that was meant is lost, that may be another
+  one, and by the standard nothing marks that as an error. [ITU-T H.265, sections
+  7.3.6.1, 7.4.7.1 and 8.3.2]
+- The sequence parameter set says how many can be named at a time: 15 in a Mac's,
+  and never more than 15. [ITU-T H.265, sections 7.3.2.2.1 and A.4.2; section
+  34.10]
+
+A Mac's sets have 16 such lists. By the first eight a strip is made from the one
+before it and at most one more, as right behind a key picture. By the other eight
+it is made from the 4th and the 8th before it, which are the same place one
+picture and two pictures earlier; and what is in between is kept, up to the last
+15. No picture is kept for long. [section 34.10, by ITU-T H.265, section 7.4.8]
+
+**So a loss does not reach all four places.** In four sessions with 114 losses,
+until the key picture was there: [own observation, 2026-12-31, our own Swift
+client; section 33.20]
+
+- in the first place: the second went on without exception. In the two lower ones
+  100 of 158 strips lacked nothing; the others are made, directly or not, from
+  the first place of the same picture;
+- in the second place: all others went on;
+- in one of the two lower places: all others went on, and in the damaged place
+  itself 220 of 397 strips lacked nothing, because one that is made from the first
+  place begins it anew.
+
+Until 2026-12-31 the client gave the decoder nothing behind a loss, because these
+notes took the four for one chain. Section 25.5 has the reason.
 
 Every size seen had four strips: 3840 by 2160, and the group after a size
 change. Whether small pictures also have four is not stated. Our client takes
@@ -6468,7 +6519,7 @@ from section 24.2]
 | any other | -4 and 305 on the Mac, for parameter sets with one wrong bit | a key picture; after the time of section 32, row 68, Standard |
 | no error and no picture, with the flag for an interrupted picture (bit 4) | in the header: it was decoded and is not handed out. The header says the picture may also be all black | nothing is asked for, because what follows can be decoded, and the picture is not shown. If that goes on for the time of section 32, row 68, without one whole picture: Standard |
 | no error and no picture, without that flag | in the header: it was dropped | a key picture |
-| a strip that never came: the next picture has begun, and this one has a hole | a strip that was lost, or that the Mac left out (section 24.2). Never one in which nothing has changed: those come too | the decoder says nothing, because only the receiver sees the packets. It asks for a key picture, or names the places that were left out, and then the picture is shown with the old rows there |
+| a strip that never came: the next picture has begun, and this one has a hole | a strip that was lost, or that the Mac left out (section 24.2). Never one in which nothing has changed: those come too | the decoder says nothing, because only the receiver sees the packets. It names the places that do not come, and the picture is shown with the old rows there; and when the strip was lost it asks for a key picture |
 
 [Apple SDK header, `VTErrors.h`, lines 28 to 73, for the numbers, and lines 103
 to 130 for the two rows without an error; scratch check, 2026-12-13, macOS
@@ -6494,7 +6545,9 @@ SDK header, `VTDecompressionSession.h`, lines 278 to 289; scratch check,
 2026-12-13, macOS 27.2.1 on an M4]
 
 None of these errors has been provoked on an iPhone: the check of E40 decoded
-whole streams only, and met none. [needs our own observation]
+whole streams only, and met none. So it is not known either whether its decoder
+takes strips behind a loss that lack nothing (Q63; section 26.3, item 14). [needs
+our own observation]
 
 ### 25.5 A Mac's strips in a decoder
 
@@ -6509,8 +6562,15 @@ Performance sessions, for all of this section unless a note says otherwise]
   Those are 428 whole pictures and half of one, with which the file ends.
 - The first strip that was missing brought -12909 for the next one and for
   every strip after it, of all four sources, until a key picture came. That is
-  the second row of the table in section 25.4, and shows that the four depend
-  on each other.
+  the second row of the table in section 25.4. These notes said that it shows
+  that the four depend on each other. It does not: **behind one error the hardware
+  refuses everything until a key picture,** also strips that lack nothing. When
+  those that are made from the missing one are not given to it, it takes all the
+  others, and they come out bit for bit as without the loss. The software decoder
+  says nothing of a missing strip: it goes on, and shows damage. [scratch check,
+  2026-12-31, macOS 27.2.1 on an M4, with strips of our own that are made from
+  each other as a Mac's are; own observation, 2026-12-31, our own Swift client,
+  for a Mac's strips: 851 behind losses, and no error]
 - The parameter sets of the recorded session (section 34.10) make a session
   with hardware required too. [scratch check, 2026-12-22, macOS 27.2.1 on an
   M4]
@@ -6659,12 +6719,11 @@ Performance sessions]
 4. No request for lost packets and no confirmation of pictures in the first
    version. The first was tried once and brought nothing (section 26.5). Both wait
    for E39.
-5. While a picture is missing, the last one that could be shown stays on the
-   screen.
+5. While a strip is missing, its rows on the screen stay as they are.
    Strips that depend on lost ones are **not** given to the decoder. They
-   would come out damaged or not at all, nobody would show them, and its
-   errors would look like further losses. The next thing it gets is the next
-   key strip. The same holds when the decoder itself reports trouble: until
+   would come out damaged or not at all, it would refuse all others behind them
+   (section 25.5), and its errors would look like further losses. Item 14 has
+   what goes on. When the decoder itself reports trouble, nothing does: until
    the next key strip it gets nothing, and what it still has inside is not
    shown.
 6. Reports also go out when nothing is wrong. Silence could make the Mac think
@@ -6680,7 +6739,8 @@ Performance sessions]
    caused it, and says of which picture that strip was. If a key strip has been
    given to it since, or a later picture has come out whole, all is well, and
    nothing is asked for. Otherwise a key picture is asked for at once. Trouble
-   while a loss is known anyway changes nothing. Until 2026-12-24 the decoder
+   while a loss is known anyway asks for nothing more; what it does to the strips
+   that go on stands in item 14. Until 2026-12-24 the decoder
    did not say of which picture it spoke, and the client waited for 200
    milliseconds for a picture to come out: with a silence of the line inside the
    answer that was a needless request.
@@ -6729,6 +6789,62 @@ Performance sessions]
     size and 719 at the next. What it does when it is hot or busy has not been
     measured. [own observation, 2026-12-22, an iPhone's decoder; scratch check,
     2026-12-24, in simulated time; our choice]
+14. **Behind a loss the strips that lack nothing go on.** The key picture is asked
+    for as ever and until it comes; this is for the time until then.
+    - *Which ones.* A strip goes to the decoder behind a loss when its head can be
+      read, and when every picture that it may be made from was itself given to
+      the decoder and not refused, back to a key picture (section 24.2). All
+      others are held back until the next key picture. A picture that is only kept
+      for later ones may be missing. In front of the first key picture of a video
+      nothing is given.
+    - *What is shown.* A picture of which at least one new strip was decoded, with
+      the old rows where one was lost, held back or left out by the Mac. One
+      without a new strip is not. In a new video nothing is shown before a picture
+      that lacks nothing by a loss, because there are no old rows of it.
+    - *What it does not count as.* A picture that lacks a strip behind a loss
+      makes nothing good: the waits that end video (section 32, rows 68, 97 and
+      113) go on as if it had not been shown. One that comes out with all four strips
+      does, also in front of the key picture. And what the decoder says of a strip
+      that it gets behind a loss brings the end no nearer: the time of row 68 that
+      the decoder counts stands still while such strips come, as it did when it got
+      none. One that takes them and hands none of them out (section 25.4) would
+      otherwise end video after 2 seconds, also when the key picture is on its way.
+      No decoder is known to do that.
+    - *Lost, or left out.* The statistics count the pictures that are shown with
+      rows that are old because of a loss, and not those of which the Mac left out
+      what is missing (section 24.2). When the key picture ends a picture whose last
+      strips are absent, their sources have not gone on yet. Then the decoding
+      numbers say it: when none is missing between the last strip that was given
+      out and the next one that is here, the Mac left them out.
+    - *How it is counted.* The client keeps the counts of those strips that a
+      decoder still has and that lack nothing (section 32, row 117). The count of
+      the next strip has to be as much higher as its decoding number is. If it is
+      not, a key picture was among what is missing, and everything waits for
+      another. The same holds behind more than half a round of the count's bits.
+    - *What cannot be read,* a parameter set, a head or something in it that the
+      client does not know, is no error. Such a strip is given or held back as if
+      this item did not exist, and for those that may be made from it, it is not
+      there. Without a loss all of this only listens. A head that names a picture by
+      the lower bits of its count alone (section 24.2) is one of these, also where
+      only one picture fits. When a key picture is lost a whole number of rounds
+      behind the one before it, neither the count nor the decoding number shows it,
+      and a strip that is made from the lost one would be taken for one that is made
+      from the older one. No Mac was seen to keep a picture for long.
+    - *What empties the decoder* takes away all that could be continued: trouble
+      of any kind, the client's own delay, another description, a new video.
+    - *A decoder that refuses* a strip that it got behind a loss is one with which
+      this does not work. From then on everything behind a loss waits for the key
+      picture, for the rest of the connection, and a note for the developer's
+      overlay says so. That a session is gone or not to be had (-12903, -12913,
+      -12906) says nothing about that. The one Mac's decoder that was tried refused
+      none, and a phone's has not been asked (Q63).
+
+    With single losses, some 29 in 17 to 20 seconds, 48.9 and 48.2 pictures a
+    second were shown in place of 40.0 and 42.4. In bursts of more than a thousand
+    packets it changed nothing, because one hits all four places (section 33.20).
+    [own observation, 2026-12-31, our own Swift client, for the figures; ITU-T
+    H.265, sections 8.3.1 and 8.3.2; scratch check, 2026-12-31, in simulated time,
+    for the 2 seconds; our choice]
 
 **What was asked for without need, and what is now.** Streams of a played Mac
 in which nothing is lost and nothing comes out of order, with one pause of the
@@ -7559,7 +7675,7 @@ So what our client does depends on one thing alone, whether an offer has left:
 | Packets came and none passed its check | the same, with a count of failures | High Performance did not start (protocol change); using Standard |
 | Packets passed, nothing was missing, and no picture could be decoded | 10 seconds after the first one, or sooner by the decoder's word (section 32, row 68) | High Performance video could not be read; using Standard |
 | Media worked and stopped | 5 seconds without a valid packet on either flow while the main connection shows that the network is there; a minute without anything from the Mac; 10 seconds without a valid packet on the picture's flow; or the main connection is lost to the network or in a pause (section 29.5) | High Performance stopped; using Standard |
-| The network loses too much | packets come, some are missing, and no picture could be shown for 10 seconds, the first one of a size included | The same |
+| The network loses too much | packets come, some are missing, and no picture was whole for 10 seconds, the first one of a size included; one with old rows because of a loss is none (section 26.3, item 14) | The same |
 | The Mac does not send the key picture that is needed | 10 seconds without a packet of one | The same |
 | Decoding what is whole fails again and again, or the system withholds what it decoded | section 32, row 68 | The same as "could not be read" |
 
@@ -8395,7 +8511,7 @@ Every number here can change when a real session has been seen. [our choice]
 | 65 | one picture of one strip | 64 units, 4 MiB. Unfinished strips of all sources, and strips that wait for their turn or for a key strip: 8 pictures, 16 MiB | the same |
 | 66 | parameter sets | 4 KiB each; 16 in all | drop the set |
 | 67 | size of a strip, before a decoder is made | width equal to that of the video; one to four strips cover the height of the video, and a strip has at most 64 rows more than an equal share of it; the video itself within the framebuffer limits of `rfb.md`, section 19, row 5. The size of the video is the display's logical size times its own scale, never the layout's size in pixels, which a host scale changes (section 24.3). Seen at three widths, all multiples of 16. A width that is no multiple of 16 is untried: if the Mac makes the strips wider than the video, they are refused here (section 18.4) | fall back to Standard |
-| 68 | time without a picture that can be shown, while packets come (section 29.4) | by the decoder, for strips that are whole: 2 seconds in a row of errors without one decoded picture, with requests going out where a key picture can help; 5 before the first picture of a size. A picture counts when all its strips are there, or all that the Mac sent, with old rows for the rest (section 24.2); strips let go under row 69 or for a session's pause and strips that the system withheld (section 25.4) count as errors, strips that never came do not. By the receiver, when packets are missing or rows are older than row 113 allows: 10 seconds without a picture to which neither applies. On both sides only time in which something comes counts, by the clock, of a gap between two at most 250 milliseconds | fall back to Standard: "could not be read" by the decoder, "stopped" by the receiver |
+| 68 | time without a picture that can be shown, while packets come (section 29.4) | by the decoder, for strips that are whole: 2 seconds in a row of errors without one decoded picture, with requests going out where a key picture can help; 5 before the first picture of a size. A picture counts when all its strips are there, or all that are to come, with old rows for the rest (sections 24.2 and 26.3, item 14); strips let go under row 69 or for a session's pause and strips that the system withheld (section 25.4) count as errors, strips that never came do not, and time in which only strips behind a loss come does not count (section 26.3, item 14). By the receiver, when packets are missing or rows are older than row 113 allows: 10 seconds without a picture to which neither applies, so one that lacks a strip behind a loss does not count, though it is shown. On both sides only time in which something comes counts, by the clock, of a gap between two at most 250 milliseconds | fall back to Standard: "could not be read" by the decoder, "stopped" by the receiver |
 | 69 | pictures of one strip in the decoder | 8; new ones wait, at most 512 of them and 16 MiB, and none for longer than 1 second, of a gap between two strips at most 250 milliseconds counted. A second of 60 pictures is 240 strips, which come at once behind a silence of the line; a phone did 356 a second at the largest size and 719 at the next (section 25.2) | beyond that the decoder is too slow for the stream: everything before the newest key picture that waits is let go. If none waits, or it is still too much, all is, with what follows until a key picture comes, and one is asked for |
 | 70 | layouts that change the size of the video (section 24.3) or the display it shows (section 27) | one round at a time, at most one a second; after 10 in one minute the video ends | Standard |
 | 71 | sound packet | 2,048 bytes | drop |
@@ -8426,6 +8542,8 @@ Every number here can change when a real session has been seen. [our choice]
 | 113 | strips that the Mac leaves out (section 24.2) | pictures in a row that lack the same one: 60, which is a second at 60 a second and longer at fewer. A source that was waited for in vain and has not spoken since: 10 milliseconds from the first packet of a later picture, where row 63 has 50 | a key picture is asked for |
 | 114 | the picture's lower limit, in every rate of the proposals that is above it (section 26.4) | 8,000,000 bits a second | there is no lower one |
 | 115 | packets lost in one second, of both flows together (section 26.4) | 100 make it a crowded second. Two of those among the last 30 seconds are too many. The first 2 seconds of a video do not count | the lower limit is asked for, once in a connection |
+| 116 | the head of a strip, as far as it is read for what the strip is made from (section 26.3, item 14) | the first 256 bytes of the unit. The longest that we could write by the standard has 174, with 15 pictures that are kept for long, each as far away as can be | the head cannot be read |
+| 117 | strips that are kept as those that others may be made from (section 26.3, item 14), by their counts and nothing else | what one head can name, at most 15 by the sequence parameter set, and the strip itself | a set that allows more is not one of the standard's, and cannot be read |
 
 Row 65 in figures: key pictures of strips of 3840 by 540, made by Apple's
 encoder from a busy pattern with no rate limit, took about 330 KB; those of
@@ -8433,7 +8551,8 @@ encoder from a busy pattern with no rate limit, took about 330 KB; those of
 
 Row 67 looks at the size that the system reads out of the parameter sets, the
 only one it tells. Whether a stream makes the decoder store more than that,
-beyond a crop, is not checked, because we do not read the sets ourselves.
+beyond a crop, is not checked: what we read of the sets ourselves is only what a
+head needs (section 26.3, item 14).
 [Apple SDK header, `CMFormatDescription.h`, lines 1338 to 1341; our choice]
 
 **These rows beside real sessions,** those of 2026-12-22:
@@ -8452,10 +8571,12 @@ beyond a crop, is not checked, because we do not read the sets ourselves.
 | 71 | 26 bytes, silence. A tone of our own made packets of up to 213 bytes, without header and tag (section 28.1) |
 | 73 | 78 bytes with the protection, one block |
 | 74 | about 1.8 seconds from a second display request to the first packet of the new size: 1.7 to the layout, 0.11 and 0.15 from our offer to the packet |
+| 116, 117 | on 2026-12-31 all heads could be read; the sets allow 15 (section 34.10) |
 
 [own capture, 2026-12-22, Apple's viewer in a High Performance session; own
 observation, 2026-12-22, our first High Performance sessions; own observation,
-2026-12-22, our later High Performance sessions, for row 74]
+2026-12-22, our later High Performance sessions, for row 74; own observation,
+2026-12-31, our own Swift client, for rows 116 and 117]
 
 ### 32.5 What the client itself never exceeds
 
@@ -9704,6 +9825,65 @@ the video, and how long a Mac may take for it: one was asked, once. What a Mac d
 that does not want it: no refusal of one has been seen. How a phone fares. Where
 between 8,000,000 and 12,000,000 the best limit lies, and for other sizes.
 
+### 33.20 Going on with whole strips behind a loss
+
+2026-12-31, at noon. The two Macs and the window of section 33.19, at 2880 by 1800
+again. The client was another trial version of PlusARD, on an M4 with macOS
+27.2.1, which could follow either of two rules: the one until then, by which
+nothing is shown from a loss until a key picture is here, and the one of section
+26.3, item 14. The client that has it for good was written after that, and has not
+met a real Mac yet. The runs took 17 to 20 seconds each. [own observation,
+2026-12-31, our own Swift client, for all of this section unless a note says
+otherwise]
+
+**Single losses.** The offer had no rate above 8,000,000. The client itself threw
+away every 500th packet of the picture, 28 or 29 in a run:
+
+| Rule | Pictures shown a second | Whole | With old rows by a loss | Not shown | Longest time without a new one | Times over 100 ms |
+|---|---|---|---|---|---|---|
+| wait for the key picture | 40.0 | 717 | none | 204 | 514 ms | 63 |
+| the same again | 42.4 | 768 | none | 122 | 151 ms | 26 |
+| go on with whole strips | 48.9 | 765 | 111 | none | 216 ms | 47 |
+| the same again | 48.2 | 774 | 75 | none | 93 ms | none |
+
+**Bursts.** The usual rates, and nothing thrown away. In each run the network lost
+1,180 to 3,650 packets in one burst:
+
+| Rule | Pictures shown a second | Longest time without a new one |
+|---|---|---|
+| wait for the key picture | 47.2, 48.2 | 203, 218 ms |
+| go on with whole strips | 48.0, 47.4 | 187, 148 ms |
+
+That is no difference: a burst hits all four places. Against bursts the lower
+limit helps (section 26.4), and this against single losses.
+
+**What a loss reached** until the next key picture, which was here 31 to 92
+milliseconds later in the mean of a run. In the four runs with single losses, how
+many of the strips behind it lacked nothing by their heads:
+
+| Lost in place | How often | In the other places | In the same place |
+|---|---|---|---|
+| 0 | 13 times | place 1: 79 of 79; place 2: 54 of 79; place 3: 46 of 79 | not written down |
+| 1 | 8 | all | not written down |
+| 2 | 32 | all | 90 of 137 |
+| 3 | 61 | 239 of 261; one of these times something else was lost as well | 130 of 260 |
+
+No damaged place stood still for more than 152 to 261 milliseconds, the longest
+time of each run.
+
+**The decoder** reported no error in any of the eight runs. In the two with single
+losses and the new rule it got 508 and 343 strips in spite of a loss, and 104 and
+57 were held back.
+
+**The heads** could all be read. Of about 27,000 strips that were given with
+nothing lost in front of them, not one was made from something that was missing by
+its head, so they are read rightly. The count rose by one from strip to strip.
+
+**What it does not show.** What the decoder of a phone does with strips behind a
+loss (Q63). What a Mac does whose video is made in another way, or another version
+of macOS. How the old rows look to a person beside new ones in a picture that
+moves: nobody has looked at that.
+
 ## 34. Test vectors
 
 ### 34.1 How they were made, and what they prove
@@ -10719,7 +10899,7 @@ our own media offers; our choice]
 ### 35.1 The questions
 
 Every question that no source we may read answers, in the order of the stages;
-only Q58 to Q62, which were added last, stand at the end. "Stops" names what
+only Q58 to Q63, which were added last, stand at the end. "Stops" names what
 cannot be finished without the answer. Where it says "nothing", the client has
 a way that works whatever the answer is. A question that has been answered
 keeps its row and its number, and says so.
@@ -10788,6 +10968,7 @@ keeps its row and its number, and says so.
 | Q60 | A2 | **Answered:** ServerInit has the size in pixels; the first layout gave the same 2880 by 1800 in pixels and 1440 by 900 as the logical size (sections 7.1 and 17.1). Left is what the 22 bytes in front of the Mac's name are; their six bytes that are not zero changed between two days (section 7.1) | nothing | E10 and E37, done for the size |
 | Q61 | A2 | **Answered in part:** the second rectangle of a display is in the pixels the Mac sends, the first in the logical size, the height comes before the width, and the 2 bytes at offset 20 were 1 with one display (section 17.1). Left: whether x or y comes first, how a negative position is written, and what the flags are, 4 for the Mac's own screen and 5 for a display made for the session | nothing, with one display | E10, done for this; E21 |
 | Q62 | A2 | **Answered in part:** the rectangle 1100 counts in the picture's pixels: at the host scale 0.5 its place was halved (section 13.3). It came together with the cursor shape: right behind the first whole picture in Apple's session and the first large one in our starts that got one, and with no such picture in our two starts that were told no size. Left is whether it is the pointer's place and follows it, and when else it comes | nothing: without it the client draws the pointer where it put it | E10, done for the size; E15, E37 |
+| Q63 | A4 | Whether an iPhone's decoder goes on with strips behind a loss that lack nothing, as a Mac's does, and which error comes when it does not (sections 25.4, 25.5 and 26.3, item 14) | nothing: when it refuses one, everything waits for the key picture from then on | E40 |
 
 [needs our own observation, every row]
 
@@ -10958,7 +11139,7 @@ observation]
 | E37 | A4 | The media offer and the media answer, byte by byte: first two bytes, length rule, version, option bits, both proposals, the answer, whose keys count; and what Apple's viewer sends in a Standard session (Q45, Q47, Q51; Q18 to Q21, Q26, Q30, Q60, Q62). **The relay exists, and has recorded a Standard session without input** (section 33.8) **and one in High Performance** (section 33.11), which settled all of this; the content of the proposals' packed parts came from that recording and from about 45 offers of our own (sections 20.6 and 33.14). **Left:** a Standard session with input | Apple's Screen Sharing app connects to the second relay (section 30, row 18), and the relay to the Mac, offered the Mac's own list of logins. It writes down the control stream, with keys and identifiers blanked. Once in Standard with a copied word, a turn of the wheel, a click at a known place and the two modifier keys | a login that the relay can make on both sides, so the account's password is typed into our program; the owner, who does the typing and clicking in Apple's app |
 | E38 | A4 | How high a strip is and where it goes; the colour matrix; where a picture ends; how decoding numbers rise; whether small pictures have four strips (Q48). **Done** without the test picture, on three sizes from 3840 by 2160 to 2000 by 1408 (sections 23.1 to 24.3 and 25.5). **Left:** the smallest size the Mac accepts, colours compared with known values, and whether two pictures ever have one time stamp (section 23.3) | Our client with stage A4 half done, and on the Mac a test picture with a numbered line on every row around the seams between the strips, beside colour patches with known values. Look at the decoded strips at the smallest size the Mac accepts | a login; a picture |
 | E39 | A4 | Loss: what brings a key picture, how fast, whether lost packets come again, what silence does, what reports change (Q51, Q52). **Done for key pictures** (section 26.5): types 206/1 and 206/4 bring one, and none comes unasked; a request under an identifier drawn at random is ignored, before the Mac's first report and after it, and one under the identifier of our offer is answered from the start. A network that loses 0.5 percent was borne for minutes (section 33.16). **Tried once:** 205/1 for 33 lost packets and 205/3 for a lower rate, and neither did anything; our reports of losses do not lower the bit rate either (section 33.19). **Left:** 205/1 once more; the types 204, and 192, which nothing needs any more; still screens; an offer for the lower limit that a Mac refuses, passes over or takes late; a pause of the client in the background of a phone (section 33.16 has some on a Mac) | Our client drops every hundredth packet on purpose, then all for one second; one run per form of request; one run with reports stopped; one run on a still screen | a login; a moving picture |
-| E40 | A4 | Whether the iPhone decodes 4:4:4 HEVC in hardware, whether it keeps up with 240 strips a second (Q44). **Done** on one phone (sections 25.2 and 33.4): it does both. **Left:** ten minutes of it, for heat and battery; which errors come when a strip is left out | The decoder check of section 33.4, in an app that runs on the phone, with strips of 3840 by 540 and two smaller sizes from our own encoder | no login and no Mac; the iPhone |
+| E40 | A4 | Whether the iPhone decodes 4:4:4 HEVC in hardware, whether it keeps up with 240 strips a second (Q44). **Done** on one phone (sections 25.2 and 33.4): it does both. **Left:** ten minutes of it, for heat and battery; which errors come when a strip is missing, and whether it goes on when those made from it are held back (Q63) | The decoder check of section 33.4, in an app that runs on the phone, with strips of 3840 by 540 and two smaller sizes from our own encoder | no login and no Mac; the iPhone |
 | E41 | A4 | Whether media gets through a private tunnel and through a mobile network, and whether long packets survive (Q53) | E39's client, the phone once on the tunnel over Wi-Fi and once on mobile data. Log the longest packet received and the losses | a login; a picture; the owner, with the phone away from home |
 | E42 | A4 | What a Mac does that cannot or will not do it (Q49) | Our client's own offer (section 20.6) to a Mac with UDP 5900 and 5901 blocked; to an Intel Mac or an older macOS if one can be had, where a refusal may have the form of section 20.7. If another Mac with Apple silicon refuses, the fields we leave out, one at a time | a login; the owner, for the firewall or the other Mac |
 | E43 | A4 | Whether rectangles go on during media, and what brings them back (Q50). **Seen:** arming again during media, as Apple's viewer did, brings none; a list without 1010 brings about 17 and then none (section 19.1). Behind a gap in the network the video goes on by itself (section 33.16). **Left:** what follows | During media: arm again (section 11.3); close the UDP sockets; stop the reports. Log what comes on the control stream for ten seconds after each | a login; a picture |
@@ -11017,7 +11198,7 @@ answered there. [RFC 3550; RFC 4585; RFC 5104; RFC 7798]
 | RFC 3711 (SRTP), named by the write-up; allowed, **read on 2026-12-22** | Answered in section 22: the derivation, the rollover count and the window, the protected RTCP packet from end to end. Also for stage A5 |
 | the document that adds AES-256 to SRTP; from memory RFC 6188 | **Not needed:** RFC 3711, section 4.3.3, defines the derivation for a 256-bit master key itself (section 22.2) |
 | RFC 7798 (HEVC in RTP), named by the write-up; read | The bits of the unit header and of the fragment byte; how a unit's header is put together again; how decoding numbers are compared when they start again from zero, and whether the units of one packet use up one number or one each; the marker bit; the bit of the first part of a picture |
-| ITU-T H.265, named by the write-up; **allowed on 2026-12-22,** and used so far only for reading the profile and the colour format out of a parameter set (section 20.6) | Which unit types are key pictures; where a new picture starts; the cropping of a padded height; the colour description |
+| ITU-T H.265, named by the write-up; **allowed on 2026-12-22,** and used so far for reading the profile and the colour format out of a parameter set (section 20.6), and since 2026-12-31 for what a strip is made from (sections 24.2 and 26.3, item 14) | Which unit types are key pictures; where a new picture starts; the cropping of a padded height; the colour description |
 | RFC 4585 and RFC 5104, named by the write-up; read | The layouts of the requests for a key picture and for lost packets: types 205 and 206; type 206 with format 4 |
 | the document on RTP and RTCP sharing a port; from memory RFC 5761 | How to tell them apart |
 | the encoding rules of protobuf, a public document of Google's; **allowed and read on 2026-12-22** | Answered in section 20.6: tags, numbers, lengths, messages inside messages, fields that come several times or not at all, and that the order of different fields does not count |

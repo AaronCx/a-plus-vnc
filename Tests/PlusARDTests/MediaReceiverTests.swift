@@ -54,6 +54,7 @@ final class MediaReceiverTests: XCTestCase {
             var stats: [RemoteVideoStats] = []
             var failures: [MediaReceiver.Failure] = []
             var soundFailures: [SoundTrack.Failure] = []
+            var waits: [StripDecoder.Trouble] = []
             /// Behind `failed`, or behind the return of `end()`.
             var tooLate = 0
             var hasEnded = false
@@ -82,6 +83,7 @@ final class MediaReceiverTests: XCTestCase {
                 case .firstPacket: record.firstPackets += 1
                 case .picture: record.shown.append(shown!)
                 case .rateLowered: break
+                case .waitsBehindLoss(let trouble): record.waits.append(trouble)
                 case .stats(let stats): record.stats.append(stats)
                 case .soundFailed(let failure): record.soundFailures.append(failure)
                 case .failed(let failure): record.failures.append(failure)
@@ -157,8 +159,9 @@ final class MediaReceiverTests: XCTestCase {
         return true
     }
 
-    /// Everything shown has the pixels of what was sent under its time stamp,
-    /// nothing came twice or out of order, and the Mac has no complaint.
+    /// Everything shown has the pixels of what was sent under its time stamp, or in
+    /// a place that a loss reached those of the picture before; nothing came twice
+    /// or out of order, and the Mac has no complaint.
     private func check(_ session: Session, _ text: String = "", file: StaticString = #filePath, line: UInt = #line,
                        sums: (MediaMac.Sent) -> [UInt64] = { Array(CarriedStrips.smallSums[(4 * $0.picture)...].prefix(4)) }) {
         // The counts follow behind the event.
@@ -166,15 +169,26 @@ final class MediaReceiverTests: XCTestCase {
         let record = session.screen.record
         let mac = session.mac.mac
         var last = -1
+        var (before, patched) = ([UInt64](), 0)
         for shown in record.shown {
             guard let sent = mac.pictures.last(where: { $0.timeStamp == shown.timeStamp }) else {
                 XCTFail("\(text) a picture that nobody sent", file: file, line: line)
                 continue
             }
-            XCTAssertEqual(shown.sums, sums(sent), "\(text) picture \(sent.number)", file: file, line: line)
+            let whole = sums(sent)
+            let old = whole.indices.filter { shown.sums[$0] != whole[$0] }
+            let left = old.filter { mac.leavesOut(sent.number, $0, inFilm: sent.picture, of: sent.round) }
+            if !old.isEmpty {
+                XCTAssertEqual(old.map { shown.sums[$0] }, before.isEmpty ? [] : old.map { before[$0] },
+                               "\(text) picture \(sent.number), \(old)", file: file, line: line)
+                XCTAssertLessThan(old.count, 4, "\(text) picture \(sent.number)", file: file, line: line)
+            }
+            if old != left { patched += 1 }
+            before = shown.sums
             XCTAssertGreaterThan(sent.number, last, text, file: file, line: line)
             last = sent.number
         }
+        XCTAssertEqual(session.receiver.counts.picturesPatched, patched, text, file: file, line: line)
         XCTAssertEqual(record.firstPackets, 1, text, file: file, line: line)
         XCTAssertEqual(record.failures, [], text, file: file, line: line)
         XCTAssertEqual(record.offQueue, 0, text, file: file, line: line)
@@ -301,6 +315,121 @@ final class MediaReceiverTests: XCTestCase {
             + "\(session.mac.mac.requests) requests, \(session.receiver.counts)")
         session.end()
     }
+
+    // MARK: What goes on behind a loss (26.3, item 14)
+
+    /// A hole is a loss after the time of row 63, and nothing else is one. And however
+    /// late the answer to a request is, nobody asks again.
+    private static var holesOnly: ARDLimits {
+        var limits = patient
+        for wait in [\.silentLineWait, \.unfinishedWait, \.keyRequestRepeat] as [WritableKeyPath<ARDLimits, UInt64>] {
+            limits[keyPath: wait] = 600_000_000_000
+        }
+        return limits
+    }
+
+    /// Real video whose strips are made from each other as a Mac's are, through the
+    /// hardware and through the software: a strip of each place is lost, and then
+    /// one while the Mac leaves others out. The strips that lack nothing go on, and
+    /// each has the very pixels that it has without a loss; the others stand still;
+    /// and one key picture is asked for, which makes everything good.
+    func testTheOtherStripsGoOnBehindALoss() throws {
+        try VideoMachine.needHardware()
+        let picture = 20
+        for leavesOut in [false, true] {
+            let film = try WovenStrips.make(width: 128, height: 32, pictures: 180, group: 60, leavesOut: { picture, place in
+                leavesOut && (16..<57).contains(picture % 60) && picture % 3 == 2 && place == 3
+            }, draw: { Pixels.pattern($0, 5 * $1 + 7 * $2) })
+            for isHardware in [true, false] {
+                let sums = try WovenStrips.sums(film, width: 128, height: 32, hardware: isHardware)
+                XCTAssertGreaterThan(Set(sums).count, 100)
+                for place in 0..<(leavesOut ? 3 : 4) {
+                    let text = "\(leavesOut ? "left out, " : "")\(isHardware ? "hardware" : "software"), \(place)"
+                    let road = Road { datagram, _ in
+                        guard case .strip(picture, place, _, _, _) = datagram.label else { return .arrives }
+                        return .lost
+                    }
+                    let session = try Session(film: film, limits: Self.holesOnly, road: road,
+                                              make: isHardware ? VideoToolboxSession.hardware : StripDecoderVideoTests.software,
+                                              prepare: { $0.answers = { _ in 250 * Self.ms } })
+                    // However slow the machine is: the next group comes when it is
+                    // asked for and not before, and the screen stands still some
+                    // pictures behind that, with one that is whole.
+                    XCTAssertTrue(session.wait { session in
+                        var isStill = false
+                        session.mac.change { mac in
+                            guard let key = mac.pictures.dropFirst().firstIndex(where: \.isKey), mac.pictures.count > key + 10,
+                                  let last = mac.last, film.weave!.strips[4 * last.picture + 3] != nil else { return }
+                            mac.standsStill = { _ in true }
+                            isStill = true
+                        }
+                        return isStill
+                    }, text)
+                    XCTAssertTrue(session.wait { $0.isUpToDate }, text)
+                    check(session, text) { Array(sums[(4 * $0.picture)...].prefix(4)) }
+
+                    let mac = session.mac.mac
+                    XCTAssertEqual(mac.requests, 1, text)
+                    XCTAssertEqual(session.receiver.counts.keyPicturesCame, 2, text)
+                    let key = try XCTUnwrap(mac.pictures.dropFirst().first(where: \.isKey)?.number)
+                    XCTAssertGreaterThan(key, picture + 5, text)
+                    let whole = film.weave!.whole(without: [4 * picture + place])
+                    let record = session.screen.record
+                    var before = [UInt64](repeating: 0, count: 4)
+                    var patched = 0
+                    for sent in mac.pictures {
+                        let strips = (0..<4).map { 4 * sent.picture + $0 }
+                        let isNew = strips.map { sent.number < key ? whole.contains($0) : film.weave!.strips[$0] != nil }
+                        let shown = record.shown.first { $0.timeStamp == sent.timeStamp }
+                        guard isNew.contains(true) else {
+                            XCTAssertNil(shown, "\(text), \(sent.number)")
+                            continue
+                        }
+                        before = (0..<4).map { isNew[$0] ? sums[strips[$0]] : before[$0] }
+                        XCTAssertEqual(shown?.sums, before, "\(text), \(sent.number)")
+                        if sent.number < key, zip(isNew, strips).contains(where: { !$0 && film.weave!.strips[$1] != nil }) { patched += 1 }
+                    }
+                    XCTAssertGreaterThan(patched, 0, text)
+                    XCTAssertEqual(session.receiver.counts.picturesPatched, patched, text)
+                    XCTAssertEqual(record.waits, [], text)
+                    session.end()
+                }
+            }
+        }
+    }
+
+    /// A decoder that refuses such a strip gets none behind a loss any more, and
+    /// that is told once.
+    func testADecoderThatDoesNotGoOnBehindALoss() throws {
+        let film = Film.woven(pictures: 60, groups: 8, bytes: 60, keyBytes: 200, room: 4, sets: CarriedStrips.small.sets)
+        let decoder = ScriptedDecoder()
+        decoder.answer { given in given.wovenMark == 4 * 24 ? .failed(-12_909) : ScriptedDecoder.pixels(given) }
+        let road = Road { datagram, _ in
+            guard case .strip(let picture, 1, _, _, _) = datagram.label, picture == 20 || picture == 90 else { return .arrives }
+            return .lost
+        }
+        let session = try Session(film: film, limits: Self.holesOnly, road: road, screen: Screen(sums: false), make: decoder.maker,
+                                  prepare: { mac in
+            mac.goesOn = true
+            mac.answers = { _ in 250 * Self.ms }
+        })
+        XCTAssertTrue(session.wait { $0.mac.mac.pictures.count > 130 })
+        session.mac.change { $0.standsStill = { _ in true } }
+        XCTAssertTrue(session.wait { $0.isUpToDate })
+        session.receiver.queue.sync {}
+        let record = session.screen.record
+        XCTAssertEqual(record.waits, [.decoder(-12_909)])
+        XCTAssertEqual(record.failures, [])
+        XCTAssertEqual(session.mac.mac.requests, 2)
+        XCTAssertEqual(session.receiver.counts.picturesPatched, 4)
+        let shown = Set(record.shown.map(\.timeStamp))
+        let missing = session.mac.mac.pictures.filter { !shown.contains($0.timeStamp) }.map(\.number)
+        XCTAssertTrue(missing.contains(24) && missing.contains(90), "\(missing)")
+        XCTAssertFalse(missing.contains { $0 < 24 }, "\(missing)")
+        session.end()
+    }
+
+    // MARK: Pauses
 
     /// The line pauses for up to a second, inside a picture, between two and in
     /// the first one, and then brings everything at once (33.17). Nothing is
@@ -900,7 +1029,7 @@ final class MediaReceiverTests: XCTestCase {
                 switch event {
                 case .firstPacket: isIt = wanted == 0
                 case .picture: isIt = screen.record.shown.count == wanted
-                case .rateLowered, .stats, .soundFailed, .failed: isIt = false
+                case .rateLowered, .waitsBehindLoss, .stats, .soundFailed, .failed: isIt = false
                 }
                 guard isIt else { return }
                 holder.receiver.withLock { $0 }?.end()

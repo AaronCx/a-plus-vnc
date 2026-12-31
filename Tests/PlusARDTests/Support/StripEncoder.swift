@@ -37,11 +37,12 @@ enum StripEncoder {
 
     /// Encodes `count` pictures of `width` by `height`, each drawn by `draw`
     /// into a buffer that is locked for writing. `keyEvery`: a new key
-    /// picture after so many.
+    /// picture after so many. `reorders`: some are made from later ones, and are
+    /// decoded behind those.
     static func encode(
         width: Int, height: Int, count: Int, format: OSType = fullRange, quality: Double = 0.8,
         matrix: CFString? = kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2, keyEvery: Int = 1_000_000,
-        draw: (CVPixelBuffer, Int) -> Void
+        reorders: Bool = false, draw: (CVPixelBuffer, Int) -> Void
     ) throws -> EncodedStrips {
         let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]] as CFDictionary
         var made: VTCompressionSession?
@@ -63,7 +64,7 @@ enum StripEncoder {
         }
         var properties: [CFString: Any] = [
             kVTCompressionPropertyKey_ProfileLevel: profile,
-            kVTCompressionPropertyKey_AllowFrameReordering: false,
+            kVTCompressionPropertyKey_AllowFrameReordering: reorders,
             kVTCompressionPropertyKey_MaxKeyFrameInterval: keyEvery,
             kVTCompressionPropertyKey_Quality: quality,
         ]

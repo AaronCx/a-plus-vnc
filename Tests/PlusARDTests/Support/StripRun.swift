@@ -15,8 +15,10 @@ final class ScriptedDecoder: Sendable {
         var session: Int
         /// The strip's tag: the byte behind the first unit's header.
         var tag: UInt8
-        /// Its place in a film without video (`Film.made`).
+        /// Its place in a film without video (`Film.made`), or in one whose heads can
+        /// be read (`Film.woven`).
         var mark: Int
+        var wovenMark: Int
         var isKey: Bool
         var width: Int
         var height: Int
@@ -113,7 +115,12 @@ final class ScriptedDecoder: Sendable {
             }
             let size = CMSampleBufferGetFormatDescription(sample).map(CMVideoFormatDescriptionGetDimensions)
             let mark = head[7...].reduce(0) { $0 << 8 | Int($1) }
-            let given = Given(session: number, tag: head[6], mark: mark, isKey: (16...23).contains(head[4] >> 1),
+            var tail = [UInt8](repeating: 0, count: 4)
+            if let block = CMSampleBufferGetDataBuffer(sample), CMBlockBufferGetDataLength(block) >= tail.count {
+                CMBlockBufferCopyDataBytes(block, atOffset: CMBlockBufferGetDataLength(block) - tail.count,
+                                           dataLength: tail.count, destination: &tail)
+            }
+            let given = Given(session: number, tag: head[6], mark: mark, wovenMark: Film.index(tail), isKey: (16...23).contains(head[4] >> 1),
                               width: Int(size?.width ?? 0),
                               height: Int(size?.height ?? 0), done: done)
             let rule = decoder.state.withLock { state in

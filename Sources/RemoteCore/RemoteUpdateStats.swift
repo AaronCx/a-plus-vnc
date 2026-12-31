@@ -97,6 +97,11 @@ public struct RemoteVideoStats: Sendable, Equatable {
     /// sends new ones, and nothing is asked for.
     public var picturesCut: Int
 
+    /// Pictures that were shown with old rows because something was lost: what
+    /// could still be decoded is new, and the rest stays as it is until the key
+    /// picture that is asked for. While those rows are old all pictures count.
+    public var picturesPatched: Int
+
     /// How unevenly the picture's packets arrive, as RFC 3550 counts it: the
     /// running mean of how much the distance of two packets on arrival differs
     /// from the distance of their time stamps. In milliseconds.
@@ -118,6 +123,7 @@ public struct RemoteVideoStats: Sendable, Equatable {
         keyPicturesRequested: [KeyPictureReason: Int],
         keyPicturesReceived: Int,
         picturesCut: Int = 0,
+        picturesPatched: Int = 0,
         jitterMilliseconds: Double,
         longestSilenceMilliseconds: Double,
         isRateLowered: Bool = false
@@ -126,6 +132,7 @@ public struct RemoteVideoStats: Sendable, Equatable {
         self.keyPicturesRequested = keyPicturesRequested
         self.keyPicturesReceived = keyPicturesReceived
         self.picturesCut = picturesCut
+        self.picturesPatched = picturesPatched
         self.jitterMilliseconds = jitterMilliseconds
         self.longestSilenceMilliseconds = longestSilenceMilliseconds
         self.isRateLowered = isRateLowered

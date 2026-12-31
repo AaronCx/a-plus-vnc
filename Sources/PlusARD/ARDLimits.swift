@@ -325,6 +325,8 @@ package struct ARDLimits: Sendable, Equatable {
     /// Row 66: a parameter set, and how many are kept or come with one strip.
     var parameterSetBytes = 4_096
     var parameterSetsKept = 16
+    /// Row 116: how much of a strip is looked at for its head.
+    var stripHeadBytes = 256
     /// Row 67: how many rows a strip may have beyond its part of the
     /// picture.
     var stripPaddingRows = 64
