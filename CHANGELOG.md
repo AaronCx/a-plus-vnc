@@ -4,7 +4,7 @@ Changes to the package's public API and behaviour, newest first. Before
 version 1.0 the public API can change with any version, and each change is
 listed here.
 
-## Unreleased
+## 0.3.2 (2026-12-31)
 
 - `PlusARD`: when the network loses too much of a High Performance video, the
   client asks the Mac for a lower bit rate by itself: 8 Mbit/s at most, where a
