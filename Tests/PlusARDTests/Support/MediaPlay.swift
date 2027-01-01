@@ -31,6 +31,10 @@ final class MediaPlay: @unchecked Sendable {
         /// Not a word, and the video goes on.
         case ignores
         case refuses
+        /// Not a word, and the video goes on. When an offer for another display
+        /// comes it refuses this one first, as it answers one after the other
+        /// (29.5), and then answers that one.
+        case refusesLate
         /// An answer without the picture, and the video goes on.
         case answersWithoutPicture
         /// It ends its video and says nothing.
@@ -80,6 +84,7 @@ final class MediaPlay: @unchecked Sendable {
     private var clientPorts: PerChannel<UInt16>?
     private var isStarted = false
     private var isSilent: (@Sendable (UInt64) -> Bool)?
+    private var owesRefusal = false
     private var offered: [[UInt8]] = []
     private var proposed: [(sound: ReadProposal, picture: ReadProposal)] = []
     private var complaints: [String] = []
@@ -166,6 +171,9 @@ final class MediaPlay: @unchecked Sendable {
                 case .takes: break
                 case .ignores: return []
                 case .refuses: return [Self.data(.refusal)]
+                case .refusesLate:
+                    owesRefusal = true
+                    return []
                 case .answersWithoutPicture: return [Self.data(.withoutPicture)]
                 case .ends:
                     fake.change { $0.isSilent = { _ in true } }
@@ -175,7 +183,8 @@ final class MediaPlay: @unchecked Sendable {
             if habits.sendsVideo, let film = films[rows] {
                 send(film, under: habits.hasWrongKeys ? MediaMac.Keys(seed: 99) : keys)
             }
-            return habits.replies.map(Self.data)
+            defer { owesRefusal = false }
+            return ((owesRefusal ? [.refusal] : []) + habits.replies).map(Self.data)
         }
     }
 

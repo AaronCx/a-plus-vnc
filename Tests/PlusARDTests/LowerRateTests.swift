@@ -203,11 +203,12 @@ final class LowerRateTests: XCTestCase {
     /// Its display changes while it owes the answer. The offer for that display
     /// wins; and the refusal that comes first is not to that one.
     func testAnotherDisplayMeanwhile() throws {
-        let session = session(.ignores)
+        let session = session(.refusesLate)
         connectAndCrowd(session)
         session.mac.sendLayoutAgain(points: (64, 96))
-        session.mac.announce(MediaPlay.data(.refusal))
         session.wait { $0.screen.shown == .video(width: 128, height: 192) }
+        // The ports and an answer at the start, and now the refusal and an answer.
+        session.wait { $0.codes.filter { $0 == "media.announcement" }.count == 4 }
         assertVideoGoesOn(session)
         XCTAssertEqual(try session.play.proposals.map { try MediaPlay.rates($0.picture) }, [Self.usual, Self.low, Self.low])
         XCTAssertEqual(notes(session), [Self.asked])
